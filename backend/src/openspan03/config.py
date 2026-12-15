@@ -139,6 +139,7 @@ class Settings(BaseSettings):
     max_asks_per_stream: int = Field(default=50, ge=1)
     max_api_tokens: int = Field(default=100, ge=1)
     max_webhooks: int = Field(default=50, ge=1)
+    max_camera_templates: int = Field(default=100, ge=1)  # the user's own, not the built-in ones
     ws_max_per_credential: int = Field(default=32, ge=1)  # open WebSockets of one session or token
     ws_max_total: int = Field(default=256, ge=1)  # open WebSockets of the whole install
     memory_max_concurrent_searches: int = Field(default=8, ge=1)  # more: 429 `memory.busy`

@@ -43,6 +43,7 @@ from openspan03.adapters.persistence.crypto import SecretBox
 from openspan03.adapters.persistence.db import DbLimits
 from openspan03.adapters.persistence.failures import database_failure
 from openspan03.domain.asks import AskSpec
+from openspan03.domain.camera_templates import CameraTemplate, name_key
 from openspan03.domain.models import (
     ApiToken,
     Ask,
@@ -68,6 +69,7 @@ from openspan03.ports.repositories import (
     ApiTokenRepository,
     AskRepository,
     AuditLogRepository,
+    CameraTemplateRepository,
     DecisionRepository,
     EventFeedRow,
     EventRepository,
@@ -844,6 +846,57 @@ class SqlWebhooks(_Repo):
         )
 
 
+class SqlCameraTemplates(_Repo):
+    @staticmethod
+    def _to_row(template: CameraTemplate) -> dict[str, Any]:
+        return {
+            "id": template.id,
+            "name": template.name,
+            "name_key": name_key(template.name),
+            "description": template.description,
+            "asks": [a.model_dump(mode="json") for a in template.asks],
+            "created_at": template.created_at,
+            "updated_at": template.updated_at,
+        }
+
+    @staticmethod
+    def _from_row(row: dict[str, Any]) -> CameraTemplate:
+        return CameraTemplate.model_validate({k: v for k, v in row.items() if k != "name_key"})
+
+    async def add(self, template: CameraTemplate) -> None:
+        await self._write(
+            insert(t.camera_templates).values(self._to_row(template)), what=f"camera template {template.id}"
+        )
+
+    async def get(self, template_id: str) -> CameraTemplate | None:
+        row = await self._row(select(t.camera_templates).where(t.camera_templates.c.id == template_id))
+        return None if row is None else self._from_row(row)
+
+    async def list_all(self) -> list[CameraTemplate]:
+        rows = await self._rows(
+            select(t.camera_templates).order_by(t.camera_templates.c.name, t.camera_templates.c.id)
+        )
+        return [self._from_row(r) for r in rows]
+
+    async def count(self) -> int:
+        result = await self._conn.execute(select(func.count()).select_from(t.camera_templates))
+        return int(result.scalar_one())
+
+    async def update(self, template: CameraTemplate) -> None:
+        stmt = (
+            update(t.camera_templates)
+            .where(t.camera_templates.c.id == template.id)
+            .values(self._to_row(template))
+        )
+        await self._write_one(stmt, f"camera template {template.id}")
+
+    async def delete(self, template_id: str) -> None:
+        await self._write_one(
+            delete(t.camera_templates).where(t.camera_templates.c.id == template_id),
+            f"camera template {template_id}",
+        )
+
+
 class SqlOutbox(_Repo):
     async def enqueue(self, item: OutboxItem) -> None:
         await self._write(insert(t.webhook_outbox).values(_dump(item)), what=f"outbox {item.id}")
@@ -989,6 +1042,7 @@ class SqlUnitOfWork:
         self.sessions: SessionRepository = SqlSessions(self)
         self.tokens: ApiTokenRepository = SqlTokens(self)
         self.webhooks: WebhookRepository = SqlWebhooks(self)
+        self.camera_templates: CameraTemplateRepository = SqlCameraTemplates(self)
         self.outbox: OutboxRepository = SqlOutbox(self)
         self.settings: SettingsRepository = SqlSettings(self)
         self.audit: AuditLogRepository = SqlAudit(self)

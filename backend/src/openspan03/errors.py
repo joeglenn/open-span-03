@@ -244,6 +244,18 @@ class WebhookLimit(LimitReached):
     title = "Too many webhooks"
 
 
+class CameraTemplateLimit(LimitReached):
+    code = "limit.camera_templates"
+    title = "Too many camera templates"
+
+
+class CameraTemplateBuiltin(PermissionDenied):
+    """A built-in camera template is part of the application: copy it to change it."""
+
+    code = "camera_template.builtin"
+    title = "Built-in templates cannot be changed"
+
+
 class UploadTooLarge(OpenSpan03Error):
     status = 413
     code = "upload.too_large"

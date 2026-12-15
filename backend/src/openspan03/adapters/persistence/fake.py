@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from types import TracebackType
 from typing import Any, Self
 
+from openspan03.domain.camera_templates import CameraTemplate, name_key
 from openspan03.domain.models import (
     ApiToken,
     Ask,
@@ -40,6 +41,7 @@ from openspan03.ports.repositories import (
     ApiTokenRepository,
     AskRepository,
     AuditLogRepository,
+    CameraTemplateRepository,
     DecisionRepository,
     EventFeedRow,
     EventRepository,
@@ -70,6 +72,7 @@ _TABLES = (
     "sessions",
     "tokens",
     "webhooks",
+    "camera_templates",
     "outbox",
     "settings",
     "audit",
@@ -739,6 +742,39 @@ class _Webhooks:
         self._tx.remove_where("outbox", lambda o: o.webhook_id == webhook_id)
 
 
+class _CameraTemplates:
+    def __init__(self, tx: _Tx) -> None:
+        self._tx = tx
+
+    def _unique(self, template: CameraTemplate) -> None:
+        key = name_key(template.name)
+        for row in self._tx.rows("camera_templates"):
+            if row.id != template.id and name_key(row.name) == key:
+                raise Conflict("camera template name must be unique")
+
+    async def add(self, template: CameraTemplate) -> None:
+        self._unique(template)
+        self._tx.insert("camera_templates", template.id, template)
+
+    async def get(self, template_id: str) -> CameraTemplate | None:
+        result: CameraTemplate | None = self._tx.get("camera_templates", template_id)
+        return result
+
+    async def list_all(self) -> list[CameraTemplate]:
+        return sorted(self._tx.rows("camera_templates"), key=lambda t: (t.name, t.id))
+
+    async def count(self) -> int:
+        return len(list(self._tx.rows("camera_templates")))
+
+    async def update(self, template: CameraTemplate) -> None:
+        self._tx.require("camera_templates", template.id)
+        self._unique(template)
+        self._tx.replace("camera_templates", template.id, template)
+
+    async def delete(self, template_id: str) -> None:
+        self._tx.drop("camera_templates", template_id)
+
+
 class _Outbox:
     def __init__(self, tx: _Tx) -> None:
         self._tx = tx
@@ -870,6 +906,7 @@ class InMemoryUnitOfWork:
         self.sessions: SessionRepository = _Sessions(tx)
         self.tokens: ApiTokenRepository = _Tokens(tx)
         self.webhooks: WebhookRepository = _Webhooks(tx)
+        self.camera_templates: CameraTemplateRepository = _CameraTemplates(tx)
         self.outbox: OutboxRepository = _Outbox(tx)
         self.settings: SettingsRepository = _Settings(tx)
         self.audit: AuditLogRepository = _Audit(tx)

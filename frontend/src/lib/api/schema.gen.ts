@@ -146,6 +146,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/camera-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Camera Templates
+         * @description The built-in templates (`builtin: true`), then the user's own by name. At most
+         *     OPENSPAN03_MAX_CAMERA_TEMPLATES own ones exist, so the list is one page.
+         */
+        get: operations["list_camera_templates_api_v1_camera_templates_get"];
+        put?: never;
+        /**
+         * Create Camera Template
+         * @description Make a template of your own. Names are unique per install, ignoring case and spacing
+         *     (409), and may not be a built-in name. A question without a `spec` is compiled now.
+         *     Over OPENSPAN03_MAX_CAMERA_TEMPLATES: 409 `limit.camera_templates`.
+         */
+        post: operations["create_camera_template_api_v1_camera_templates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/camera-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Camera Template */
+        get: operations["get_camera_template_api_v1_camera_templates__template_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Camera Template
+         * @description Delete one of the user's own templates. Streams made from it keep their asks.
+         */
+        delete: operations["delete_camera_template_api_v1_camera_templates__template_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Camera Template
+         * @description Change one of the user's own templates. A built-in one: 403 `camera_template.builtin`.
+         *     Streams made from a template earlier are not touched.
+         */
+        patch: operations["update_camera_template_api_v1_camera_templates__template_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/camera-templates/{template_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Camera Template
+         * @description Use a template. With `uri` and `name`: a new stream (kind from the link, the same checks
+         *     as POST /streams, **not started**) with the chosen asks. With `stream_id`: the chosen asks
+         *     are added to that stream, skipping any whose wording it already asks. Alert rules the
+         *     template suggests are kept only for the asks listed with `alert: true`.
+         *
+         *     All in one transaction: a refused link, a stream or ask limit, or a name in use leaves
+         *     nothing behind (409 `limit.streams`, `limit.asks`, `resource.conflict`).
+         */
+        post: operations["apply_camera_template_api_v1_camera_templates__template_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dead-letters": {
         parameters: {
             query?: never;
@@ -1386,6 +1465,20 @@ export interface components {
             /** Stream Id */
             stream_id: string;
         };
+        /** ApplyAskIn */
+        ApplyAskIn: {
+            /**
+             * Alert
+             * @description Keep the alert rule the template suggests for this ask.
+             * @default false
+             */
+            alert: boolean;
+            /**
+             * Index
+             * @description Position in the template's asks.
+             */
+            index: number;
+        };
         /**
          * AskBeat
          * @description An ask's entry in a beat, plus `value`: the `state` in one vocabulary (on -> yes, off -> no).
@@ -1639,6 +1732,116 @@ export interface components {
             tracks?: components["schemas"]["TrackBox"][];
             /** W */
             w: number;
+        };
+        /**
+         * CameraTemplateApplyIn
+         * @description Use a template: either `uri` and `name` (a new stream, not started) or `stream_id` (add
+         *     the asks to a stream that exists). One request, one transaction: nothing is half made.
+         */
+        CameraTemplateApplyIn: {
+            /**
+             * Asks
+             * @description Which asks to use (default: all, with no alerts). Each index at most once.
+             */
+            asks?: components["schemas"]["ApplyAskIn"][] | null;
+            /**
+             * Name
+             * @description The new stream's name; needed with `uri`.
+             */
+            name?: string | null;
+            /** Stream Id */
+            stream_id?: string | null;
+            /**
+             * Uri
+             * @description The camera's link (rtsp://, rtsps://, https:// or a YouTube Live link). Goes through the same checks as POST /streams.
+             */
+            uri?: string | null;
+        };
+        /** CameraTemplateApplyOut */
+        CameraTemplateApplyOut: {
+            /**
+             * Added
+             * @description The asks that were added, in order.
+             */
+            added: components["schemas"]["AskOut"][];
+            /** Created Stream */
+            created_stream: boolean;
+            /**
+             * Skipped
+             * @description Questions not added because the stream already asks the same thing.
+             */
+            skipped: string[];
+            stream: components["schemas"]["StreamOut"];
+        };
+        /** CameraTemplateAskIn */
+        CameraTemplateAskIn: {
+            /** Question */
+            question: string;
+            /** @description The compiled spec (from POST /asks/compile, possibly edited), with its alert rule when the template suggests one. Without one the question is compiled now. */
+            spec?: components["schemas"]["AskSpec"] | null;
+        };
+        /** CameraTemplateAskOut */
+        CameraTemplateAskOut: {
+            /**
+             * Preview
+             * @description One line describing the spec (kind, cadence, target).
+             */
+            preview: string;
+            /** Question */
+            question: string;
+            spec: components["schemas"]["AskSpec"];
+            /**
+             * Suggests Alert
+             * @description The spec carries an alert rule the template suggests.
+             */
+            suggests_alert: boolean;
+        };
+        /** CameraTemplateCreateIn */
+        CameraTemplateCreateIn: {
+            /** Asks */
+            asks: components["schemas"]["CameraTemplateAskIn"][];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+        };
+        /** CameraTemplateOut */
+        CameraTemplateOut: {
+            /** Asks */
+            asks: components["schemas"]["CameraTemplateAskOut"][];
+            /**
+             * Builtin
+             * @description Part of the application: read-only, copy it to change it.
+             */
+            builtin: boolean;
+            /**
+             * Created At
+             * @description Null for a built-in template.
+             */
+            created_at: string | null;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * CameraTemplateUpdateIn
+         * @description Only what is given changes; `asks` replaces the whole list.
+         */
+        CameraTemplateUpdateIn: {
+            /** Asks */
+            asks?: components["schemas"]["CameraTemplateAskIn"][] | null;
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
         };
         /**
          * CapacityOut
@@ -4903,6 +5106,382 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    list_camera_templates_api_v1_camera_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraTemplateOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    create_camera_template_api_v1_camera_templates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraTemplateCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraTemplateOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    get_camera_template_api_v1_camera_templates__template_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraTemplateOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_camera_template_api_v1_camera_templates__template_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_camera_template_api_v1_camera_templates__template_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraTemplateUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraTemplateOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    apply_camera_template_api_v1_camera_templates__template_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraTemplateApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraTemplateApplyOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

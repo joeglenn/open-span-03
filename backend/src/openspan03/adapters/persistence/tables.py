@@ -306,6 +306,21 @@ webhooks = Table(
     _ts("created_at"),
 )
 
+# Camera templates (migration 0013): the user's own sets of asks. `asks` is the list of
+# {question, spec} objects as the API shows them; `name_key` is the name without case and
+# spacing, unique per install. Built-in templates are code, not rows.
+camera_templates = Table(
+    "camera_templates",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("name_key", Text, nullable=False, unique=True),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("asks", JSONB, nullable=False),
+    _ts("created_at"),
+    _ts("updated_at"),
+)
+
 webhook_outbox = Table(
     "webhook_outbox",
     metadata,

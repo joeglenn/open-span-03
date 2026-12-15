@@ -20,6 +20,7 @@ from datetime import datetime
 from types import TracebackType
 from typing import Any, Protocol, Self, runtime_checkable
 
+from openspan03.domain.camera_templates import CameraTemplate
 from openspan03.domain.models import (
     ApiToken,
     Ask,
@@ -313,6 +314,21 @@ class ApiTokenRepository(Protocol):
     async def delete(self, token_id: str) -> None: ...
 
 
+class CameraTemplateRepository(Protocol):
+    """The user's own camera templates (the built-in ones are code, not rows). Names are unique
+    per install, ignoring case and spacing: a second one with the same name is `Conflict`."""
+
+    async def add(self, template: CameraTemplate) -> None: ...
+    async def get(self, template_id: str) -> CameraTemplate | None: ...
+    async def list_all(self) -> list[CameraTemplate]:
+        """Ordered by name, then id."""
+        ...
+
+    async def count(self) -> int: ...
+    async def update(self, template: CameraTemplate) -> None: ...
+    async def delete(self, template_id: str) -> None: ...
+
+
 class WebhookRepository(Protocol):
     async def add(self, webhook: Webhook) -> None: ...
     async def get(self, webhook_id: str) -> Webhook | None: ...
@@ -407,6 +423,7 @@ class UnitOfWork(Protocol):
     sessions: SessionRepository
     tokens: ApiTokenRepository
     webhooks: WebhookRepository
+    camera_templates: CameraTemplateRepository
     outbox: OutboxRepository
     settings: SettingsRepository
     audit: AuditLogRepository

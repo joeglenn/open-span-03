@@ -43,6 +43,7 @@ from openspan03.api.routers import (
     answers,
     asks,
     auth,
+    camera_templates,
     events,
     frames,
     memory,
@@ -753,7 +754,7 @@ def create_app(  # noqa: PLR0915 - one wiring list
         exempt=frozenset({("POST", UPLOAD_PATH)}),
     )
     for module in (
-        system, auth, streams, answers, uploads, asks, runs, frames, templates, memory,
+        system, auth, streams, answers, uploads, asks, runs, frames, templates, camera_templates, memory,
         webhooks, events, monitors, webcams, providers,
     ):  # fmt: skip
         app.include_router(module.router)
