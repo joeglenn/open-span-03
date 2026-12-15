@@ -32,6 +32,29 @@ async function api<T>(page: Page, path: string, init?: { method?: string; data?:
 type StreamBody = { frame_max_side: number | null; frame_side_in_effect: number; frame_side_notes: string[] };
 type StatusBody = { state: string; frame_side_in_effect: number | null; frame_side_notes: string[]; stats: Record<string, number> };
 
+/** The marker in the Asks row: its words, then activating it lands on the stream settings (in view, heading focused). */
+async function expectMarkerJumps(page: Page, words: string) {
+  const marker = page.getByTestId("settings-marker");
+  await expect(marker).toHaveText(words);
+  await expectNoSeriousA11yIssues(page); // amber text with its icon on the panel, in both the desktop and the phone page
+  const asks = page.getByRole("complementary", { name: "Asks" });
+  await expect(asks.getByRole("heading", { name: "Asks" })).toBeVisible();
+  // It shows with the Asks heading, not at the bottom of the column.
+  const [head, mark] = await Promise.all([asks.getByRole("heading", { name: "Asks" }).boundingBox(), marker.boundingBox()]);
+  expect(Math.abs((mark?.y ?? 0) - (head?.y ?? 0)), "the marker sits right under the Asks heading").toBeLessThan(40);
+  await page.emulateMedia({ reducedMotion: "reduce" }); // no smooth scroll: the position is final at once
+  await marker.click();
+  const heading = page.getByRole("heading", { name: "Stream settings" });
+  await expect(heading).toBeFocused();
+  const box = await heading.boundingBox();
+  const height = page.viewportSize()?.height ?? 0;
+  const bar = await page.locator("header").first().boundingBox(); // the sticky top bar must not cover it
+  const top = bar ? bar.y + bar.height : 0;
+  expect(box && box.y >= top && box.y + box.height <= height, `the settings heading is in the viewport (${JSON.stringify(box)} of ${String(height)})`).toBe(true);
+  await expect(page.getByTestId("picture-size")).toBeInViewport({ ratio: 0.1 });
+  await page.emulateMedia({ reducedMotion: null });
+}
+
 async function waitDone(page: Page, id: string) {
   await expect
     .poll(async () => (await api<StatusBody>(page, `/streams/${encodeURIComponent(id)}/status`)).state, { timeout: 120_000, intervals: [500, 1000] })
@@ -109,6 +132,8 @@ test("choose a size in the stream's settings: stored, in effect for the next sta
   expect(status.frame_side_notes).toContain("source_smaller");
   await page.reload();
   await expect(page.getByTestId("picture-note-source_smaller")).toContainText("only 640 px");
+  // The note sits below the ask list: the marker under the Asks heading says so and jumps to it.
+  await expectMarkerJumps(page, "Stream settings: 1 note");
 
   // A size the model cannot use at standard detail: the page says so and where to turn on High detail.
   await settings.getByRole("radio", { name: /^1280 px/ }).check();
@@ -193,6 +218,10 @@ test("the camera form: the choice is there, the camera is created with it, and t
   if (id) {
     await page.goto(`/live/${encodeURIComponent(id)}`);
     await expect(page.getByTestId("picture-size")).toBeVisible();
+    await expectMarkerJumps(page, "Stream settings: 1 note"); // the run's own note, at the phone width too
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
     await noSideways(page, "the Watch settings at 390 px");
     await shot(page, "real-picture-watch-390-dark");
   }

@@ -8,7 +8,7 @@ and raises alerts. Nothing leaves your machines. It is assembled from open model
 
 ![The live view: a highway at dusk with a heatmap and tracked car boxes on the video, the decision ribbon, events, and in the right-hand column four questions with their answers above the stream settings](docs/img/watch.webp)
 
-*The live view on a real clip, with real model answers shown as they came (the questions are at the top of the right-hand column, the stream settings below them): "cars in the frame" is yes, "how many cars" is 11 or more, and the truck and street-light questions show "No clear reading". The faint tint with a thin outline is the heatmap of the "cars" ask. How each screenshot was made: [docs/img/README.md](docs/img/README.md).*
+*The live view on a real clip, with real model answers shown as they came (the questions are at the top of the right-hand column, the stream settings below them): "cars in the frame" is yes, "how many cars" is 11 or more, and the truck and street-light questions show "No clear reading". The faint warm tint over the road is the heatmap of the "cars" ask (a fill, with no outline). How each screenshot was made: [docs/img/README.md](docs/img/README.md).*
 
 > Open-Span-03 is an unofficial, independent, open-source project inspired by Respan's Span-03
 > announcement. It is not affiliated with or endorsed by Respan and contains none of its code or
