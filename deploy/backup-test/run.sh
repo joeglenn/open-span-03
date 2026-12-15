@@ -31,7 +31,7 @@ expect() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; f
 sql() { "${COMPOSE[@]}" exec -T db psql -U openspan03 -d openspan03 -tA -c "$1"; }
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
-tables=(users streams uploads asks runs decisions events frames localizations memory_notes api_tokens webhooks webhook_outbox settings)
+tables=(users streams uploads asks runs decisions events frames localizations memory_notes api_tokens webhooks webhook_outbox settings camera_templates)
 counts() { for t in "${tables[@]}"; do echo "$t $(sql "select count(*) from $t")"; done; }
 filesums() { (cd "$DATA/app" && find frames uploads -type f | sort | xargs -r sha256sum); }
 
@@ -56,6 +56,10 @@ insert_frame "$ID_A" 900000001; insert_frame "$ID_B" 900000002
 # reading after the table of contents, and tar, feeding it through a pipe, died of SIGPIPE under
 # pipefail. 40 000 frame rows with long hex paths here (a few MB of dump), so the same pipe pattern anywhere in the tool fails this test.
 sql "insert into frames (id, run_id, t_media_ms, wall_time, path) select md5('pad' || g), '$RUN', 1000000 + g, now(), '$RUN/' || md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) || md5((g * 17)::text) || md5((g * 19)::text) || '.jpg' from generate_series(1, 40000) g" > /dev/null
+# A template of the user's own (migration 0013): the dump is of the whole database, and this row
+# must come back with its asks.
+TEMPLATE_ASKS='[{"question": "Is the shed door open?", "spec": {"kind": "bool"}}]'
+sql "insert into camera_templates (id, name, name_key, description, asks, created_at, updated_at) values ('dddddddddddddddddddddddddddddddd', 'Back garden', 'back garden', 'The lawn and the shed.', '$TEMPLATE_ASKS'::jsonb, now(), now())" >/dev/null
 counts > "$WORK/counts.before"
 filesums > "$WORK/files.before"
 echo "backup-test: before: $(wc -l < "$WORK/files.before") frame/upload files, $(du -sh "$DATA/app" | cut -f1) app data, db $(sql "select pg_size_pretty(pg_database_size('openspan03'))")"
@@ -161,6 +165,7 @@ echo "backup-test: restore took ${RESTORE_S}s"
 python3 "$HERE/drive.py" check "$BASE" "$STATE" || failed=1
 counts > "$WORK/counts.after"
 expect "row counts match ($(tr '\n' ' ' < "$WORK/counts.after"))" diff "$WORK/counts.before" "$WORK/counts.after"
+expect "the user's template came back with its name, description and ask" test "$(sql "select name || '|' || description || '|' || (asks->0->>'question') from camera_templates where id = 'dddddddddddddddddddddddddddddddd'")" = 'Back garden|The lawn and the shed.|Is the shed door open?'
 filesums > "$WORK/files.after"
 SUM_A="$(awk '/000900000001.jpg/ {print $1}' "$WORK/files.before")"
 expect "frame file checksums match, except frame B (removed) and C (written during the backup)" bash -c \
@@ -216,7 +221,28 @@ if [ -n "$GUIDE_FILES" ]; then
   expect "the app logged the clean-up with its count" grep -q 'guide leftovers: removed 2 directories' <<<"$api_log"
 fi
 counts > "$WORK/counts.old"
-expect "row counts after the forced restore of the old archive match" diff "$WORK/counts.before" "$WORK/counts.old"
+# The archive is from before camera templates existed (revision 0011): the table is rebuilt empty.
+expect "the old archive has no camera templates table rows: the migrated table is empty" test "$(sql 'select count(*) from camera_templates')" = 0
+expect "row counts after the forced restore of the old archive match, camera templates aside" diff <(grep -v '^camera_templates ' "$WORK/counts.before") <(grep -v '^camera_templates ' "$WORK/counts.old")
+
+# ---- an archive of release 1.0.3 (revision 0012, the revision just before camera templates), restored
+# over an install that has a template of its own: it is migrated 0012 -> 0013, the table is empty
+# afterwards (that release had none), and the app serves.
+sql "insert into camera_templates (id, name, name_key, description, asks, created_at, updated_at) values ('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'Added after', 'added after', '', '$TEMPLATE_ASKS'::jsonb, now(), now())" >/dev/null
+expect "an install at the head holds a template" test "$(sql 'select count(*) from camera_templates')" = 1
+"${COMPOSE[@]}" stop api web >/dev/null 2>&1
+"${COMPOSE[@]}" run --rm --no-deps api alembic downgrade 0012 >/dev/null 2>&1
+expect "the schema is back at revision 0012" test "$(sql 'select version_num from alembic_version')" = 0012
+expect "revision 0012 has no camera_templates table" test "$(sql "select to_regclass('camera_templates') is null")" = t
+OLD12="$("${bak[@]}" backup "${common[@]}" --out "$WORK/old12" --keep 0 2>/dev/null | tail -n 1)"
+expect "the archive says revision 0012" test "$(tar -xOf "$OLD12" manifest.json | sed -n 's/^ *"alembic_revision": "\([^"]*\)".*/\1/p')" = 0012
+"${COMPOSE[@]}" run --rm --no-deps api openspan03-api-start migrate >/dev/null 2>&1
+sql "insert into camera_templates (id, name, name_key, description, asks, created_at, updated_at) values ('ffffffffffffffffffffffffffffffee', 'Made after the backup', 'made after the backup', '', '$TEMPLATE_ASKS'::jsonb, now(), now())" >/dev/null
+"${bak[@]}" restore "$OLD12" "${common[@]}" --force 2> "$WORK/old12.log" || failed=1
+grep -h 'migrating\|archive revision' "$WORK/old12.log" | sed 's/^/backup-test:   /'
+expect "the 0012 archive was migrated forward to head ($HEAD_REV)" test "$(sql 'select version_num from alembic_version')" = "$HEAD_REV"
+expect "the migrated install has the camera_templates table, empty" test "$(sql 'select count(*) from camera_templates')" = 0
+expect "the app serves after the 0012 restore" curl -fsS "$BASE/readyz" -o /dev/null
 python3 "$HERE/drive.py" check "$BASE" "$STATE" >/dev/null 2>&1 || true
 expect "login works after it" curl -fsS -o /dev/null -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' -d '{"password": "correct horse battery"}'
 echo "backup-test: RESULT archive_bytes=$SIZE backup_s=$BACKUP_S restore_s=$RESTORE_S"
