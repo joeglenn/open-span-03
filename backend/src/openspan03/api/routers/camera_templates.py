@@ -42,18 +42,26 @@ from openspan03.api.deps import (
     problem_responses,
 )
 from openspan03.api.routers.asks import ask_out
-from openspan03.api.routers.streams import check_uri, follow_asks, load_stream, stream_out, watch_lock
+from openspan03.api.routers.streams import (
+    add_stream,
+    check_uri,
+    follow_asks,
+    load_stream,
+    new_stream,
+    stream_out,
+    watch_lock,
+)
+from openspan03.api.schemas import StreamCreateIn
 from openspan03.clock import Clock
 from openspan03.domain.ask_rules import preview_line
 from openspan03.domain.camera_templates import CameraTemplate, TemplateAsk, name_key
-from openspan03.domain.models import Ask, AuditEntry, Stream, StreamKind, new_id
+from openspan03.domain.models import Ask, AuditEntry, StreamKind, new_id
 from openspan03.errors import (
     AskLimit,
     CameraTemplateBuiltin,
     CameraTemplateLimit,
     Conflict,
     NotFound,
-    StreamLimit,
     ValidationFailed,
 )
 from openspan03.ports.repositories import UnitOfWork
@@ -82,6 +90,12 @@ async def _find(uow: UnitOfWork, template_id: str) -> CameraTemplate:
     if found is None:
         raise NotFound(f"camera template {template_id}")
     return found
+
+
+def _template_limit(cap: int) -> CameraTemplateLimit:
+    return CameraTemplateLimit(
+        f"this install holds {cap} templates of its own (OPENSPAN03_MAX_CAMERA_TEMPLATES)"
+    )
 
 
 def _check_name(name: str) -> None:
@@ -144,6 +158,11 @@ async def create_camera_template(
     """Make a template of your own. Names are unique per install, ignoring case and spacing
     (409), and may not be a built-in name. A question without a `spec` is compiled now.
     Over OPENSPAN03_MAX_CAMERA_TEMPLATES: 409 `limit.camera_templates`."""
+    # The cheap refusals come before any question is compiled (a compile can reach the deep model).
+    _check_name(body.name)
+    async with store.unit_of_work() as uow:
+        if await uow.camera_templates.count() >= settings.max_camera_templates:
+            raise _template_limit(settings.max_camera_templates)
     asks = await _template_asks(body.asks, compiler)
     now = clock.now()
     try:
@@ -160,10 +179,7 @@ async def create_camera_template(
     _check_name(template.name)
     async with store.unit_of_work() as uow:
         if await uow.camera_templates.count() >= settings.max_camera_templates:
-            raise CameraTemplateLimit(
-                f"this install holds {settings.max_camera_templates} templates of its own "
-                "(OPENSPAN03_MAX_CAMERA_TEMPLATES)"
-            )
+            raise _template_limit(settings.max_camera_templates)
         try:
             await uow.camera_templates.add(template)
         except Conflict:
@@ -211,6 +227,10 @@ async def update_camera_template(
     changes = body.model_dump(exclude_unset=True)
     if any(changes.get(k, "") is None for k in ("name", "description", "asks")):
         raise ValidationFailed("name, description and asks cannot be null")
+    if body.name is not None:
+        _check_name(body.name)
+    async with store.unit_of_work() as uow:
+        await _find(uow, template_id)  # 404 before any question is compiled
     new_asks = await _template_asks(body.asks, compiler) if body.asks is not None else None
     async with store.unit_of_work() as uow:
         current = await _find(uow, template_id)
@@ -255,15 +275,16 @@ async def delete_camera_template(
     if builtin(template_id) is not None:
         raise CameraTemplateBuiltin("built-in templates cannot be deleted")
     async with store.unit_of_work() as uow:
-        current = await _find(uow, template_id)
-        await uow.camera_templates.delete(template_id)
+        # A stored row this release cannot read is not found by `get`, but it can still be deleted.
+        current = await uow.camera_templates.get(template_id)
+        await uow.camera_templates.delete(template_id)  # NotFound when there is no such row
         await _audit(
             uow,
             clock,
             principal,
             ip,
             action="camera_template.delete",
-            detail={"template_id": template_id, "name": current.name},
+            detail={"template_id": template_id, "name": current.name if current else None},
         )
         await uow.commit()
 
@@ -279,7 +300,7 @@ def _kind_of(uri: str) -> StreamKind:
     response_model=CameraTemplateApplyOut,
     responses=problem_responses(404, 409, 422),
 )
-async def apply_camera_template(  # noqa: PLR0912  # one request, one transaction
+async def apply_camera_template(  # one request, one transaction
     *,
     template_id: str,
     body: CameraTemplateApplyIn,
@@ -304,6 +325,8 @@ async def apply_camera_template(  # noqa: PLR0912  # one request, one transactio
     async with watch_lock(request, body.stream_id or NEW_STREAM_LOCK):
         async with store.unit_of_work() as uow:
             template = await _find(uow, template_id)
+            if body.if_updated_at is not None and body.if_updated_at != template.updated_at:
+                raise Conflict("the template was changed after you opened it; open it again")
             if body.asks is None:
                 picks = [(i, False) for i in range(len(template.asks))]
             else:
@@ -313,22 +336,13 @@ async def apply_camera_template(  # noqa: PLR0912  # one request, one transactio
             now = clock.now()
             existing: list[Ask] = []
             if body.uri is not None:
-                stream = Stream(
-                    id=new_id(),
-                    name=" ".join((body.name or "").split()),
-                    kind=_kind_of(body.uri),
+                # The same two functions as POST /streams: same defaults, same limit, same name rule.
+                stream = new_stream(
+                    StreamCreateIn(name=body.name or "", kind=_kind_of(body.uri), uri=body.uri),
+                    clock,
                     uri=body.uri,
-                    cadence_preset="balanced",
-                    created_at=now,
                 )
-                if len(await uow.streams.list_all()) >= settings.max_streams:
-                    raise StreamLimit(
-                        f"this install holds {settings.max_streams} streams (OPENSPAN03_MAX_STREAMS)"
-                    )
-                try:
-                    await uow.streams.add(stream)
-                except Conflict:
-                    raise Conflict(f"a stream named {stream.name!r} exists") from None
+                await add_stream(uow, stream, settings)
             else:
                 stream = await load_stream(uow, body.stream_id or "")
                 existing = await uow.asks.list_for_stream(stream.id)

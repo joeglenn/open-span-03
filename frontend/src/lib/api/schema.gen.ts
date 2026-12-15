@@ -1745,6 +1745,11 @@ export interface components {
              */
             asks?: components["schemas"]["ApplyAskIn"][] | null;
             /**
+             * If Updated At
+             * @description The template's `updated_at` as the caller saw it (null for a built-in one). If the template was changed since, nothing is made (409 `resource.conflict`), so the asks added are the ones the caller looked at. Omit to skip the check.
+             */
+            if_updated_at?: string | null;
+            /**
              * Name
              * @description The new stream's name; needed with `uri`.
              */

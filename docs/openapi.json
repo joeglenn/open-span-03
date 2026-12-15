@@ -1021,6 +1021,19 @@
             "description": "Which asks to use (default: all, with no alerts). Each index at most once.",
             "title": "Asks"
           },
+          "if_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The template's `updated_at` as the caller saw it (null for a built-in one). If the template was changed since, nothing is made (409 `resource.conflict`), so the asks added are the ones the caller looked at. Omit to skip the check.",
+            "title": "If Updated At"
+          },
           "name": {
             "anyOf": [
               {
@@ -12650,7 +12663,7 @@
         },
         "summary": "List Templates",
         "tags": [
-          "demo-clips"
+          "templates"
         ]
       }
     },
@@ -12725,7 +12738,7 @@
         },
         "summary": "Get Template",
         "tags": [
-          "demo-clips"
+          "templates"
         ]
       }
     },
@@ -12800,7 +12813,7 @@
         },
         "summary": "Fetch Progress",
         "tags": [
-          "demo-clips"
+          "templates"
         ]
       },
       "post": {
@@ -12885,7 +12898,7 @@
         },
         "summary": "Fetch Clip",
         "tags": [
-          "demo-clips"
+          "templates"
         ]
       }
     },
@@ -13001,7 +13014,7 @@
         },
         "summary": "Run Template",
         "tags": [
-          "demo-clips"
+          "templates"
         ]
       }
     },

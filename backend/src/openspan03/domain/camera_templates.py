@@ -11,6 +11,7 @@ comes near the stream's own limit on its own.
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
@@ -65,5 +66,8 @@ class CameraTemplate(_Frozen):
 
 
 def name_key(name: str) -> str:
-    """What makes two names the same: case and spacing do not count."""
-    return " ".join(name.split()).casefold()
+    """What makes two names the same: case, spacing, the form a character is written in (NFKC: "ﬁ"
+    and "fi", a full-width letter and its plain one) and invisible format characters (a zero-width
+    space) do not count."""
+    plain = "".join(c for c in unicodedata.normalize("NFKC", name) if unicodedata.category(c) != "Cf")
+    return " ".join(plain.split()).casefold()

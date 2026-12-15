@@ -470,14 +470,14 @@ async def create_stream(
     if body.upload_id is not None:
         raise ValidationFailed("only file streams take an upload_id")
     check_uri(body.kind, body.uri, policy)
-    stream = _new_stream(body, clock, uri=body.uri)
+    stream = new_stream(body, clock, uri=body.uri)
     async with store.unit_of_work() as uow:
-        await _add_stream(uow, stream, settings)
+        await add_stream(uow, stream, settings)
         await uow.commit()
     return stream_out(stream, None, links, streams)
 
 
-def _new_stream(body: StreamCreateIn, clock: Clock, *, uri: str | None) -> Stream:
+def new_stream(body: StreamCreateIn, clock: Clock, *, uri: str | None) -> Stream:
     return Stream(
         id=new_id(),
         name=body.name,
@@ -491,7 +491,7 @@ def _new_stream(body: StreamCreateIn, clock: Clock, *, uri: str | None) -> Strea
     )
 
 
-async def _add_stream(uow: UnitOfWork, stream: Stream, settings: Settings) -> None:
+async def add_stream(uow: UnitOfWork, stream: Stream, settings: Settings) -> None:
     if len(await uow.streams.list_all()) >= settings.max_streams:
         raise StreamLimit(f"this install holds {settings.max_streams} streams (OPENSPAN03_MAX_STREAMS)")
     try:
@@ -513,8 +513,8 @@ async def _create_file_stream(  # noqa: PLR0917  # one call site
         upload = await uow.uploads.get(upload_id)
         if upload is None:
             raise NotFound(f"upload {upload_id}")
-        stream = _new_stream(body, clock, uri=str(uploads.path_of(upload)))
-        await _add_stream(uow, stream, settings)
+        stream = new_stream(body, clock, uri=str(uploads.path_of(upload)))
+        await add_stream(uow, stream, settings)
         await uow.uploads.attach(upload.id, stream.id)
         pending = Run(id=new_id(), stream_id=stream.id, mode=RunMode.BATCH, started_at=clock.now())
         await uow.runs.add(pending)

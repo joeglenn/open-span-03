@@ -4,15 +4,15 @@ using one (a new stream from a link, or asks added to a stream; one transaction)
 # ruff: noqa: PT018  # each check reads one fact of one response
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
-from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.domain.asks import AskSpec
 from openspan03.domain.camera_templates import MAX_TEMPLATE_ASKS
 from openspan03.domain.models import AuditEntry
-from openspan03.ports.repositories import UnitOfWork
+from openspan03.ports.repositories import Store, UnitOfWork
 from openspan03.services.camera_templates import BUILTIN_TEMPLATES, same_wording
 from tests.unit.api_support import (  # noqa: F401  # fixtures
     Api,
@@ -153,10 +153,11 @@ def test_validation_limits(api: Api, body: dict[str, Any]) -> None:
     assert_problem(api.client.post(URL, json=body), 422, "request.invalid")
 
 
-def test_the_limit_on_own_templates_is_a_409(tmp_path: Any) -> None:
-    client, backend = make_api(tmp_path, InMemoryStore(), max_camera_templates=1)
+def test_the_limit_on_own_templates_is_a_409(tmp_path: Any, make_store: Callable[[], Store]) -> None:
+    store = make_store()
+    client, backend = make_api(tmp_path, store, max_camera_templates=1)
     with client:
-        small = Api(client, InMemoryStore(), tmp_path, backend)
+        small = Api(client, store, tmp_path, backend)
         small.login()
         make(small, name="One")
         assert_problem(client.post(URL, json=own("Two")), 409, "limit.camera_templates")
@@ -291,8 +292,10 @@ def test_adding_to_an_existing_stream_skips_the_same_wording(api: Api) -> None:
     )
 
 
-def test_the_asks_limit_is_a_plain_409_and_adds_nothing(tmp_path: Any) -> None:
-    store = InMemoryStore()
+def test_the_asks_limit_is_a_plain_409_and_adds_nothing(
+    tmp_path: Any, make_store: Callable[[], Store]
+) -> None:
+    store = make_store()
     client, backend = make_api(tmp_path, store, max_asks_per_stream=5)
     with client:
         api = Api(client, store, tmp_path, backend)
@@ -312,8 +315,8 @@ def test_the_asks_limit_is_a_plain_409_and_adds_nothing(tmp_path: Any) -> None:
         assert ok.status_code == 201 and len(ok.json()["added"]) == 2
 
 
-def test_the_stream_limit_leaves_no_half_made_stream(tmp_path: Any) -> None:
-    store = InMemoryStore()
+def test_the_stream_limit_leaves_no_half_made_stream(tmp_path: Any, make_store: Callable[[], Store]) -> None:
+    store = make_store()
     client, backend = make_api(tmp_path, store, max_streams=1)
     with client:
         api = Api(client, store, tmp_path, backend)
@@ -341,3 +344,189 @@ def test_a_user_template_can_be_applied_and_a_deleted_one_not(api: Api) -> None:
 def test_same_wording() -> None:
     assert same_wording("Is a person at the door?", "  is a PERSON   at the door ")
     assert not same_wording("Is a person at the door?", "Is a person at the gate?")
+
+
+# --- review: rollback, credentials, nulls, names, the lock, the stale template -------------------
+
+
+def test_apply_to_a_new_stream_rolls_back_the_stream_when_the_asks_are_over_the_limit(
+    tmp_path: Any, make_store: Callable[[], Store]
+) -> None:
+    """The stream row is written first and the ask limit is checked after it: nothing may remain."""
+    store = make_store()
+    client, backend = make_api(tmp_path, store, max_asks_per_stream=2)
+    with client:
+        api = Api(client, store, tmp_path, backend)
+        api.login()
+        r = client.post(f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front"})
+        body = assert_problem(r, 409, "limit.asks")
+        assert "holds 2 asks" in body["detail"] and "adds 4" in body["detail"]
+        assert client.get("/api/v1/streams").json() == []
+        ok = client.post(
+            f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front", "asks": [{"index": 1}]}
+        )
+        assert ok.status_code == 201  # the name was free again
+
+
+def test_a_link_with_credentials_is_never_echoed_or_logged_or_audited(
+    api: Api, caplog: pytest.LogCaptureFixture
+) -> None:
+    secret = "s3cretpw"
+    caplog.set_level(0)
+    r = api.client.post(
+        f"{URL}/front-door/apply", json={"uri": f"rtsp://viewer:{secret}@cam.example/x", "name": "Cred"}
+    )
+    assert r.status_code == 201, r.text
+    assert secret not in r.text and "viewer" not in r.text and "uri" not in r.json()["stream"]
+    refused = api.client.post(
+        f"{URL}/front-door/apply", json={"uri": f"rtsp://viewer:{secret}@169.254.169.254/x", "name": "Cred2"}
+    )
+    assert_problem(refused, 422, "request.invalid")
+    assert secret not in refused.text
+    taken = api.client.post(
+        f"{URL}/front-door/apply", json={"uri": f"rtsp://viewer:{secret}@other.example/x", "name": "Cred"}
+    )
+    assert_problem(taken, 409, "resource.conflict")
+    assert secret not in taken.text
+
+    async def recent(uow: UnitOfWork) -> list[AuditEntry]:
+        return await uow.audit.list_recent(limit=50)
+
+    assert secret not in repr([e.detail for e in api.read(recent)])
+    assert secret not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"name": None}, {"asks": None}, {"description": None}, {"name": None, "asks": None}],
+)
+def test_patch_with_null_fields_is_a_422_and_changes_nothing(api: Api, body: dict[str, Any]) -> None:
+    made = make(api)
+    assert_problem(api.client.patch(f"{URL}/{made['id']}", json=body), 422, "request.invalid")
+    assert api.client.get(f"{URL}/{made['id']}").json()["name"] == "My door"
+
+
+def test_names_that_only_differ_in_how_they_are_written_are_the_same_name(api: Api) -> None:
+    make(api, name="Café door")
+    for look_alike in (
+        "Cafe\u0301 door",
+        "CAFÉ  door",
+        "Caf\u00e9\u200b door",
+        "\uff23afé door",
+    ):  # NFD, spacing, zero width, full width
+        assert_problem(api.client.post(URL, json=own(look_alike)), 409, "resource.conflict")
+    assert_problem(api.client.post(URL, json=own("Front\u200b door / entrance")), 409, "resource.conflict")
+    assert api.client.post(URL, json=own("Cafe door")).status_code == 201  # an accent is a difference
+
+
+def test_the_cheap_refusals_come_before_any_question_is_compiled(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openspan03.api.routers import camera_templates as module  # noqa: PLC0415
+
+    compiled: list[str] = []
+    real = module._template_asks
+
+    async def spy(items: Any, compiler: Any) -> Any:
+        compiled.append("compile")
+        return await real(items, compiler)
+
+    monkeypatch.setattr(module, "_template_asks", spy)
+    made = make(api, name="Mine")
+    compiled.clear()
+    asks = [{"question": "Is it dark?"}]
+    assert_problem(
+        api.client.post(URL, json={"name": "front DOOR / entrance", "asks": asks}), 409, "resource.conflict"
+    )
+    assert_problem(
+        api.client.patch(f"{URL}/{made['id']}", json={"name": "Driveway / parking", "asks": asks}),
+        409,
+        "resource.conflict",
+    )
+    assert_problem(api.client.patch(f"{URL}/nope", json={"asks": asks}), 404, "resource.not_found")
+    assert_problem(api.client.patch(f"{URL}/front-door", json={"asks": asks}), 403, "camera_template.builtin")
+    assert compiled == []
+    assert api.client.patch(f"{URL}/{made['id']}", json={"asks": asks}).status_code == 200
+    assert compiled == ["compile"]
+
+
+def test_the_cap_is_checked_before_compiling_too(
+    tmp_path: Any, make_store: Callable[[], Store], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openspan03.api.routers import camera_templates as module  # noqa: PLC0415
+
+    compiled: list[str] = []
+
+    async def never(items: Any, compiler: Any) -> Any:
+        compiled.append("compile")
+        raise AssertionError("compiled")
+
+    store = make_store()
+    client, backend = make_api(tmp_path, store, max_camera_templates=1)
+    with client:
+        Api(client, store, tmp_path, backend).login()
+        make(Api(client, store, tmp_path, backend), name="One")
+        monkeypatch.setattr(module, "_template_asks", never)
+        assert_problem(client.post(URL, json=own("Two")), 409, "limit.camera_templates")
+        assert compiled == []
+
+
+def test_apply_runs_under_the_watch_lock_of_its_target(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two applies to one stream (or two new streams) must be one after the other: the lock is what makes the
+    ask limit and the unique name hold. This fails if the lock is taken away or changes key."""
+    from openspan03.api.routers import camera_templates as module  # noqa: PLC0415
+    from openspan03.api.routers.streams import watch_lock as real  # noqa: PLC0415
+
+    seen: list[str] = []
+
+    def spy(request: Any, key: str) -> Any:
+        seen.append(key)
+        return real(request, key)
+
+    monkeypatch.setattr(module, "watch_lock", spy)
+    api.client.post(f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front"})
+    stream = api.client.post("/api/v1/streams", json={"name": "Door", "kind": "rtsp", "uri": RTSP}).json()[
+        "id"
+    ]
+    api.client.post(f"{URL}/front-door/apply", json={"stream_id": stream})
+    assert seen == [module.NEW_STREAM_LOCK, stream]
+
+
+def test_a_template_changed_after_it_was_opened_is_not_applied(api: Api) -> None:
+    made = make(api)
+    seen = made["updated_at"]
+    api.client.patch(f"{URL}/{made['id']}", json={"asks": [{"question": "Is a bike there?"}]})
+    stale = api.client.post(
+        f"{URL}/{made['id']}/apply", json={"uri": RTSP, "name": "Back", "if_updated_at": seen}
+    )
+    assert_problem(stale, 409, "resource.conflict")
+    assert streams(api) == []
+    now = api.client.get(f"{URL}/{made['id']}").json()["updated_at"]
+    ok = api.client.post(
+        f"{URL}/{made['id']}/apply", json={"uri": RTSP, "name": "Back", "if_updated_at": now}
+    )
+    assert ok.status_code == 201 and [a["question"] for a in ok.json()["added"]] == ["Is a bike there?"]
+    assert (
+        api.client.post(
+            f"{URL}/front-door/apply", json={"uri": RTSP, "name": "F", "if_updated_at": None}
+        ).status_code
+        == 201
+    )
+
+
+def test_apply_names_a_stream_as_post_streams_does(api: Api) -> None:
+    """One rule for both: the name is stored as typed, as POST /streams does it."""
+    r = api.client.post(f"{URL}/driveway/apply", json={"uri": RTSP, "name": "Back  gate"})
+    assert r.status_code == 201 and r.json()["stream"]["name"] == "Back  gate"
+    p = api.client.post("/api/v1/streams", json={"name": "Back  gate 2", "kind": "rtsp", "uri": RTSP})
+    assert p.status_code == 201 and p.json()["name"] == "Back  gate 2"
+    long = "n" * 200
+    assert (
+        api.client.post(f"{URL}/driveway/apply", json={"uri": "rtsp://b.example/x", "name": long}).status_code
+        == 201
+    )
+    assert_problem(
+        api.client.post(f"{URL}/driveway/apply", json={"uri": "rtsp://c.example/x", "name": long + "n"}),
+        422,
+        "request.invalid",
+    )

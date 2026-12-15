@@ -105,6 +105,12 @@ class CameraTemplateApplyIn(_In):
         default=None,
         description="Which asks to use (default: all, with no alerts). Each index at most once.",
     )
+    if_updated_at: AwareDatetime | None = Field(
+        default=None,
+        description="The template's `updated_at` as the caller saw it (null for a built-in one). If it "
+        "was changed since, nothing is made (409 `resource.conflict`), so the asks added are the ones the "
+        "caller looked at. Omit to skip the check.",
+    )
 
     @model_validator(mode="after")
     def _one_target(self) -> Self:
