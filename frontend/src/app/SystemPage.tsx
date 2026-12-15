@@ -4,6 +4,7 @@ import { describeError } from "@/lib/api/messages";
 import type { EndpointStatus, SystemStatus } from "@/lib/api/types";
 
 import { DiskSection, MemoryVectorsLine } from "@/features/system/DiskSection";
+import { PerceptionSection } from "@/features/system/PerceptionSection";
 import { diskNeedsAttention } from "@/features/system/storage";
 import { highDetailView } from "@/features/detail/highDetail";
 import { limitedText, limitedTodo, sharedNote } from "@/features/watch/limited";
@@ -15,7 +16,7 @@ import { useSystemStatus } from "./useSystemStatus";
 const ROLE: Record<EndpointStatus["name"], string> = {
   fast: "Decisions, several times a second",
   deep: "Compiling questions, notes",
-  perception: "Heatmaps and image embeddings",
+  perception: "Heatmaps, boxes and image embeddings",
   embed: "Note embeddings for memory search",
 };
 
@@ -217,6 +218,7 @@ export function SystemPage() {
           </p>
         </section>
       ) : null}
+      {status.state === "ready" ? <PerceptionSection status={status.data} /> : null}
       {status.state === "ready" ? <HighDetailRow status={status.data} /> : null}
       {status.state === "ready" ? <CapacityRows status={status.data} /> : null}
       {status.state === "ready" && !diskNeedsAttention(status.data) ? <DiskSection status={status.data} /> : null}
