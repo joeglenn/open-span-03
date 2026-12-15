@@ -115,7 +115,7 @@ System, then Perception, shows what the service reports about itself:
   (heatmaps, zoom, boxes and counts, which detectors) and which detectors are not installed.
 - **Problems.** The service's own words for a detector it knows but could not set up (for example
   `sam3: no --sam3-dir given`), with any file path or address in them replaced.
-- **Age.** "Last read N s ago", from the app's own status probe.
+- **Age.** "Last read N s ago, as of the page's last refresh": the age of the app's own status probe reading when the page received it (the page refreshes every 15 s).
 
 Reading it costs the service nothing extra: the app already asks `/health` every few seconds to
 show its state, the page reads that stored answer, and `/health` answers from the service's

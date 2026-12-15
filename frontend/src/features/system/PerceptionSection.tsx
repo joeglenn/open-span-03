@@ -197,7 +197,7 @@ export function PerceptionSection({ status }: { status: SystemStatus }) {
         </h2>
         {panel.kind !== "not-set-up" && age !== null && age !== undefined ? (
           <p className="text-sm text-muted" data-testid="perception-age">
-            Last read {ageText(age)}
+            Last read {ageText(age)}, as of the page&apos;s last refresh
           </p>
         ) : null}
       </div>

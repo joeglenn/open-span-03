@@ -93,7 +93,7 @@ describe("System page: Perception panel", () => {
     const sam = within(section).getByTestId("perception-model-sam3");
     expect(sam).toHaveTextContent("Boxes, counts and masks (optional)");
     expect(sam).not.toHaveTextContent("Default detector");
-    expect(within(section).getByTestId("perception-age")).toHaveTextContent("Last read 3 s ago");
+    expect(within(section).getByTestId("perception-age")).toHaveTextContent("Last read 3 s ago, as of the page's last refresh");
     expect(within(section).getByTestId("perception-offers")).toHaveTextContent("Heatmaps, Zoom on small targets, Boxes and counts, Detector OWLv2, Detector SAM 3");
     expect(within(section).getByTestId("perception-offers")).toHaveTextContent("Not installed: YOLOE");
     expect(within(section).getByTestId("perception-problems")).toHaveTextContent("None reported");
@@ -148,7 +148,7 @@ describe("System page: Perception panel", () => {
     const section = await panel();
     expect(within(section).getByTestId("perception-state")).toHaveTextContent("Unavailable");
     expect(within(section).getByTestId("perception-earlier")).toHaveTextContent("not answering");
-    expect(within(section).getByTestId("perception-age")).toHaveTextContent("Last read 2 min ago");
+    expect(within(section).getByTestId("perception-age")).toHaveTextContent("Last read 2 min ago, as of the page's last refresh");
     expect(within(section).getByTestId("perception-models").closest("[role=region]")).toHaveClass("opacity-70");
     expect(within(section).getByTestId("perception-model-owlv2")).toBeInTheDocument();
   });

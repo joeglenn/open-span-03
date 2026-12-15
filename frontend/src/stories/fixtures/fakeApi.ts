@@ -23,7 +23,7 @@ export function fakeProblem(status: number, code: string, title: string, detail?
 }
 
 export const FAKE_STATUS = {
-  version: "1.0.2",
+  version: "1.0.3",
   endpoints: [
     { name: "fast", configured: true, state: "ready" },
     { name: "deep", configured: true, state: "ready" },

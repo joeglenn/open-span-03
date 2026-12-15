@@ -2,7 +2,7 @@
   "name": "openspan03-web",
   "private": true,
   "description": "Web interface of Open-Span-03, an unofficial project: not affiliated with Respan, the maker of Span-03.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.26.0",

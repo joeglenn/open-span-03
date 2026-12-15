@@ -123,7 +123,7 @@ export const PERCEPTION_NOT_SET_UP = { configured: false, state: "unknown" as co
 /** A whole status for a perception object, with the perception endpoint row to match. */
 export function statusWith(perception: object, endpoint: { state: string; detail?: string } = { state: "ready" }): SystemStatus {
   return {
-    version: "1.0.1",
+    version: "1.0.3",
     endpoints: [
       { name: "fast", configured: true, state: "ready" },
       { name: "deep", configured: true, state: "ready" },

@@ -210,9 +210,10 @@ async def test_perception_health_states(status: str, state: EndpointState) -> No
         assert row.capabilities.model == "google/tipsv2-b14"
 
 
-async def test_perception_with_garbage_health_is_down() -> None:
+@pytest.mark.parametrize("status", ["dancing", ["ready"], {"a": 1}, 7, None])
+async def test_perception_with_garbage_health_is_down(status: object) -> None:
     clock = FakeClock()
-    reg = registry(clock, endpoint("perception", Script({"status": "dancing"}), clock))
+    reg = registry(clock, endpoint("perception", Script({"status": status}), clock))
     assert await reg.probe("perception") is EndpointState.DOWN
 
 
