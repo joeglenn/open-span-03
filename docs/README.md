@@ -9,7 +9,7 @@ was measured the page says so.
 
 | You want to ... | Read, in this order |
 |---|---|
-| **try it out** | [install.md](install.md) (path A, one machine), then [demos.md](demos.md) for the ready-made scenarios and [webcams.md](webcams.md) to watch a public camera |
+| **try it out** | [install.md](install.md) (path A, one machine), then [templates.md](templates.md) for the sets of questions per kind of camera, [demos.md](demos.md) for the demo clips and [webcams.md](webcams.md) to watch a public camera |
 | **run it at home** | [install.md](install.md) (the app), [providers.md](providers.md) (pointing it at your models), [acceptance.md](acceptance.md) to prove it works, [settings.md](settings.md), [operations.md](operations.md), [backup.md](backup.md), [upgrade.md](upgrade.md) and [models.md](models.md) (suggested models) |
 | **connect an agent or a script** | [api.md](api.md), [examples.md](examples.md), [mcp.md](mcp.md), [alerts.md](alerts.md) for webhooks, [sources.md](sources.md) for what a stream can be |
 | **operate it** | [operations.md](operations.md) (start at its table of contents), [settings.md](settings.md), [backup.md](backup.md), [alerts.md](alerts.md), [threat-model.md](threat-model.md) |
@@ -27,7 +27,8 @@ was measured the page says so.
 | [backup.md](backup.md) | Backup, verify, restore and disaster recovery with `tools/openspan03-backup` |
 | [upgrade.md](upgrade.md) | The order of steps to move to a newer release and back |
 | [acceptance.md](acceptance.md) | `tools/acceptance`: proves a real install works with the real models; run it after an install or an upgrade; what each failure means; what the test stack fakes |
-| [demos.md](demos.md) | The five ready-made templates, their clips and licences, and what each was seen to do |
+| [templates.md](templates.md) | Camera templates: sets of questions for a kind of camera that you use with your own stream link, the four built-in ones, templates of your own |
+| [demos.md](demos.md) | The five demo clips (a separate section of the Templates page), their clips and licences, and what each was seen to do |
 | [webcams.md](webcams.md) | Watching a public webcam; the starter list of 51 feeds and what each one's terms say |
 
 **How it works**

@@ -13,7 +13,7 @@ Numbers in the docs are measured, never assumed; each row points to the page tha
 | Memory | Notes, rollups, search and questions about the past | [memory.md](memory.md) |
 | Monitors and alerts | Streams that keep watching, with webhooks | [alerts.md](alerts.md), [operations.md](operations.md#what-happens-when-things-break) |
 | Interface | The web app, a REST and WebSocket API, an MCP server | [api.md](api.md), [mcp.md](mcp.md) |
-| Templates | Five ready-made sets of questions | [demos.md](demos.md) |
+| Templates | Four camera templates (sets of questions for a kind of camera, used with your own link), your own templates, five demo clips | [templates.md](templates.md), [demos.md](demos.md) |
 | Operations | Deploy, backup and restore, upgrade, fault tests | [install.md](install.md), [backup.md](backup.md), [upgrade.md](upgrade.md) |
 
 ## Known limits

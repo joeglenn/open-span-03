@@ -85,6 +85,7 @@ named fallback is used.
 | `OPENSPAN03_MAX_ASKS_PER_STREAM` | int | `50` | Asks on one stream, archived ones included; more: 409 `limit.asks`. |
 | `OPENSPAN03_MAX_API_TOKENS` | int | `100` | API tokens; more: 409 `limit.tokens`. |
 | `OPENSPAN03_MAX_WEBHOOKS` | int | `50` | Webhooks; more: 409 `limit.webhooks`. |
+| `OPENSPAN03_MAX_CAMERA_TEMPLATES` | int | `100` | Camera templates of your own (the built-in ones do not count); more: 409 `limit.camera_templates`. |
 | `OPENSPAN03_WS_MAX_PER_CREDENTIAL` | int | `32` | Open WebSockets of one session or token; more: close code 4430. |
 | `OPENSPAN03_WS_MAX_TOTAL` | int | `256` | Open WebSockets of the whole install; more: close code 4430. |
 | `OPENSPAN03_MEMORY_MAX_CONCURRENT_SEARCHES` | int | `8` | Memory searches running at once (each embeds the query and scans the notes); more: 429 `memory.busy`. |

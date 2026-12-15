@@ -41,6 +41,17 @@ and tracks, upgraded to head, and read back through the app's repositories. A re
 later is upgraded through by the same test without an edit; give it a seed when it changes
 the shape of stored data.
 
+## The camera templates migration (1.1.0)
+
+Migration `0013` adds one table, `camera_templates`, for the templates users make themselves. It
+changes nothing that exists and copies nothing: an upgraded install has no templates of its own
+until someone makes one (the four built-in ones are part of the code), and the demo clips keep their
+routes, files and streams. `tools/deploy` takes its usual backup first; the archive carries the new
+table (the backup tool takes the table list from the schema, so a restore loads it with the rest).
+`alembic downgrade 0012` drops the table with whatever templates it holds, so, as always, going back
+means restoring the archive taken before the upgrade (below). A new setting,
+`OPENSPAN03_MAX_CAMERA_TEMPLATES` (default 100), caps the templates of your own.
+
 ## Upgrading from builds before 1.0.0
 
 Version 1.0.0 is the first published release. The 0.1.0 builds that came before it were never

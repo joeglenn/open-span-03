@@ -11,7 +11,7 @@
 # `python -m openspan03.services.templates`). In the Docker deployment, run it in the
 # API container instead:
 #   docker compose exec api python -m openspan03.services.templates fetch [template ...]
-# or press "Fetch" in the templates gallery (POST /api/v1/templates/{id}/fetch).
+# or press "Get clip" in the Demo clips section of the Templates page (POST /api/v1/templates/{id}/fetch).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cmd=fetch

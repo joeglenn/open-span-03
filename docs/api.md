@@ -458,9 +458,11 @@ seconds behind the head (`head_ms` minus about 5000), or follow the socket.
   `X-Frame-T-Ms` naming its time and `Cache-Control: private, max-age=60`. 404 when the
   run has no kept frame. Files are read in the I/O thread pool.
 
-## Templates
+## Demo clips (`/templates`)
 
-Five demo scenarios from `demos/manifest.json` (docs/demos.md).
+Five demo scenarios from `demos/manifest.json` (docs/demos.md). They are the **Demo clips** of the
+Templates page. The routes keep the name `/templates` from before 1.1.0 so nothing that uses them
+breaks; the camera templates below are a separate list under `/camera-templates`.
 
 - `GET /templates`, `GET /templates/{id}`: `{id, name, category, description,
   cadence_preset, asks: [{question, spec, expect}], clip: {file, origin, codec, width,
@@ -476,6 +478,40 @@ Five demo scenarios from `demos/manifest.json` (docs/demos.md).
   stream_id, run_id, mode, reused_stream, already_running, status}`. Reuses the
   template's stream unless `new_stream`; no clip: 409 `template.clip_missing` naming the
   fetch. Unknown id: 404 `template.not_found`.
+
+## Camera templates
+
+Sets of asks for a kind of camera view, with no clip and no link (docs/templates.md). Four are built
+in; the user's own live in the database, per install (every user of the install sees them).
+
+- `GET /camera-templates`: a list, the four built-in ones first (`builtin: true`, ids `front-door`,
+  `driveway`, `yard`, `shop-office`), then the user's own by name. Each is `{id, name, description,
+  builtin, asks: [{question, spec, preview, suggests_alert}], created_at, updated_at}`; the dates are
+  null for a built-in one. At most `OPENSPAN03_MAX_CAMERA_TEMPLATES` (default 100) own ones exist, so
+  the list is one page. `GET /camera-templates/{id}`: one; unknown id: 404 `resource.not_found`.
+- `POST /camera-templates` `{name, description?, asks: [{question, spec?}]}` (201): make one. `name`
+  1 to 80 characters, `description` at most 500, 1 to 12 asks, each question 1 to 500 characters and
+  each `spec` a full ask spec (as `POST /asks/compile` returns it, with `localize` and `alert` if
+  wanted); a question without a `spec` is compiled now. Names are unique per install, ignoring case
+  and spacing, and may not be a built-in name: 409 `resource.conflict`. More than the cap: 409
+  `limit.camera_templates`. Invalid: 422 `request.invalid`.
+- `PATCH /camera-templates/{id}` `{name?, description?, asks?}`: `asks` replaces the whole list. A
+  built-in template: 403 `camera_template.builtin`. `DELETE /camera-templates/{id}` (204): same
+  403 for a built-in one. Streams made from a template keep their asks.
+- `POST /camera-templates/{id}/apply` (201): use a template. Either `{uri, name, asks?}` makes a new
+  stream (kind from the link: `rtsp` for rtsp:// and rtsps://, `http` for http(s)://, YouTube Live
+  and webcam pages included; the same link checks and URL policy as `POST /streams`; **not
+  started**), or `{stream_id, asks?}` adds the asks to that stream, skipping any whose wording (case,
+  spacing and a closing question mark aside) it already asks. `asks` picks which to use:
+  `[{index, alert?}]`, default all; a suggested alert rule is kept only for an ask listed with
+  `alert: true`. Answer: `{stream, created_stream, added: [ask], skipped: [question]}`.
+  All in one transaction: a refused link, a name in use (409 `resource.conflict`), the stream
+  limit (409 `limit.streams`) or too many asks for the stream (409 `limit.asks`, naming how many
+  it has and how many the template adds) leaves nothing behind.
+
+Reading needs a read token; making, changing, deleting and applying need a write token (or a
+session). Creating, changing and deleting a template are written to the audit log
+(`camera_template.create`, `.update`, `.delete`).
 
 ## Webcams
 

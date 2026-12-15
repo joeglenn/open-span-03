@@ -63,7 +63,7 @@ usage: ./x <command> [args]
                         dev, storybook:dev, gen:api; `fe install` updates the lockfile
   e2e [playwright args] Playwright against a throwaway stack (db, api, built frontend);
                         OPENSPAN03_E2E_DEMOS_DIR (else $OPENSPAN03_BENCH_DIR/demos) mounts the
-                        built demo clips read-only for the templates gallery tests
+                        built demo clips read-only for the demo clips tests
   backup-test           backup and restore proof on the production images: a real clip is
                         run, backed up (writes during the backup), destroyed, restored
                         and compared (deploy/backup-test; OPENSPAN03_BENCH_DIR for the clip)
@@ -240,7 +240,7 @@ e2e_cleanup() {
   [ -z "${E2E_DEMOS_OVERRIDE:-}" ] || rm -f "$E2E_DEMOS_OVERRIDE"
 }
 
-# The templates gallery e2e (e2e/p7.spec.ts) runs on the five built demo clips and fetches
+# The demo clips e2e (e2e/p7.spec.ts) runs on the five built demo clips and fetches
 # nothing from the internet: a directory holding them (OPENSPAN03_E2E_DEMOS_DIR, else
 # $OPENSPAN03_BENCH_DIR/demos; the files demos/fetch makes, e.g. security-v1.mp4) is mounted
 # read-only into the e2e API and set as OPENSPAN03_DEMO_CLIPS_DIR through a compose override

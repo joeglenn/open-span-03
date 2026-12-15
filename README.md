@@ -95,7 +95,7 @@ docker compose -f deploy/compose.yaml -p openspan03 --env-file "$OSP"/openspan03
 ```
 
 Open `http://localhost:8600/`, sign in with the setup code, and enter your model server's
-address under *Settings > Models*. Then pick a template or a public webcam and ask something.
+address under *Settings > Models*. Then pick a camera template and paste your camera's link, or pick a public webcam, and ask something.
 To prove an install works end to end with your real models, run
 [`tools/acceptance`](docs/acceptance.md).
 

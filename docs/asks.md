@@ -5,6 +5,8 @@ An ask is a plain-English question compiled into an `AskSpec` (`domain/asks.py`,
 **state** the UI shows and alerts follow is a debounced version of those answers
 (`domain/tracker.py`, one `AskTracker` per ask; `domain/aggregation.py` holds the
 aggregators). This page says what the yes/no state does, why, and with what measured numbers.
+A set of asks for a kind of camera view (a front door, a driveway) can be kept and used again as a
+*template*: see [templates.md](templates.md).
 
 | Kind | Compiled from | State | Debounce |
 |---|---|---|---|

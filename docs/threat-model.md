@@ -58,8 +58,8 @@ protects, from whom, and what it does not protect. Operations details are in
   token may call: it makes the server fetch an address the caller names (a read token could
   probe the LAN). The two it may call cost the deep model's time, which is capped (`memory.busy`).
 - Caps on what a signed-in client can pile up (all settings, defaults far above a home
-  install): streams per install 200, asks per stream 50, API tokens 100, webhooks 50 (409
-  `limit.streams`, `limit.asks`, `limit.tokens`, `limit.webhooks`), open WebSockets 32 per
+  install): streams per install 200, asks per stream 50, API tokens 100, webhooks 50, camera templates of your own 100 (409
+  `limit.streams`, `limit.asks`, `limit.tokens`, `limit.webhooks`, `limit.camera_templates`), open WebSockets 32 per
   session or token and 256 in all (close 4430), memory searches running at once 8 (429
   `memory.busy`). Not capped: disk used by uploads and frames beyond the existing retention
   and disk-pressure rules.

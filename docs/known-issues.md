@@ -68,6 +68,23 @@ about it.
 - **Playlists.** The limit on what an HLS playlist may point at is described in
   [threat-model.md](threat-model.md) and [sources.md](sources.md).
 
+## Camera templates
+
+- **The built-in questions are suggestions, not measured.** Front door / entrance, Driveway /
+  parking, Yard / wildlife feeder and Shop or office interior were tried by hand on a few real
+  pictures ([templates.md](templates.md#what-was-tried-on-real-pictures)); no accuracy is claimed for
+  them, and none of the four sets was measured on footage from that kind of camera. There was no real
+  footage of a driveway or a shop interior at all. The window ask of the driveway set ("Is a
+  vehicle moving?") has no measurement behind it for any footage.
+- **No export or import of templates.** A template lives in one install's database; there is no file
+  to move it to another install (the backup carries it with everything else).
+- **Templates are not in the MCP tools.** An agent can list streams and add one with its questions
+  (`add_stream`, `ask`), but cannot list or use the camera templates; the REST routes
+  ([api.md](api.md#camera-templates)) can.
+- **A template is shared by everyone who signs in to the install.** There are no per-user templates.
+- **Editing a template does not change the streams made from it earlier.** They keep the asks they
+  were given.
+
 ## Not run or not proven
 
 - **NVIDIA hardware.** Every measurement is from one AMD machine. The `gpu-12gb` profile and

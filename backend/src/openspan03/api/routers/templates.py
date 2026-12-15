@@ -1,5 +1,7 @@
-"""Templates: the demo gallery (task 7.2). Five scenarios from demos/manifest.json, each a
-set of hand-checked asks and a public demo clip fetched on demand (docs/demos.md).
+"""Demo clips, served under /templates (task 7.2; the name is from before 1.1.0 and kept so nothing
+breaks). Five scenarios from demos/manifest.json, each a set of hand-checked asks and a public
+demo clip fetched on demand (docs/demos.md). Not the camera templates: see
+api/routers/camera_templates.py.
 
 - GET  /templates                 every template with its clip, licence and `clip_available`
 - GET  /templates/{id}            one template
@@ -45,7 +47,7 @@ from openspan03.services.templates import (
 
 _log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1", tags=["templates"], responses=problem_responses(401, 403))
+router = APIRouter(prefix="/api/v1", tags=["demo-clips"], responses=problem_responses(401, 403))
 
 
 async def get_templates(request: Request) -> TemplateService:

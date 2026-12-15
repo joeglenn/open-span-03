@@ -1,5 +1,5 @@
-"""Demo templates (task 7.2): five ready-made scenarios, each a set of hand-checked asks
-plus a public demo clip that is downloaded on demand.
+"""Demo clips (task 7.2; once called templates, and the names stay): five ready-made scenarios,
+each a set of hand-checked asks plus a public demo clip that is downloaded on demand.
 
 - The templates live in `demos/manifest.json` (validated here: every spec through the
   domain AskSpec, every download https with a size and a sha256, the total under the

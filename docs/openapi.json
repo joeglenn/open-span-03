@@ -12650,7 +12650,7 @@
         },
         "summary": "List Templates",
         "tags": [
-          "templates"
+          "demo-clips"
         ]
       }
     },
@@ -12725,7 +12725,7 @@
         },
         "summary": "Get Template",
         "tags": [
-          "templates"
+          "demo-clips"
         ]
       }
     },
@@ -12800,7 +12800,7 @@
         },
         "summary": "Fetch Progress",
         "tags": [
-          "templates"
+          "demo-clips"
         ]
       },
       "post": {
@@ -12885,7 +12885,7 @@
         },
         "summary": "Fetch Clip",
         "tags": [
-          "templates"
+          "demo-clips"
         ]
       }
     },
@@ -13001,7 +13001,7 @@
         },
         "summary": "Run Template",
         "tags": [
-          "templates"
+          "demo-clips"
         ]
       }
     },
