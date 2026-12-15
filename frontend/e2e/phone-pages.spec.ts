@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, signIn, test } from "./fixtures";
+import { PERCEPTION_PROBLEM, statusWith } from "../src/stories/fixtures/perception-data";
 import { dir } from "./shots";
 
 /*
@@ -188,6 +189,23 @@ for (const size of SIZES) {
       await expect(page.getByTestId("memory-hit").or(page.getByText("Nothing remembered matches")).first()).toBeVisible({ timeout: 30_000 });
       await check(page, "Memory after a search");
       await shot(page, "memory-searched", size.width);
+    });
+
+    test("System: the Perception panel (a service that reports models and a problem)", async ({ page }) => {
+      // The e2e stack has no perception service: the real status is answered with the details of a fake one
+      // (shape of docs/api.md, and of the test suite's fake node).
+      await page.route("**/api/v1/system/status", async (route) => {
+        const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+        await route.fulfill({ json: { ...real, ...statusWith(PERCEPTION_PROBLEM, { state: "ready" }) } });
+      });
+      await page.goto("/system");
+      const panel = page.getByTestId("perception-panel");
+      await expect(panel.getByRole("heading", { name: "Perception" })).toBeVisible();
+      await expect(panel.getByTestId("perception-model-owlv2")).toContainText("Default detector");
+      await expect(panel.getByTestId("perception-problems")).toContainText("sam3: no --sam3-dir given");
+      await panel.scrollIntoViewIfNeeded();
+      await check(page, "System with the Perception panel");
+      await shot(page, "system-perception", size.width);
     });
 
     test("System", async ({ page }) => {

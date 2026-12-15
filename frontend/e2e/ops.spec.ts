@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { STORAGE_FULL, STORAGE_LOW, STORAGE_OTHER_DATA, STORAGE_RECENT_FLOOR, VECTORS_WAITING, VECTORS_WORKING } from "../src/stories/fixtures/storage-data";
+import { PERCEPTION_IDLE, PERCEPTION_PROBLEM, statusWith } from "../src/stories/fixtures/perception-data";
 import { expect, expectNoSeriousA11yIssues, signIn, test } from "./fixtures";
 import { shotAll } from "./shots";
 
@@ -63,6 +64,46 @@ test("system: the Disk and Memory sections show what the server reports", async 
     });
   });
 });
+
+test("system: the Perception panel on this stack (no perception service): 'Not set up', calm, with the guide's link", async ({ page }) => {
+  await signIn(page);
+  const status = (await (await page.request.get("/api/v1/system/status")).json()) as { perception?: { configured: boolean } };
+  await page.goto("/system");
+  const panel = page.getByTestId("perception-panel");
+  await expect(panel).toBeVisible();
+  if (status.perception?.configured) {
+    await expect(panel).not.toHaveAttribute("data-kind", "not-set-up");
+  } else {
+    await expect(panel).toHaveAttribute("data-kind", "not-set-up");
+    await expect(panel.getByRole("link", { name: "How to set it up" })).toHaveAttribute("href", /docs\/perception\.md$/);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  }
+  await expectNoSeriousA11yIssues(page);
+});
+
+for (const [name, perception, endpoint, kind] of [
+  ["problem", PERCEPTION_PROBLEM, { state: "ready" }, "details"],
+  ["idle", PERCEPTION_IDLE, { state: "ready", detail: "Not loaded (loads when a stream needs it)" }, "details"],
+] as const) {
+  test(`mock: system Perception panel, ${name}`, async ({ page }) => {
+    await signIn(page);
+    // The stack has no perception service: the real status gets the details a fake one reports.
+    await fakeStatus(page, statusWith(perception, endpoint));
+    await page.goto("/system");
+    const panel = page.getByTestId("perception-panel");
+    await expect(panel).toHaveAttribute("data-kind", kind);
+    await expect(panel.getByRole("table")).toBeVisible();
+    await expect(panel.getByTestId("perception-model-owlv2")).toContainText("Default detector");
+    if (name === "idle") await expect(panel.getByTestId("perception-model-tips")).toContainText("Not loaded (loads when a stream needs it)");
+    else await expect(panel.getByTestId("perception-problems")).toContainText("sam3: no --sam3-dir given");
+    await expectNoSeriousA11yIssues(page);
+    await shotAll(page, `mock-system-perception-${name}`, false, async () => {
+      await panel.evaluate((el) => {
+        el.scrollIntoView({ block: "start" });
+      });
+    });
+  });
+}
 
 for (const [name, storage, vectors, expected] of [
   ["low", STORAGE_LOW, VECTORS_WORKING, "Getting low"],
