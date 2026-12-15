@@ -1,6 +1,6 @@
 # Roadmap
 
-What exists in version 1.0.0, what is planned, what is not planned, and where the limits are.
+What exists in version 1.0.1, what is planned, what is not planned, and where the limits are.
 Numbers in the docs are measured, never assumed; each row points to the page that holds them.
 
 ## What exists

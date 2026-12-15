@@ -82,6 +82,17 @@ async function demo(scenario: MockScenario) {
 }
 
 describe("Watch view: High detail", () => {
+  it("puts the Asks section before the stream settings in the document", async () => {
+    const { api, stream } = await demo("highdetail");
+    at(api, `/live/${stream.id}`, HD({}));
+    const settings = await screen.findByTestId("stream-settings");
+    const asks = await screen.findByRole("heading", { level: 2, name: "Asks" });
+    expect(asks.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const section = asks.closest("section");
+    expect(section?.compareDocumentPosition(settings)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(section?.contains(settings)).toBe(false);
+  });
+
   it("a stream set to high but on standard says so; the switch is disabled without a server", async () => {
     const { api, stream } = await demo("highdetail-down");
     at(api, `/live/${stream.id}`, undefined);

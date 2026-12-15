@@ -1,6 +1,6 @@
 [project]
 name = "openspan03"
-version = "1.0.0"
+version = "1.0.1"
 description = "Watch a video stream and answer plain-English questions about it continuously. Unofficial: not affiliated with Respan, the maker of Span-03."
 license = "Apache-2.0"
 requires-python = ">=3.15"

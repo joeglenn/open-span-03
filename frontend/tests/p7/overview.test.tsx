@@ -141,7 +141,7 @@ describe("Overview page", () => {
   it("shows the endpoint states from the system status", async () => {
     serve((_m, url) =>
       url.endsWith("/system/status")
-        ? { status: 200, body: { version: "1.0.0", endpoints: [{ name: "fast", configured: true, state: "ready" }, { name: "deep", configured: false, state: "unknown" }, { name: "perception", configured: true, state: "down" }, { name: "embed", configured: true, state: "warming" }] } }
+        ? { status: 200, body: { version: "1.0.1", endpoints: [{ name: "fast", configured: true, state: "ready" }, { name: "deep", configured: false, state: "unknown" }, { name: "perception", configured: true, state: "down" }, { name: "embed", configured: true, state: "warming" }] } }
         : undefined,
     );
     renderAt(<App />, "/");
@@ -163,7 +163,7 @@ describe("Overview page", () => {
   it("shows the capacity the system status reports", async () => {
     serve((_m, url) =>
       url.endsWith("/system/status")
-        ? { status: 200, body: { version: "1.0.0", endpoints: [], capacity: { demand_hz: 9, capacity_hz: 6.6, endpoints: [], streams: [] } } }
+        ? { status: 200, body: { version: "1.0.1", endpoints: [], capacity: { demand_hz: 9, capacity_hz: 6.6, endpoints: [], streams: [] } } }
         : undefined,
     );
     renderAt(<App />, "/");

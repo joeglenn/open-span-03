@@ -802,17 +802,6 @@ function WatchLoaded({
               )}
             </div>
           ) : null}
-          {!historic ? (
-            <StreamSettings
-              stream={stream}
-              highDetail={system.state === "ready" ? system.data.high_detail : "loading"}
-              frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
-              status={store.status ?? status}
-              onChanged={() => {
-                onStreamChanged?.();
-              }}
-            />
-          ) : null}
           <section aria-labelledby="asks-heading" className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between gap-3">
               <h2 id="asks-heading" className="text-base font-semibold text-text">
@@ -883,6 +872,17 @@ function WatchLoaded({
               }}
             />
           </section>
+          {!historic ? (
+            <StreamSettings
+              stream={stream}
+              highDetail={system.state === "ready" ? system.data.high_detail : "loading"}
+              frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
+              status={store.status ?? status}
+              onChanged={() => {
+                onStreamChanged?.();
+              }}
+            />
+          ) : null}
         </aside>
       </div>
 
