@@ -66,6 +66,20 @@ export default defineConfig({
       dependencies: ["smoke"],
       use: { ...devices["Desktop Firefox"] },
     },
+    // Camera templates, templates of your own, the Demo clips section, public cams without a picture
+    // area: the flows in Chromium, the phone widths (390 and 360 px) in Firefox.
+    {
+      name: "templates",
+      testMatch: /camera-templates\.spec\.ts/,
+      dependencies: ["smoke"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "templates-firefox",
+      testMatch: /camera-templates\.spec\.ts/,
+      dependencies: ["smoke"],
+      use: { ...devices["Desktop Firefox"] },
+    },
     // Settings (tokens, webhooks, models), Memory search and System at 390 and 360 px, dark, in Firefox.
     {
       name: "phone-pages",

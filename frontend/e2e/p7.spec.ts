@@ -6,7 +6,7 @@ import { dir, shotAll } from "./shots";
 
 /*
  * Phase 7 on the real backend (./x e2e):
- * - the templates gallery on the five demo clips, mounted read-only from a directory
+ * - the Demo clips section of the Templates page on the five demo clips, mounted read-only from a directory
  *   (E2E_DEMO_CLIPS=1, see `e2e_demos` in ./x): nothing is fetched from the internet; the
  *   security and wildlife templates run end to end on their real clips to the Watch view;
  * - the Overview's counters against the API's own sums;
@@ -36,13 +36,21 @@ async function apiTemplates(page: Page): Promise<ApiTemplate[]> {
 }
 
 function card(page: Page, id: string) {
-  return page.locator(`[data-testid="template-card"][data-template="${id}"]`);
+  return page.locator(`[data-testid="demo-clip-card"][data-template="${id}"]`);
 }
 
+/** The Templates page, the Demo clips section opened (it is closed to begin with). */
 async function openGallery(page: Page) {
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Templates" })).toBeVisible();
-  await expect(page.getByTestId("template-card").first()).toBeVisible();
+  await openDemoClips(page);
+}
+
+async function openDemoClips(page: Page) {
+  const toggle = page.getByTestId("demo-clips").getByRole("button", { name: "Show the demo clips" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(page.getByTestId("demo-clip-card").first()).toBeVisible();
 }
 
 async function streamIdOf(page: Page): Promise<{ stream: string; run: string }> {
@@ -67,7 +75,7 @@ async function expectAnswersArriving(page: Page, minDecisions: number) {
   await expect(page.locator("[data-answer]").first()).toBeVisible({ timeout: 30_000 });
 }
 
-test("the gallery on the mounted real clips: five templates, nothing fetched, licences shown", async ({ page }) => {
+test("the demo clips on the mounted real clips: five clips, nothing fetched, licences shown", async ({ page }) => {
   test.skip(!DEMOS, NEEDS_DEMOS);
   const outside: string[] = [];
   const posts: string[] = [];
@@ -80,7 +88,7 @@ test("the gallery on the mounted real clips: five templates, nothing fetched, li
   await openGallery(page);
   const templates = await apiTemplates(page);
   expect(templates.length).toBe(5);
-  await expect(page.getByTestId("template-card")).toHaveCount(templates.length);
+  await expect(page.getByTestId("demo-clip-card")).toHaveCount(templates.length);
   for (const t of templates) {
     const c = card(page, t.id);
     await expect(c.getByRole("heading", { name: t.name })).toBeVisible();
@@ -106,7 +114,7 @@ test("the gallery on the mounted real clips: five templates, nothing fetched, li
   // The recorded (screen) clip is there too, so it needs no record command.
   await expect(card(page, "screen").getByTestId("generate-command")).toHaveCount(0);
   await expectNoSeriousA11yIssues(page);
-  await page.getByTestId("template-card").first().scrollIntoViewIfNeeded();
+  await page.getByTestId("demo-clip-card").first().scrollIntoViewIfNeeded();
   await shotAll(page, "real-templates-gallery", true);
   expect(outside, "requests that left the app").toEqual([]);
   expect(posts, "clip downloads started").toEqual([]);
@@ -279,6 +287,7 @@ test("a template that cannot run (the 409 is injected by the test) is a designed
   await card(page, "security").getByRole("button", { name: /Run/ }).click();
   await expect(card(page, "security").getByRole("alert")).toContainText("The clip is not on this server yet");
   await expect(page).toHaveURL(/\/templates$/);
+  await expect(page.getByTestId("demo-clip-card").first()).toBeVisible(); // still on the demo clips
   await expectNoSeriousA11yIssues(page);
   await shotAll(page, "mock-templates-run-refused");
   await page.unrouteAll();
@@ -305,8 +314,8 @@ test("gallery states the stack cannot hold (the list is faked by the test): clip
     const total = (real[1]?.clip as unknown as { download_bytes: number } | null)?.download_bytes ?? 0;
     return route.fulfill({ json: { template_id: real[1]?.id, state: "downloading", bytes_done: Math.min(total, Math.round(total * 0.4) + polls * 1_000_000), bytes_total: total, error: null } });
   });
-  await page.goto("/templates");
-  const cards = page.getByTestId("template-card");
+  await page.goto("/templates#demo-clips");
+  const cards = page.getByTestId("demo-clip-card");
   await expect(cards.nth(0)).toHaveAttribute("data-clip", "missing");
   await expect(cards.nth(1)).toHaveAttribute("data-clip", "fetching");
   await expect(cards.nth(2)).toHaveAttribute("data-clip", "failed");
