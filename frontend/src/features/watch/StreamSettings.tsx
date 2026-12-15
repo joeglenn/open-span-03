@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { HighDetailSwitch } from "@/features/detail/HighDetailSwitch";
-import type { DetailChoice, HighDetail } from "@/features/detail/highDetail";
+import { highDetailItems, type DetailChoice, type HighDetail, type SettingsItem } from "@/features/detail/highDetail";
 import { PictureSizeChoice } from "@/features/picturesize/PictureSizeChoice";
-import type { FrameSize } from "@/features/picturesize/pictureSize";
+import { pictureItems, type FrameSize } from "@/features/picturesize/pictureSize";
 import { describeError } from "@/lib/api/messages";
 
 import { useWatchApi } from "./api-context";
 import type { Stream, StreamStatus } from "./api/types";
+
+export type StreamSettingsHandle = { reveal: () => void };
 
 /**
  * Stream settings on the Watch view. High detail is safe on a running stream: it changes from
@@ -20,6 +22,8 @@ export function StreamSettings({
   frameSize,
   status,
   onChanged,
+  onItems,
+  handle,
 }: {
   stream: Stream;
   highDetail: HighDetail | undefined | "loading";
@@ -28,6 +32,10 @@ export function StreamSettings({
   /** The stream's run, when there is one: the picture size it is running at. */
   status?: Pick<StreamStatus, "state" | "frame_side_in_effect" | "frame_side_notes"> | undefined;
   onChanged: () => void;
+  /** Called with the notes and problems shown in these settings (the same ones that are drawn) whenever they change. */
+  onItems?: (items: SettingsItem[]) => void;
+  /** `reveal()` scrolls these settings into view and moves focus to their heading. */
+  handle?: Ref<StreamSettingsHandle>;
 }) {
   const api = useWatchApi();
   const [setting, setSetting] = useState<DetailChoice>(stream.detail ?? "standard");
@@ -78,9 +86,32 @@ export function StreamSettings({
       setBusy(false);
     }
   };
+  // The marker on the Asks heading reads this list; the notes below are drawn from the same functions.
+  const items = [...highDetailItems({ highDetail, checked: setting === "high", error }), ...pictureItems({ notes, error: sizeError })];
+  const key = items.map((i) => `${i.kind}:${i.id}`).join("|");
+  useEffect(() => {
+    onItems?.(items);
+    // `key` stands for the list: a new array with the same items is not a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, onItems]);
+  useEffect(() => () => onItems?.([]), [onItems]);
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useImperativeHandle(handle, () => ({
+    reveal: () => {
+      const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      section.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+      heading.current?.focus({ preventScroll: true });
+    },
+  }));
   return (
-    <section aria-labelledby="stream-settings-heading" className="flex flex-col gap-3 rounded-lg border border-border bg-surface-1 p-4" data-testid="stream-settings">
-      <h2 id="stream-settings-heading" className="text-base font-semibold text-text">
+    <section ref={section} aria-labelledby="stream-settings-heading" className="scroll-mt-20 flex flex-col gap-3 rounded-lg border border-border bg-surface-1 p-4" data-testid="stream-settings">
+      <h2
+        id="stream-settings-heading"
+        ref={heading}
+        tabIndex={-1}
+        className="w-fit rounded-md text-base font-semibold text-text focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+      >
         Stream settings
       </h2>
       <HighDetailSwitch

@@ -4,7 +4,9 @@ import { Link } from "react-router";
 
 import { inferenceSummary } from "@/app/inference";
 import { onlyHighDetailTrouble } from "@/features/detail/highDetail";
-import { StreamSettings } from "./StreamSettings";
+import type { SettingsItem } from "@/features/detail/highDetail";
+import { StreamSettings, type StreamSettingsHandle } from "./StreamSettings";
+import { SettingsMarker } from "./SettingsMarker";
 import { useSystemStatus } from "@/app/useSystemStatus";
 import { AnswerChip } from "@/components/AnswerChip";
 import { MIN_SPAN_MS, followView, zoomView, type View } from "@/components/decision-ribbon/binning";
@@ -499,6 +501,8 @@ function WatchLoaded({
   };
   const running = !historic && (store.runState === "running" || store.runState === "starting" || store.runState === "degraded" || store.runState === "paused");
   const hasEnabledAsks = asks.some((a) => a.enabled);
+  const [settingsItems, setSettingsItems] = useState<SettingsItem[]>([]);
+  const settingsHandle = useRef<StreamSettingsHandle>(null);
 
   // Rates are measured on recent beats; with none coming in they would be stale.
   const stale = paused || offline || ended;
@@ -803,13 +807,21 @@ function WatchLoaded({
             </div>
           ) : null}
           <section aria-labelledby="asks-heading" className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 id="asks-heading" className="text-base font-semibold text-text">
-                Asks
-              </h2>
-              <span className="text-xs text-muted">
-                <kbd className="font-sans">Shift</kbd>+1–9 turn an ask on or off
-              </span>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 id="asks-heading" className="text-base font-semibold text-text">
+                  Asks
+                </h2>
+                <span className="text-xs text-muted">
+                  <kbd className="font-sans">Shift</kbd>+1–9 turn an ask on or off
+                </span>
+              </div>
+              <SettingsMarker
+                items={historic ? [] : settingsItems}
+                onActivate={() => {
+                  settingsHandle.current?.reveal();
+                }}
+              />
             </div>
             {stale && asks.length ? (
               <p className={cn("text-xs font-medium", paused || offline ? "text-unsure-fg" : "text-muted")}>
@@ -878,6 +890,8 @@ function WatchLoaded({
               highDetail={system.state === "ready" ? system.data.high_detail : "loading"}
               frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
               status={store.status ?? status}
+              onItems={setSettingsItems}
+              handle={settingsHandle}
               onChanged={() => {
                 onStreamChanged?.();
               }}

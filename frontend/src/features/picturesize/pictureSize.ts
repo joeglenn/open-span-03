@@ -4,6 +4,7 @@
  * Image tokens (High detail) are a separate choice: tokens set how much of the picture the model
  * can read, the picture size sets how many pixels it is handed.
  */
+import type { SettingsItem } from "@/features/detail/highDetail";
 import type { SystemStatus } from "@/lib/api/types";
 
 export type FrameSize = NonNullable<SystemStatus["frame_size"]>;
@@ -73,6 +74,18 @@ export function noteSentence(note: PictureNote, p: { inEffect: number; limit: nu
 const NOTES: readonly PictureNote[] = ["capped_by_operator", "source_smaller", "beyond_model_input"];
 export function pictureNotes(codes: readonly string[] | undefined): PictureNote[] {
   return NOTES.filter((n) => codes?.includes(n));
+}
+
+/**
+ * The Picture size things that count for the marker on the Asks heading: each amber note shown
+ * (capped, camera smaller, beyond what the model reads) and a failed save. "A change applies from the
+ * next start" and "Running at N px now" are not counted: they follow the user's own change.
+ * The choice renders from this list.
+ */
+export function pictureItems(p: { notes: readonly string[] | undefined; error?: string | null | undefined }): SettingsItem[] {
+  const out: SettingsItem[] = pictureNotes(p.notes).map((n) => ({ id: `picture-${n}`, kind: "note" as const }));
+  if (p.error) out.push({ id: "picture-error", kind: "problem" });
+  return out;
 }
 
 /**

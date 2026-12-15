@@ -1,7 +1,7 @@
 import { Switch } from "@/components/ui/switch";
 import { StatusPill } from "@/components/StatusPill";
 
-import { highDetailView, HIGH_DETAIL_DOCS, HIGH_DETAIL_SENTENCE, type HighDetail } from "./highDetail";
+import { highDetailItems, highDetailView, HIGH_DETAIL_DOCS, HIGH_DETAIL_SENTENCE, type HighDetail } from "./highDetail";
 
 /**
  * The High detail switch of a stream, with one plain sentence. Not set up on this install: it is
@@ -25,6 +25,7 @@ export function HighDetailSwitch({
 }) {
   const loading = highDetail === "loading";
   const configured = !loading && highDetail?.configured === true;
+  const items = highDetailItems({ highDetail, checked, error });
   const view = highDetailView(loading ? undefined : highDetail);
   return (
     <div className="flex flex-col gap-2" data-testid="high-detail">
@@ -48,9 +49,13 @@ export function HighDetailSwitch({
           Setting up a second fast server for it is described in {HIGH_DETAIL_DOCS}.
         </p>
       ) : null}
-      {configured && view.tone === "down" && !checked ? <p className="text-xs text-unsure-fg">{view.label}: {view.note}</p> : null}
-      {error ? (
-        <p role="alert" className="text-xs text-alert-fg">
+      {items.some((i) => i.id === "high-detail-down") ? (
+        <p role="note" className="text-xs text-unsure-fg" data-settings-item="note">
+          {view.label}: {view.note}
+        </p>
+      ) : null}
+      {items.some((i) => i.id === "high-detail-error") ? (
+        <p role="alert" className="text-xs text-alert-fg" data-settings-item="problem">
           {error}
         </p>
       ) : null}

@@ -6,11 +6,12 @@ import { cn } from "@/lib/utils";
 import {
   noteSentence,
   PICTURE_DOCS,
-  pictureNotes,
+  pictureItems,
   pictureOptions,
   pictureValue,
   type DetailInEffect,
   type FrameSize,
+  type PictureNote,
 } from "./pictureSize";
 
 /**
@@ -54,7 +55,8 @@ export function PictureSizeChoice({
   const value = pictureValue(setting, frameSize);
   const options = pictureOptions(frameSize, setting ?? null);
   const limit = frameSize?.limit ?? 1920;
-  const shown = pictureNotes(notes);
+  const items = pictureItems({ notes, error });
+  const shown = items.filter((i) => i.kind === "note").map((i) => i.id.slice("picture-".length) as PictureNote);
   const pending = runningAt !== undefined && inEffect !== undefined && runningAt !== inEffect;
   return (
     <fieldset className="flex min-w-0 flex-col gap-2" data-testid="picture-size">
@@ -94,7 +96,7 @@ export function PictureSizeChoice({
         ))}
       </div>
       {shown.map((n) => (
-        <p key={n} role="note" className="text-xs text-unsure-fg" data-testid={`picture-note-${n}`}>
+        <p key={n} role="note" className="text-xs text-unsure-fg" data-testid={`picture-note-${n}`} data-settings-item="note">
           {noteSentence(n, { inEffect: (n === "source_smaller" ? (cameraSide ?? runningAt ?? inEffect) : inEffect) ?? 448, limit, detail })}
         </p>
       ))}
@@ -104,8 +106,8 @@ export function PictureSizeChoice({
           : "A change applies from the next start of this stream."}{" "}
         See {PICTURE_DOCS}.
       </p>
-      {error ? (
-        <p role="alert" className="text-xs text-alert-fg">
+      {items.some((i) => i.id === "picture-error") ? (
+        <p role="alert" className="text-xs text-alert-fg" data-settings-item="problem">
           {error}
         </p>
       ) : null}

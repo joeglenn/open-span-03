@@ -34,6 +34,22 @@ export function highDetailView(hd: (Pick<HighDetail, "configured" | "sleeping"> 
   return { tone: "warn", label: "Checking", note: "Not probed yet." };
 }
 
+/** One thing in the stream settings the user should know about: a note (amber) or a problem (red, a failed save). */
+export type SettingsItem = { id: string; kind: "note" | "problem" };
+
+/**
+ * The High detail things that count for the marker on the Asks heading: the server is down and the
+ * setting is off (a note), and a save that failed (a problem). Not set up is a standing fact of the
+ * install, shown as a pill, and does not count. The switch renders from this list.
+ */
+export function highDetailItems(p: { highDetail: HighDetail | undefined | "loading"; checked: boolean; error?: string | null | undefined }): SettingsItem[] {
+  const out: SettingsItem[] = [];
+  const hd = p.highDetail === "loading" ? undefined : p.highDetail;
+  if (hd?.configured === true && highDetailView(hd).tone === "down" && !p.checked) out.push({ id: "high-detail-down", kind: "note" });
+  if (p.error) out.push({ id: "high-detail-error", kind: "problem" });
+  return out;
+}
+
 /** Can a stream be switched to High detail on this install? (The setting is accepted either way.) */
 export function highDetailConfigured(status: Loadable<SystemStatus>): boolean | null {
   if (status.state !== "ready") return null;
