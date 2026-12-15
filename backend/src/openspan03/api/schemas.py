@@ -159,6 +159,56 @@ class EndpointStatus(BaseModel):
     detail: str | None = Field(default=None, description="Why it is warming or down, or a note.")
 
 
+class PerceptionModelOut(BaseModel):
+    """One model of the perception service, as its `/health` described it."""
+
+    id: str = Field(description="`tips` (heatmaps) or the detector's id (`owlv2`, `sam3`, `yoloe`).")
+    role: Literal["heatmaps", "boxes", "masks"] = Field(
+        description="What it is for: heatmaps and where-answers; boxes and counts; boxes, counts and masks."
+    )
+    name: str | None = Field(default=None, description="The model's name (never a directory).")
+    revision: str | None = Field(default=None, description="The pinned revision, in full.")
+    state: Literal["loaded", "not_loaded", "loading", "failed", "unknown"] = Field(
+        description="`not_loaded`: it loads when a stream needs it. `unknown`: not reported."
+    )
+    device: str | None = None
+    dtype: str | None = None
+    default: bool = Field(default=False, description="The detector asks use unless they pick another.")
+    licence: str | None = None
+
+
+class PerceptionOut(BaseModel):
+    """What the optional perception service reports about itself, read by the same probe as
+    `endpoints` (no extra request, nothing loaded). Every string is bounded and carries no
+    path or address; fields the service does not report are null or empty."""
+
+    configured: bool = Field(description="False: the app runs without a perception service.")
+    state: Literal["unknown", "ready", "warming", "down"] = "unknown"
+    reported: bool = Field(
+        default=False,
+        description="False: no reading yet, or the service answered with its status word only "
+        "(it gives the details to its key).",
+    )
+    stale: bool = Field(
+        default=False, description="The latest probe got no reading: these details are an earlier one's."
+    )
+    age_s: float | None = Field(default=None, description="Seconds since the details were read.")
+    status: Literal["ready", "idle-unloaded", "loading", "failed"] | None = None
+    version: str | None = Field(default=None, description="The service's version, when it reports one.")
+    runtime: str | None = Field(default=None, description="The framework the service runs on.")
+    idle_unload_seconds: float | None = Field(
+        default=None, description="Models are dropped after this long without a request (0: never)."
+    )
+    gpu_memory_mb: float | None = None
+    queue: int | None = None
+    models: list[PerceptionModelOut] = Field(default_factory=list, max_length=8)
+    problems: list[str] = Field(default_factory=list, max_length=8)
+    capabilities: list[str] = Field(
+        default_factory=list, max_length=16, description="`heatmap`, `zoom`, `detect`, `detector:<id>`."
+    )
+    not_installed: list[str] = Field(default_factory=list, max_length=16)
+
+
 class HighDetailOut(BaseModel):
     """The optional High detail server (a second fast server with more image tokens), listed
     apart from `endpoints`: not configured, or asleep (it unloads its model when idle), is
@@ -308,6 +358,10 @@ class SystemStatusOut(BaseModel):
     high_detail: HighDetailOut = Field(
         default_factory=lambda: HighDetailOut(configured=False),
         description="The optional High detail server; never part of the header pill's state.",
+    )
+    perception: PerceptionOut = Field(
+        default_factory=lambda: PerceptionOut(configured=False),
+        description="The optional perception service: models, versions, what is loaded, problems.",
     )
     frame_size: FrameSizeOut | None = Field(
         default=None,

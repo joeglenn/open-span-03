@@ -3768,6 +3768,266 @@
         "title": "PasswordChangeIn",
         "type": "object"
       },
+      "PerceptionModelOut": {
+        "description": "One model of the perception service, as its `/health` described it.",
+        "properties": {
+          "default": {
+            "default": false,
+            "description": "The detector asks use unless they pick another.",
+            "title": "Default",
+            "type": "boolean"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "dtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "id": {
+            "description": "`tips` (heatmaps) or the detector's id (`owlv2`, `sam3`, `yoloe`).",
+            "title": "Id",
+            "type": "string"
+          },
+          "licence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model's name (never a directory).",
+            "title": "Name"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pinned revision, in full.",
+            "title": "Revision"
+          },
+          "role": {
+            "description": "What it is for: heatmaps and where-answers; boxes and counts; boxes, counts and masks.",
+            "enum": [
+              "heatmaps",
+              "boxes",
+              "masks"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "state": {
+            "description": "`not_loaded`: it loads when a stream needs it. `unknown`: not reported.",
+            "enum": [
+              "loaded",
+              "not_loaded",
+              "loading",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "state"
+        ],
+        "title": "PerceptionModelOut",
+        "type": "object"
+      },
+      "PerceptionOut": {
+        "description": "What the optional perception service reports about itself, read by the same probe as\n`endpoints` (no extra request, nothing loaded). Every string is bounded and carries no\npath or address; fields the service does not report are null or empty.",
+        "properties": {
+          "age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds since the details were read.",
+            "title": "Age S"
+          },
+          "capabilities": {
+            "description": "`heatmap`, `zoom`, `detect`, `detector:<id>`.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "configured": {
+            "description": "False: the app runs without a perception service.",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "gpu_memory_mb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Memory Mb"
+          },
+          "idle_unload_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Models are dropped after this long without a request (0: never).",
+            "title": "Idle Unload Seconds"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/PerceptionModelOut"
+            },
+            "maxItems": 8,
+            "title": "Models",
+            "type": "array"
+          },
+          "not_installed": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Not Installed",
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Problems",
+            "type": "array"
+          },
+          "queue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue"
+          },
+          "reported": {
+            "default": false,
+            "description": "False: no reading yet, or the service answered with its status word only (it gives the details to its key).",
+            "title": "Reported",
+            "type": "boolean"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The framework the service runs on.",
+            "title": "Runtime"
+          },
+          "stale": {
+            "default": false,
+            "description": "The latest probe got no reading: these details are an earlier one's.",
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "state": {
+            "default": "unknown",
+            "enum": [
+              "unknown",
+              "ready",
+              "warming",
+              "down"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ready",
+                  "idle-unloaded",
+                  "loading",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The service's version, when it reports one.",
+            "title": "Version"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "PerceptionOut",
+        "type": "object"
+      },
       "Problem": {
         "properties": {
           "code": {
@@ -5643,6 +5903,10 @@
               }
             ],
             "description": "Notes waiting for a text vector; null when memory is not running."
+          },
+          "perception": {
+            "$ref": "#/components/schemas/PerceptionOut",
+            "description": "The optional perception service: models, versions, what is loaded, problems."
           },
           "server_time": {
             "anyOf": [

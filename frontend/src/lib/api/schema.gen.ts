@@ -2883,6 +2883,119 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * PerceptionModelOut
+         * @description One model of the perception service, as its `/health` described it.
+         */
+        PerceptionModelOut: {
+            /**
+             * Default
+             * @description The detector asks use unless they pick another.
+             * @default false
+             */
+            default: boolean;
+            /** Device */
+            device?: string | null;
+            /** Dtype */
+            dtype?: string | null;
+            /**
+             * Id
+             * @description `tips` (heatmaps) or the detector's id (`owlv2`, `sam3`, `yoloe`).
+             */
+            id: string;
+            /** Licence */
+            licence?: string | null;
+            /**
+             * Name
+             * @description The model's name (never a directory).
+             */
+            name?: string | null;
+            /**
+             * Revision
+             * @description The pinned revision, in full.
+             */
+            revision?: string | null;
+            /**
+             * Role
+             * @description What it is for: heatmaps and where-answers; boxes and counts; boxes, counts and masks.
+             * @enum {string}
+             */
+            role: "heatmaps" | "boxes" | "masks";
+            /**
+             * State
+             * @description `not_loaded`: it loads when a stream needs it. `unknown`: not reported.
+             * @enum {string}
+             */
+            state: "loaded" | "not_loaded" | "loading" | "failed" | "unknown";
+        };
+        /**
+         * PerceptionOut
+         * @description What the optional perception service reports about itself, read by the same probe as
+         *     `endpoints` (no extra request, nothing loaded). Every string is bounded and carries no
+         *     path or address; fields the service does not report are null or empty.
+         */
+        PerceptionOut: {
+            /**
+             * Age S
+             * @description Seconds since the details were read.
+             */
+            age_s?: number | null;
+            /**
+             * Capabilities
+             * @description `heatmap`, `zoom`, `detect`, `detector:<id>`.
+             */
+            capabilities?: string[];
+            /**
+             * Configured
+             * @description False: the app runs without a perception service.
+             */
+            configured: boolean;
+            /** Gpu Memory Mb */
+            gpu_memory_mb?: number | null;
+            /**
+             * Idle Unload Seconds
+             * @description Models are dropped after this long without a request (0: never).
+             */
+            idle_unload_seconds?: number | null;
+            /** Models */
+            models?: components["schemas"]["PerceptionModelOut"][];
+            /** Not Installed */
+            not_installed?: string[];
+            /** Problems */
+            problems?: string[];
+            /** Queue */
+            queue?: number | null;
+            /**
+             * Reported
+             * @description False: no reading yet, or the service answered with its status word only (it gives the details to its key).
+             * @default false
+             */
+            reported: boolean;
+            /**
+             * Runtime
+             * @description The framework the service runs on.
+             */
+            runtime?: string | null;
+            /**
+             * Stale
+             * @description The latest probe got no reading: these details are an earlier one's.
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * State
+             * @default unknown
+             * @enum {string}
+             */
+            state: "unknown" | "ready" | "warming" | "down";
+            /** Status */
+            status?: ("ready" | "idle-unloaded" | "loading" | "failed") | null;
+            /**
+             * Version
+             * @description The service's version, when it reports one.
+             */
+            version?: string | null;
+        };
         /** Problem */
         Problem: {
             /** Code */
@@ -3657,6 +3770,8 @@ export interface components {
             high_detail?: components["schemas"]["HighDetailOut"];
             /** @description Notes waiting for a text vector; null when memory is not running. */
             memory_vectors?: components["schemas"]["MemoryVectorsOut"] | null;
+            /** @description The optional perception service: models, versions, what is loaded, problems. */
+            perception?: components["schemas"]["PerceptionOut"];
             /**
              * Server Time
              * @description The server's clock when this was answered.

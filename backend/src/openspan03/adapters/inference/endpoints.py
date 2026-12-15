@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import httpx
 
 from openspan03.adapters.inference.breaker import CircuitBreaker
+from openspan03.adapters.inference.perception_report import PerceptionReport, parse_health
 from openspan03.clock import Clock, SystemClock
 from openspan03.domain.model_names import safe_model_name
 from openspan03.errors import (
@@ -358,6 +359,10 @@ ENDPOINT_NAMES: tuple[EndpointName, ...] = ("fast", "deep", "perception", "embed
 HIGH_DETAIL: Final = "fast_hd"
 StatusState = Literal["unknown", "ready", "warming", "down"]
 
+# What the status says of a perception service whose models are not in memory (it loads them
+# on the first request that needs them); the System page panel uses the same words.
+NOT_LOADED: Final = "Not loaded (loads when a stream needs it)"
+
 # Per endpoint: total timeout of one request. The deep model writes up to a few hundred
 # tokens at ~33 tokens/s (Phase 0), a cold wake costs ~2 s.
 DEFAULT_TIMEOUTS_S: dict[EndpointName, float] = {
@@ -397,6 +402,9 @@ class Endpoint:
     # The model name the admin set for this provider (sent as `model`, shown as the model).
     # It replaces whatever the server reports.
     model_override: str | None = None
+    # Perception only: what its /health said at the last probe that was answered, and when.
+    report: PerceptionReport | None = None
+    report_at: float | None = None
 
     def __post_init__(self) -> None:
         if self.client.breaker is None:
@@ -446,10 +454,22 @@ class HighDetailView:
 
 
 @dataclass(frozen=True, slots=True)
+class PerceptionView:
+    """The perception service as /api/v1/system/status shows it (`perception`)."""
+
+    configured: bool
+    state: StatusState = "unknown"
+    report: PerceptionReport | None = None  # the last reading; None: none yet or not configured
+    age_s: float | None = None  # seconds since `report` was read
+    stale: bool = False  # the last probe did not get a reading: `report` is an earlier one
+
+
+@dataclass(frozen=True, slots=True)
 class _Probe:
     state: EndpointState
     detail: str | None = None
     capabilities: Capabilities | None = None
+    report: PerceptionReport | None = None
 
 
 def _int(value: object) -> int | None:
@@ -506,7 +526,7 @@ async def _probe_perception(client: EndpointClient, timeout_s: float) -> _Probe:
     if response.status_code != 200 or not isinstance(body, dict):
         return _Probe(EndpointState.DOWN, f"/health answered HTTP {response.status_code}")
     status = body.get("status")
-    if status not in _PERCEPTION_STATES:
+    if not isinstance(status, str) or status not in _PERCEPTION_STATES:
         return _Probe(EndpointState.DOWN, f"unknown status {status!r}")
     state, detail = _PERCEPTION_STATES[status]
     if status == "failed":
@@ -516,14 +536,15 @@ async def _probe_perception(client: EndpointClient, timeout_s: float) -> _Probe:
         embed_dim=_int(body.get("embed_dim")),
         sleeping=status == "idle-unloaded",
     )
-    return _Probe(state, detail, caps)
+    return _Probe(state, detail, caps, parse_health(body))
 
 
 # Perception /health status -> (state, detail). idle-unloaded is ready: the next
-# request loads the model again (about 0.4 s, docs/perception.md).
+# request loads the model again (about 0.4 s, docs/perception.md). The words are the System
+# page panel's ("Not loaded").
 _PERCEPTION_STATES: dict[object, tuple[EndpointState, str | None]] = {
     "ready": (EndpointState.READY, None),
-    "idle-unloaded": (EndpointState.READY, "idle-unloaded"),
+    "idle-unloaded": (EndpointState.READY, NOT_LOADED),
     "loading": (EndpointState.WARMING, "loading"),
     "failed": (EndpointState.DOWN, None),
 }
@@ -723,7 +744,10 @@ class EndpointRegistry:
             # the GPU with the work), not the server being down. No verdict: it stays ready
             # and the breaker alone judges the requests.
             result = _Probe(
-                EndpointState.READY, f"busy: answering requests ({result.detail})", result.capabilities
+                EndpointState.READY,
+                f"busy: answering requests ({result.detail})",
+                result.capabilities,
+                result.report,
             )
         if result.state is EndpointState.READY:
             endpoint.breaker.reset()
@@ -736,6 +760,9 @@ class EndpointRegistry:
             endpoint.capabilities = caps
         endpoint.detail = result.detail
         endpoint.checked_at = self._clock.monotonic()
+        if result.report is not None:  # a down probe keeps the last reading, with its age
+            endpoint.report = result.report
+            endpoint.report_at = endpoint.checked_at
         endpoint.state = result.state
         if self._metrics is not None:
             self._metrics.set_endpoint_state(endpoint.name, result.state)
@@ -787,6 +814,21 @@ class EndpointRegistry:
                 )
             )
         return views
+
+    def perception_status(self) -> PerceptionView:
+        """The last reading of the perception service's /health, from the periodic probe
+        (this asks the service for nothing)."""
+        endpoint = self._by_name.get("perception")
+        if endpoint is None:
+            return PerceptionView(configured=False)
+        age = None if endpoint.report_at is None else max(0.0, self._clock.monotonic() - endpoint.report_at)
+        return PerceptionView(
+            configured=True,
+            state=_STATE_NAMES[endpoint.state] if endpoint.state is not None else "unknown",
+            report=endpoint.report,
+            age_s=None if age is None else round(age, 1),
+            stale=endpoint.report is not None and endpoint.report_at != endpoint.checked_at,
+        )
 
     def high_detail_status(self) -> HighDetailView:
         endpoint = self._by_name.get(HIGH_DETAIL)

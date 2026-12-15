@@ -11,6 +11,7 @@ from prometheus_client import CollectorRegistry
 from openspan03.adapters.inference.breaker import CircuitBreaker
 from openspan03.adapters.inference.endpoints import (
     ENDPOINT_NAMES,
+    NOT_LOADED,
     Endpoint,
     EndpointClient,
     EndpointKind,
@@ -204,7 +205,7 @@ async def test_perception_health_states(status: str, state: EndpointState) -> No
     if status == "failed":
         assert row.detail == "weights missing"
     if status == "idle-unloaded":
-        assert row.detail == "idle-unloaded"
+        assert row.detail == NOT_LOADED
         assert row.capabilities is not None
         assert row.capabilities.model == "google/tipsv2-b14"
 

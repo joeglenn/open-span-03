@@ -49,6 +49,8 @@ class FakePerception:
         self.dim = dim
         self.dark_threshold = dark_threshold
         self.status = "ready"
+        self.health_key = KEY  # the key /health gives its report to (others get the status word)
+        self.problems: dict[str, str] = {}  # more `detectors_problems`, by detector id
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.image_sizes: list[tuple[int, int]] = []  # (w, h) of every received JPEG
         self.fail_with: list[tuple[int, str]] = []
@@ -66,45 +68,76 @@ class FakePerception:
         return httpx.ASGITransport(app=self.app)
 
     async def health(self, request: Request) -> Response:
-        body: dict[str, Any] = {
+        """The shape of the real service's answer (docs/perception.md), with invented values.
+        Like the real one it gives only the status word to a request without the key."""
+        if request.headers.get("authorization") != f"Bearer {self.health_key}":
+            return JSONResponse({"status": self.status})
+        loaded = self.status == "ready"
+        common = {
             "status": self.status,
+            "device": "cuda (Test GPU 9000)",
+            "dtype": "bfloat16",
+            "queue": 0,
+            "requests": 120,
+            "loads": 2,
+            "unloads": 1,
+        }
+        body: dict[str, Any] = {
+            **common,
             "model": "google/tipsv2-b14",
             "revision": "0" * 40,
-            "device": "cpu",
+            "torch": "2.99.0+test",
             "grid": self.grid,
             "image_size": 448,
             "embed_dim": self.dim,
             "dark_threshold": self.dark_threshold,
-            "queue": 0,
+            "idle_unload_seconds": 300.0,
+            "idle_seconds": 12.5,
+            "text_cache": {"size": 3, "capacity": 4096, "hits": 10, "misses": 3},
+            "gpu_memory_allocated_mb": 784.0 if loaded else 32.0,
         }
         if self.status == "failed":
             body["last_error"] = "weights missing"
-        if self.detector:
-            body["detector"] = {
-                "id": "owlv2",
-                "status": "ready",
-                "model": "google/owlv2-base-patch16-ensemble",
-                "box_threshold": 0.1,
-                "count_threshold": 0.35,
+
+        def detector(
+            ident: str, name: str, revision: str, thresholds: tuple[float, float], masks: bool
+        ) -> Any:
+            return {
+                **common,
+                "id": ident,
+                "status": "ready" if loaded else "idle-unloaded",
+                "model": name,
+                "revision": revision,
+                "input_size": 960,
+                "box_threshold": thresholds[0],
+                "count_threshold": thresholds[1],
+                "licence": "Apache-2.0 (weights and code)",
+                "masks": masks,
+                "loaded": loaded,
             }
+
+        owl = detector("owlv2", "google/owlv2-base-patch16-ensemble", "1" * 40, (0.1, 0.35), False)
+        body["detectors"] = {}
+        if self.detector:
+            body["detector"] = owl
+            body["detectors"]["owlv2"] = owl
         else:
             body["detector"] = None
             body["detector_problem"] = "owlv2: no --detector-dir given"
-        body["detectors"] = {}
-        if self.detector:
-            body["detectors"]["owlv2"] = body["detector"]
+        problems: dict[str, str] = {}
         if self.sam3:
-            body["detectors"]["sam3"] = {
-                "id": "sam3",
-                "status": "idle-unloaded",
-                "model": "facebook/sam3",
-                "box_threshold": 0.5,
-                "count_threshold": 0.6,
-                "masks": True,
-            }
+            body["detectors"]["sam3"] = detector("sam3", "facebook/sam3", "2" * 40, (0.5, 0.6), True)
         else:
-            body["detectors_problems"] = {"sam3": "sam3: no --sam3-dir given"}
-        body["capabilities"] = {"heatmap": True, "zoom": True, "detect": self.detector}
+            problems["sam3"] = "sam3: no --sam3-dir given"
+        problems.update(self.problems)
+        if problems:
+            body["detectors_problems"] = problems
+        body["capabilities"] = {
+            "heatmap": True,
+            "zoom": True,
+            "detect": self.detector,
+            "detectors": {"owlv2": True, "sam3": True, "yoloe": "not installed"},
+        }
         return JSONResponse(body)
 
     async def detect(self, request: Request) -> Response:

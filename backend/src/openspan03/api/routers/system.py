@@ -25,6 +25,8 @@ from openspan03.api.schemas import (
     HealthOut,
     HighDetailOut,
     MemoryVectorsOut,
+    PerceptionModelOut,
+    PerceptionOut,
     ReadyOut,
     StorageAgeOut,
     StorageEmergencyOut,
@@ -228,6 +230,7 @@ async def system_status(request: Request) -> SystemStatusOut:
         server_time=request.app.state.clock.now(),
         endpoints=[EndpointStatus.model_validate(view.as_dict()) for view in registry.status()],
         high_detail=HighDetailOut.model_validate(asdict(registry.high_detail_status())),
+        perception=_perception(registry),
         frame_size=_frame_size(streams),
         capacity=(
             await capacity_of(
@@ -243,6 +246,30 @@ async def system_status(request: Request) -> SystemStatusOut:
         egress=_egress(request),
         storage=await _storage(request),
         memory_vectors=_memory_vectors(request),
+    )
+
+
+def _perception(registry: EndpointRegistry) -> PerceptionOut:
+    view = registry.perception_status()
+    report = view.report
+    if report is None:
+        return PerceptionOut(configured=view.configured, state=view.state)
+    return PerceptionOut(
+        configured=True,
+        state=view.state,
+        reported=report.detailed,
+        stale=view.stale,
+        age_s=view.age_s,
+        status=report.status,
+        version=report.version,
+        runtime=report.runtime,
+        idle_unload_seconds=report.idle_unload_seconds,
+        gpu_memory_mb=report.gpu_memory_mb,
+        queue=report.queue,
+        models=[PerceptionModelOut.model_validate(asdict(m)) for m in report.models],
+        problems=list(report.problems),
+        capabilities=list(report.capabilities),
+        not_installed=list(report.not_installed),
     )
 
 
