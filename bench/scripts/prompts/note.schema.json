@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["note", "entities"],
+  "properties": {
+    "note": {"type": "string", "minLength": 10, "maxLength": 400},
+    "entities": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "count", "detail"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 40},
+          "count": {"type": "integer", "minimum": 0, "maximum": 999},
+          "detail": {"type": "string", "maxLength": 120}
+        }
+      }
+    }
+  }
+}

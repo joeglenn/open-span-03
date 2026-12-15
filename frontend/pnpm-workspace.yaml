@@ -1,0 +1,8 @@
+# pnpm settings for the frontend (a single package, not a workspace).
+# Only esbuild may run an install script (it fetches its native binary).
+allowBuilds:
+  esbuild: true
+# openapi-typescript declares typescript ^5 but works with 6 (checked by `pnpm gen:api:check`).
+peerDependencyRules:
+  allowedVersions:
+    openapi-typescript>typescript: "6"

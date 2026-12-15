@@ -1,0 +1,7 @@
+model / setting,positives,negatives,own rule: negatives with a box,own rule: positives with a box,AUC,FP on 50 test negatives,positives lit
+det_sam3-1008-bf16 (own: score >= 0.5),300,100,0.01,0.89,0.98,0.02,0.89
+det_sam3-1008-bf16 presence head,300,100,,,0.99,0.00,0.82
+det_sam3-336-bf16 (own: score >= 0.5),300,100,0.01,0.78,0.95,0.04,0.83
+det_sam3-336-bf16 presence head,300,100,,,0.98,0.00,0.68
+det_sam3-672-bf16 (own: score >= 0.5),300,100,0.01,0.91,0.99,0.04,0.91
+det_sam3-672-bf16 presence head,300,100,,,1.00,0.00,0.86

@@ -1,0 +1,5 @@
+model,decisions,maxdiff_a_b,maxdiff_a_c,maxdiff_b_c,top_agree,min_covered_mass_top20,labels24_in_top24,labels24_in_top50,labels24_in_top100,labels24_route_b,top_logprobs_1000_returned
+qwen3.5-0.8b,32,0.000208,0.0,0.000208,32/32,0.7207,13,20,22,24,1000
+qwen3.5-2b,32,0.0,0.0,0.0,32/32,0.99169,20,24,24,24,1000
+qwen3.5-4b,32,2e-06,0.0,2e-06,32/32,0.9932,23,24,24,24,1000
+decision-4b,32,1e-06,0.0,1e-06,32/32,0.99931,24,24,24,24,1000

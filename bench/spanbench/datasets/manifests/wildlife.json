@@ -1,0 +1,764 @@
+{
+ "source": "Seattle(ish) Camera Traps (LILA BC)",
+ "license": "CDLA-Permissive-1.0",
+ "image_base": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/",
+ "seed": 20261208,
+ "clips": [
+  {
+   "clip_id": "wl000",
+   "seq_id": "location_location-03_sequence_index_01260",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/coyote/DSCF0021.JPG",
+     "size": 863314,
+     "md5": "76c3bd2befe45bc76af903b48b33d2e0"
+    },
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/coyote/DSCF0022.JPG",
+     "size": 893286,
+     "md5": "b3dd6c7a70711ecb51897a751f80c477"
+    },
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/coyote/DSCF0023.JPG",
+     "size": 915980,
+     "md5": "8e02a30132c1474cb449e706b54958c8"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl001",
+   "seq_id": "location_location-06_sequence_index_03214",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/coyote/DSCF0085.JPG",
+     "size": 470786,
+     "md5": "e46f87dd952fa82a07634d42fe8a8f12"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/coyote/DSCF0086.JPG",
+     "size": 479239,
+     "md5": "8eeeeefd73c4e44eee2a9d52bbdda127"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/coyote/DSCF0087.JPG",
+     "size": 477283,
+     "md5": "1c5f57447dd7d43d3d09572b3bdadfd5"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl002",
+   "seq_id": "location_location-05_sequence_index_00463",
+   "location": "location-05",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2023.07.03/location-05/coyote/DSCF0041.JPG",
+     "size": 1463623,
+     "md5": "c4edaf768096ee4dc4ffa16d6aabb79e"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.03/location-05/coyote/DSCF0042.JPG",
+     "size": 1464943,
+     "md5": "f0e4dd4943b9d36c177087896ba20069"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.03/location-05/coyote/DSCF0043.JPG",
+     "size": 1466340,
+     "md5": "b53b030385cfb554822d0c687bc2f1ea"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl003",
+   "seq_id": "location_location-03_sequence_index_01039",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/squirrel/101MEDIA_DSCF0126.JPG",
+     "size": 1989707,
+     "md5": "97d496f0dbbb686bfbc9a46ee7af257a"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/squirrel/101MEDIA_DSCF0127.JPG",
+     "size": 2248965,
+     "md5": "20a4a38c2453047d11aaa53cadcaf9ef"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/squirrel/101MEDIA_DSCF0128.JPG",
+     "size": 2292665,
+     "md5": "d468626d870b7275dec10254f321a547"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl004",
+   "seq_id": "location_location-06_sequence_index_01138",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2018.10.23/location-06/squirrel/DSCF0085.JPG",
+     "size": 3567868,
+     "md5": "3f247da99e77a769a9602f48d035176f"
+    },
+    {
+     "file_name": "camera_trap_images/2018.10.23/location-06/squirrel/DSCF0086.JPG",
+     "size": 3564357,
+     "md5": "254f622ec70b77ddd2356d985276f73a"
+    },
+    {
+     "file_name": "camera_trap_images/2018.10.23/location-06/squirrel/DSCF0087.JPG",
+     "size": 3562104,
+     "md5": "f2d247f9ed7048bc4aef9fbe8abf3d35"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl005",
+   "seq_id": "location_location-01_sequence_index_00033",
+   "location": "location-01",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/squirrel/DSCF0053.JPG",
+     "size": 3964543,
+     "md5": "14c723878e7a9b73fe044ac991e82bf6"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/squirrel/DSCF0054.JPG",
+     "size": 3955618,
+     "md5": "03047a23995bbc1176ad53b63c9852fa"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/squirrel/DSCF0055.JPG",
+     "size": 3954501,
+     "md5": "76a3c3cad09020d79c270ba4e5f9bb9a"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl006",
+   "seq_id": "location_location-05_sequence_index_00602",
+   "location": "location-05",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0205.JPG",
+     "size": 2780376,
+     "md5": "16350b8408c910342aff0460f070d994"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0206.JPG",
+     "size": 2792190,
+     "md5": "207aeabe45c5d7c77c6975bf99557240"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0207.JPG",
+     "size": 2795984,
+     "md5": "9c9cac7b345472e43fc815e68e2e9d16"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl007",
+   "seq_id": "location_location-06_sequence_index_03212",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/deer/DSCF0077.JPG",
+     "size": 711582,
+     "md5": "4228a7ba4512244a4ab016a309a1e5c9"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/deer/DSCF0078.JPG",
+     "size": 710978,
+     "md5": "6984ccc75029ff4d2c1abbad3091b653"
+    },
+    {
+     "file_name": "camera_trap_images/2023.07.23/location-06/deer/DSCF0079.JPG",
+     "size": 710268,
+     "md5": "4470f969b5c1171d7bac169cc9fc7c0e"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl008",
+   "seq_id": "location_location-03_sequence_index_00461",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/deer/100MEDIA_DSCF0405.JPG",
+     "size": 1152292,
+     "md5": "75fcfe30a961f77187eeaf495076838f"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/deer/100MEDIA_DSCF0406.JPG",
+     "size": 1423619,
+     "md5": "3aa9e193b257a08b3e404fe0401d508f"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/deer/100MEDIA_DSCF0407.JPG",
+     "size": 1538018,
+     "md5": "cc207cb35e9f511f1eceada3a60836bc"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl009",
+   "seq_id": "location_location-06_sequence_index_00980",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2018.09.08/location-06/raccoon/DSCF0037.JPG",
+     "size": 1303177,
+     "md5": "0fe40d5e78d9714886e7eabec421ee71"
+    },
+    {
+     "file_name": "camera_trap_images/2018.09.08/location-06/raccoon/DSCF0038.JPG",
+     "size": 1337434,
+     "md5": "aee4ff0a6d2e28634846576c50cbe660"
+    },
+    {
+     "file_name": "camera_trap_images/2018.09.08/location-06/raccoon/DSCF0039.JPG",
+     "size": 1348406,
+     "md5": "69b996fa38421750bba67324d7f45399"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl010",
+   "seq_id": "location_location-01_sequence_index_00014",
+   "location": "location-01",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/raccoon/DSCF0009.JPG",
+     "size": 1676576,
+     "md5": "cd7c5c2ddc8ed262a9013716500b8f94"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/raccoon/DSCF0010.JPG",
+     "size": 1718391,
+     "md5": "2edcfad69b7021392cb1a7bc26a2dea1"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/raccoon/DSCF0011.JPG",
+     "size": 1728763,
+     "md5": "08d491465c06838d1a4ad03be6477236"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl011",
+   "seq_id": "location_location-06_sequence_index_00829",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2023.04.26/location-06/rabbit/IMG_0125.JPG",
+     "size": 735522,
+     "md5": "37660ca5db7e3e2615740e1858d99ec3"
+    },
+    {
+     "file_name": "camera_trap_images/2023.04.26/location-06/rabbit/IMG_0126.JPG",
+     "size": 737155,
+     "md5": "53769928d270468decefb2b4a78dc03b"
+    },
+    {
+     "file_name": "camera_trap_images/2023.04.26/location-06/rabbit/IMG_0127.JPG",
+     "size": 736476,
+     "md5": "ad39833076766e9cd036a6db7936a0d3"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl012",
+   "seq_id": "location_location-03_sequence_index_01001",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0961.JPG",
+     "size": 1067385,
+     "md5": "7b1cd0df8d951725953a28875d7cb1d9"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0962.JPG",
+     "size": 1202331,
+     "md5": "d5f993604f8538e57decc423a76a2640"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0963.JPG",
+     "size": 1258961,
+     "md5": "c0e7a3e2a466e6fc5d7a450d7e177c9e"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl013",
+   "seq_id": "location_location-03_sequence_index_01279",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/dog/DSCF0141.JPG",
+     "size": 2591674,
+     "md5": "4d909afc821ab555782f1a083504107b"
+    },
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/dog/DSCF0142.JPG",
+     "size": 2890900,
+     "md5": "fe68cd59ccabfff99a9cedb54ce7e490"
+    },
+    {
+     "file_name": "camera_trap_images/2021.01.10/location-03/dog/DSCF0143.JPG",
+     "size": 2930824,
+     "md5": "0854721dfe7d63be7bcbd8de6315a4b9"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl014",
+   "seq_id": "location_location-06_sequence_index_00941",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2018.11.18/location-06/dog/DSCF0005.JPG",
+     "size": 3581520,
+     "md5": "9d91b2aff1bc8b558098e4e1b974efae"
+    },
+    {
+     "file_name": "camera_trap_images/2018.11.18/location-06/dog/DSCF0006.JPG",
+     "size": 3576540,
+     "md5": "ee23068d76d8f7beca1f697e3c95e18b"
+    },
+    {
+     "file_name": "camera_trap_images/2018.11.18/location-06/dog/DSCF0007.JPG",
+     "size": 3575114,
+     "md5": "cb288e571baa1d83a9bf155920863670"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl015",
+   "seq_id": "location_location-06_sequence_index_03441",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-06/heron/110RECNX_IMG_0045.2024-04-26_12-42-56.JPG",
+     "size": 768437,
+     "md5": "257ed4bfde086f6e4f5e18d536ca97bd"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-06/heron/110RECNX_IMG_0046.2024-04-26_12-42-58.JPG",
+     "size": 767685,
+     "md5": "1b92ed8281b12609f6d61a0f3c13b397"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-06/heron/110RECNX_IMG_0047.2024-04-26_12-42-59.JPG",
+     "size": 763854,
+     "md5": "af352de21767e162e51119bb6da4a1bd"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-06/heron/110RECNX_IMG_0048.2024-04-26_12-43-00.JPG",
+     "size": 759429,
+     "md5": "4805643d6bf4b045b0961b0f8760bb13"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-06/heron/110RECNX_IMG_0049.2024-04-26_12-43-01.JPG",
+     "size": 756069,
+     "md5": "bdc2d5076a9dea327e24e691a48c595c"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl016",
+   "seq_id": "location_location-05_sequence_index_00624",
+   "location": "location-05",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.12.21/location-05/heron/DSCF0073.JPG",
+     "size": 2096813,
+     "md5": "791ec1405492bfa552a726f84f60de11"
+    },
+    {
+     "file_name": "camera_trap_images/2024.12.21/location-05/heron/DSCF0074.JPG",
+     "size": 2093460,
+     "md5": "59353abe488df205a28002e1a3303e42"
+    },
+    {
+     "file_name": "camera_trap_images/2024.12.21/location-05/heron/DSCF0075.JPG",
+     "size": 2092873,
+     "md5": "2ceed82e95f4ced0e94c3cb05858aecf"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl017",
+   "seq_id": "location_location-06_sequence_index_00981",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2020.05.09/location-06/bobcat/DSCF0133.JPG",
+     "size": 1117524,
+     "md5": "7fa06e8308489398c45820f1caf896c2"
+    },
+    {
+     "file_name": "camera_trap_images/2020.05.09/location-06/bobcat/DSCF0134.JPG",
+     "size": 1156081,
+     "md5": "27ae5a88294f1936437e68c431f655d2"
+    },
+    {
+     "file_name": "camera_trap_images/2020.05.09/location-06/bobcat/DSCF0135.JPG",
+     "size": 1171727,
+     "md5": "258618f0e93b052f609d4ba9a93e7768"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl018",
+   "seq_id": "location_location-03_sequence_index_00840",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0329.JPG",
+     "size": 2227704,
+     "md5": "83c8c7c8b89c205ad63bb8591e2eb959"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0330.JPG",
+     "size": 2490333,
+     "md5": "7f77e9b22d29259ddfe27fe681bb1c23"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0331.JPG",
+     "size": 2536770,
+     "md5": "e21bb4e305bd86a5bc1d129923102d77"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl019",
+   "seq_id": "location_location-06_sequence_index_01129",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2019.05.25/location-06/dan/DSCF0065.JPG",
+     "size": 3341090,
+     "md5": "3aaf18eb64fd833b8a3fc6f6b1478dc1"
+    },
+    {
+     "file_name": "camera_trap_images/2019.05.25/location-06/dan/DSCF0066.JPG",
+     "size": 3324833,
+     "md5": "d1ea597e4b926db47b772810b15a2206"
+    },
+    {
+     "file_name": "camera_trap_images/2019.05.25/location-06/dan/DSCF0067.JPG",
+     "size": 3310895,
+     "md5": "229a603efe6e7c7adc177f51c9e5ae86"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl020",
+   "seq_id": "location_location-01_sequence_index_00079",
+   "location": "location-01",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-01/dan_and_dog/DSCF0085.JPG",
+     "size": 4211638,
+     "md5": "d0bc93db707735c032f1c1958ad60424"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-01/dan_and_dog/DSCF0086.JPG",
+     "size": 4208276,
+     "md5": "654749382e99ee27c802f1c8027634dd"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-01/dan_and_dog/DSCF0087.JPG",
+     "size": 4206911,
+     "md5": "c36f1163a52c48542f6ce1c9beb60bf3"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl021",
+   "seq_id": "location_location-06_sequence_index_01186",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2019.09.22/location-06/dan_and_dog/DSCF0065.JPG",
+     "size": 1676364,
+     "md5": "4c7d6065f561f3781c462bdf045d6219"
+    },
+    {
+     "file_name": "camera_trap_images/2019.09.22/location-06/dan_and_dog/DSCF0066.JPG",
+     "size": 1680830,
+     "md5": "a8293b9eb6a4f20d9e66647468bb238b"
+    },
+    {
+     "file_name": "camera_trap_images/2019.09.22/location-06/dan_and_dog/DSCF0067.JPG",
+     "size": 1680695,
+     "md5": "ee8a996d87b5b84b3789e4efa4c27dc9"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl022",
+   "seq_id": "location_location-06_sequence_index_03145",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-06/bird/IMG_0161.JPG",
+     "size": 828727,
+     "md5": "d298ef0ff1d0573f47481018b8b59883"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-06/empty/IMG_0162.JPG",
+     "size": 823208,
+     "md5": "1fb71e42ec264dd2369b35a8e94486ea"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-06/empty/IMG_0163.JPG",
+     "size": 822277,
+     "md5": "4f1b129571ee0de9eb0a184cb44ba899"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl023",
+   "seq_id": "location_location-03_sequence_index_01473",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-03/coyote/RCNX0061.JPG",
+     "size": 1148934,
+     "md5": "7612479234ec6491d408fe0039cd7531"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-03/empty/RCNX0062.JPG",
+     "size": 1151162,
+     "md5": "175049dd94b065574f17c8eac5cdb8e8"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-03/coyote/RCNX0063.JPG",
+     "size": 1154125,
+     "md5": "e778c1d5af0fbbf0e0ad8279699d2d66"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-03/coyote/RCNX0064.JPG",
+     "size": 1152603,
+     "md5": "3dd7892cca9f92320b595ffe60e2fbc5"
+    },
+    {
+     "file_name": "camera_trap_images/2024.05.25/location-03/coyote/RCNX0065.JPG",
+     "size": 1154291,
+     "md5": "e5ec5681b2180d1779d39f9cd2d7bcfe"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl024",
+   "seq_id": "location_location-01_sequence_index_00037",
+   "location": "location-01",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/raccoon/DSCF0069.JPG",
+     "size": 1546618,
+     "md5": "342ee6881f92c1d296eef66df0135d83"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/empty/DSCF0070.JPG",
+     "size": 1583876,
+     "md5": "32b0e96ac8c8b39639398f650f2e3853"
+    },
+    {
+     "file_name": "camera_trap_images/2022.04.21/location-01/empty/DSCF0071.JPG",
+     "size": 1578040,
+     "md5": "030094986bedd81074d84713c989f21b"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl025",
+   "seq_id": "location_location-06_sequence_index_00210",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2022.08.14/location-06/empty/IMG_0877.JPG",
+     "size": 1312701,
+     "md5": "70969dd19befcf91dcf2cdad0d4a6999"
+    },
+    {
+     "file_name": "camera_trap_images/2022.08.14/location-06/empty/IMG_0878.JPG",
+     "size": 1319339,
+     "md5": "4f27625dc64783493374367eb07c21f4"
+    },
+    {
+     "file_name": "camera_trap_images/2022.08.14/location-06/empty/IMG_0879.JPG",
+     "size": 1327116,
+     "md5": "ac2995954caa5cbc6421e94ea9b84df3"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl026",
+   "seq_id": "location_location-03_sequence_index_00568",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0833.JPG",
+     "size": 1228411,
+     "md5": "4e2b37bb4e82df1f9155f72d940f810e"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0834.JPG",
+     "size": 1460744,
+     "md5": "28460fd8a075d01c95d63c66c7b3cbd2"
+    },
+    {
+     "file_name": "camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0835.JPG",
+     "size": 1548841,
+     "md5": "b0d96ef50b82004ba7c71e768ddd2a2c"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl027",
+   "seq_id": "location_location-05_sequence_index_00560",
+   "location": "location-05",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/empty/DSCF0017.JPG",
+     "size": 3304981,
+     "md5": "3596e16cab177324f5fe9990604434d2"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/empty/DSCF0018.JPG",
+     "size": 3303996,
+     "md5": "eb4c72fd92a3debe0af771c17d773267"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/empty/DSCF0019.JPG",
+     "size": 3301506,
+     "md5": "276d659d153480370b4b5af402114db8"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl028",
+   "seq_id": "location_location-03_sequence_index_01176",
+   "location": "location-03",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0706.JPG",
+     "size": 807945,
+     "md5": "9e82c2e22e44e2df61b37fc6f16f7383"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0707.JPG",
+     "size": 851582,
+     "md5": "ae3b0db08429141c33fab967b79139a5"
+    },
+    {
+     "file_name": "camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0708.JPG",
+     "size": 909721,
+     "md5": "2802b4a31209c76fa63f6915b089c9a9"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl029",
+   "seq_id": "location_location-06_sequence_index_01182",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2018.06.10/location-06/coyote/DSCF0065.JPG",
+     "size": 1325051,
+     "md5": "a5d14d1242a7386347d702fd4e48540b"
+    },
+    {
+     "file_name": "camera_trap_images/2018.06.10/location-06/coyote/DSCF0066.JPG",
+     "size": 1336113,
+     "md5": "5c5e2dddadf985d1a0b51d886f7717f9"
+    },
+    {
+     "file_name": "camera_trap_images/2018.06.10/location-06/coyote/DSCF0067.JPG",
+     "size": 1337838,
+     "md5": "3e71b34f8a992ba38f7f311e07b79cd0"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl030",
+   "seq_id": "location_location-04_sequence_index_00068",
+   "location": "location-04",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2023.11.04/location-04/chicken/09180151.JPG",
+     "size": 2987030,
+     "md5": "92cf1a5c9d30d5054193c5dd04f31d8a"
+    },
+    {
+     "file_name": "camera_trap_images/2023.11.04/location-04/chicken/09180152.JPG",
+     "size": 2990487,
+     "md5": "d3f4e404bc0aeab5bdf5ce5f19c9b9e6"
+    },
+    {
+     "file_name": "camera_trap_images/2023.11.04/location-04/chicken/09180153.JPG",
+     "size": 2991272,
+     "md5": "80775269af7b6c2fee996285af231c7a"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl031",
+   "seq_id": "location_location-05_sequence_index_00595",
+   "location": "location-05",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0177.JPG",
+     "size": 3158542,
+     "md5": "142015afca513942e3535d09aad112ac"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0178.JPG",
+     "size": 3157524,
+     "md5": "dda373faf306ce285220a6fbd1a24a99"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-05/deer/DSCF0179.JPG",
+     "size": 3158975,
+     "md5": "1c9aed28f9d3ea1b17aad818f5f91af2"
+    }
+   ]
+  },
+  {
+   "clip_id": "wl032",
+   "seq_id": "location_location-06_sequence_index_03591",
+   "location": "location-06",
+   "frames": [
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-06/raccoon/IMG_0975.JPG",
+     "size": 206890,
+     "md5": "6795dc174f51bd3f2453e91f09427e39"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-06/raccoon/IMG_0976.JPG",
+     "size": 207508,
+     "md5": "ef3b63872d642f08618e8ce9b7442d7f"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-06/raccoon/IMG_0977.JPG",
+     "size": 207759,
+     "md5": "83434a4d6add7e5d925c1f5d5a437df9"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-06/raccoon/IMG_0978.JPG",
+     "size": 207879,
+     "md5": "5ee57ceab599f88a1036e985c6eff042"
+    },
+    {
+     "file_name": "camera_trap_images/2024.10.21/location-06/raccoon/IMG_0979.JPG",
+     "size": 207330,
+     "md5": "ffbbc0f0a41ca95d216ca9b88e3cf0bc"
+    }
+   ]
+  }
+ ]
+}

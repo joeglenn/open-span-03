@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Start the perception add-on the way docs/perception.md says, and ask /health.
+#
+#   tools/perception-check
+#
+# The two Docker blocks of docs/perception.md that follow a `<!-- perception-check: compose -->`
+# or `<!-- perception-check: run -->` line are run as written, in an empty directory, as the
+# invoking user: the key file the page creates (mode 0600) must be readable by the service.
+# Only these are changed: the model path (a tiny stand-in directory: the real models are
+# 1.4 GB and need the internet), the host port, the project and container names (so nothing
+# of a running install is touched) and one extra compose file that mounts a pin table for the
+# stand-in over the shipped one (the service runs only snapshots it has a pin for). The stand-in
+# has a config.json and no weights, so the model does not load: /health must still answer, and
+# must show with the key that the detector flag reached the service (its problem is not
+# "no --detector-dir given").
+# Builds the CPU image once (needs the internet for the PyTorch wheels). Needs bash, curl,
+# sha256sum and Docker with Compose 2.24 or newer. Ports: OPENSPAN03_PORT_BASE+4 and +5.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+DOC=docs/perception.md
+base="${OPENSPAN03_PORT_BASE:-8690}"
+P_COMPOSE=$((base + 4))
+P_RUN=$((base + 5))
+name="${COMPOSE_PROJECT_NAME:-osp03-dev}-pcheck"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/openspan03-pcheck.XXXXXX")"
+
+cleanup() {
+  # By name, whatever state the run ended in (never a prune: other sandboxes share this Docker).
+  docker rm -f "$name-perception-1" "$name-run" >/dev/null 2>&1 || true
+  docker network rm "${name}_default" >/dev/null 2>&1 || true
+  docker rmi "$name-perception" "$name-image" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+# The stand-in models and their pin table.
+mkdir -p "$tmp/models/tipsv2" "$tmp/models/owlv2" "$tmp/work"
+echo '{"vision_config": {"image_size": 448, "patch_size": 14, "hidden_size": 16}}' > "$tmp/models/tipsv2/config.json"
+echo '{"model_type": "owlv2"}' > "$tmp/models/owlv2/config.json"
+pin() { # repo dir
+  printf '{"name":"%s","repo":"%s","revision":"%s","licence":"test","gated":false,"files":{"config.json":{"size":%s,"sha256":"%s"}}}' \
+    "$1" "$1" "$(printf 'c%.0s' {1..40})" "$(stat -c %s "$2/config.json")" "$(sha256sum "$2/config.json" | cut -d' ' -f1)"
+}
+printf '{"version":1,"snapshots":[%s,%s]}\n' \
+  "$(pin google/tipsv2-b14 "$tmp/models/tipsv2")" \
+  "$(pin google/owlv2-base-patch16-ensemble "$tmp/models/owlv2")" > "$tmp/pins.json"
+chmod 644 "$tmp/pins.json" "$tmp/models/tipsv2/config.json" "$tmp/models/owlv2/config.json"
+chmod 755 "$tmp/models" "$tmp/models/tipsv2" "$tmp/models/owlv2"
+PINS_IN_IMAGE=/opt/perception/src/openspan03_perception/pins.json
+cat > "$tmp/override.yaml" <<YAML
+services:
+  perception:
+    ports: !override
+      - "127.0.0.1:$P_COMPOSE:8103"
+    volumes:
+      - $tmp/pins.json:$PINS_IN_IMAGE:ro
+YAML
+
+# The blocks of the page, in order.
+awk '
+  /^<!-- perception-check: (compose|run) -->$/ { mode = $3; next }
+  mode != "" && /^```/ {
+    if (inblock) { inblock = 0; mode = ""; next }
+    inblock = 1; print "#MODE " mode; next
+  }
+  inblock { print }
+' "$DOC" > "$tmp/blocks.txt"
+[ "$(grep -c '^#MODE ' "$tmp/blocks.txt")" = 2 ] || { echo "perception-check: expected 2 marked blocks in $DOC" >&2; exit 1; }
+block() { awk -v m="$1" '/^#MODE /{on = ($2 == m); next} on' "$tmp/blocks.txt"; }
+
+health() { # port
+  local i
+  for i in $(seq 1 60); do
+    if body="$(curl -fsS --max-time 3 -H "Authorization: Bearer $(cat "$tmp/work/perception.key")" "http://127.0.0.1:$1/health" 2>/dev/null)"; then
+      printf '%s' "$body"; return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+expect() { # label body
+  case "$2" in
+    *'"detector_problem": "owlv2: no --detector-dir given"'* | *"no --detector-dir given"*)
+      echo "perception-check: $1: the detector flag did not reach the service: $2" >&2; exit 1 ;;
+  esac
+  case "$2" in *'"status"'*) ;; *) echo "perception-check: $1: /health is not the service's: $2" >&2; exit 1 ;; esac
+  echo "perception-check: $1: /health answered: $(printf '%s' "$2" | grep -o '"detector_problem": *"[^"]*"' | head -1)"
+}
+
+cd "$tmp/work"
+ln -s "$ROOT/perception" perception
+
+# 1. docker compose, as the page writes it.
+{
+  echo 'set -euo pipefail'
+  block compose | sed -e "s#/path/to/models#$tmp/models#" \
+    -e "s# -f perception/compose.yaml# -p $name -f perception/compose.yaml -f $tmp/override.yaml#"
+} > "$tmp/compose.sh"
+if ! bash "$tmp/compose.sh" > "$tmp/compose.out" 2>&1; then
+  cat "$tmp/compose.out" >&2
+  docker compose -p "$name" -f perception/compose.yaml -f "$tmp/override.yaml" logs --tail 20 2>&1 >&2 || true
+  echo "perception-check: the compose block of $DOC did not start the service" >&2
+  exit 1
+fi
+expect compose "$(health "$P_COMPOSE")" || { echo "perception-check: compose: no /health" >&2; exit 1; }
+docker compose -p "$name" -f perception/compose.yaml -f "$tmp/override.yaml" down >/dev/null 2>&1
+
+# 2. docker run, as the page writes it (in the background, under a name we can remove).
+{
+  echo 'set -euo pipefail'
+  block run | sed -e "s#/path/to/models#$tmp/models#g" -e "s#/path/to/inference_key#$tmp/work/perception.key#" \
+    -e "s#openspan03-perception#$name-image#g" \
+    -e "s#docker run --rm -p 8103:8103#docker run -d --name $name-run -p 127.0.0.1:$P_RUN:8103 -v $tmp/pins.json:$PINS_IN_IMAGE:ro#"
+} > "$tmp/run.sh"
+if ! bash "$tmp/run.sh" > "$tmp/run.out" 2>&1; then
+  cat "$tmp/run.out" >&2
+  echo "perception-check: the docker run block of $DOC failed" >&2
+  exit 1
+fi
+if ! out="$(health "$P_RUN")"; then
+  docker logs --tail 20 "$name-run" >&2 || true
+  echo "perception-check: run: no /health" >&2
+  exit 1
+fi
+expect run "$out"
+echo "perception-check: ok"

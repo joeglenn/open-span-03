@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "note": "Every file of the model snapshots the perception service accepts, as published at the pinned commit (Hugging Face API sha256 and size). The Python files of a snapshot are run (trust_remote_code), so they are hashed against this table at every start; weights are checked by size.",
+  "snapshots": [
+    {
+      "name": "tipsv2-b14",
+      "repo": "google/tipsv2-b14",
+      "revision": "ed1e4dc6b74bf3935ae099e9d5eb30fa96528454",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": {
+        "model.safetensors": {
+          "size": 783830160,
+          "sha256": "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5"
+        },
+        ".gitattributes": {
+          "size": 1519,
+          "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+        },
+        "README.md": {
+          "size": 4404,
+          "sha256": "1e57a1ed3198d26a0a5ef5ae5f7c32b7fcf844d56ac108ccb1e5116f4bd10895"
+        },
+        "config.json": {
+          "size": 1753,
+          "sha256": "e820817410827ac07020c6885e66c92627302e2608b55e3ce209c51f1878c183"
+        },
+        "configuration_tips.py": {
+          "size": 1697,
+          "sha256": "ef8306a43dc0826dbe4e563089b6a3269c60680a02281e2533cdc5d1a6516e42"
+        },
+        "image_encoder.py": {
+          "size": 30766,
+          "sha256": "862fab50ddd623222112bd589b348bba57ead44523ac4dcc399422955ad76de3"
+        },
+        "modeling_tips.py": {
+          "size": 4681,
+          "sha256": "11dae40ee6aa32cd0bb0ddcbfdcd871abbc358a489e7d916651342acecff8a8f"
+        },
+        "processor_config.json": {
+          "size": 347,
+          "sha256": "a3da1bf8a182db305c5dacfcf2f28fb09567028bade087e7344497819124523f"
+        },
+        "text_encoder.py": {
+          "size": 10490,
+          "sha256": "04addbc2f19664e48ef963452e855d1bce185be9aaf276fbd9e0a70d7f0918df"
+        },
+        "tokenizer.model": {
+          "size": 731655,
+          "sha256": "4c40e7723348d5d9a3d3c2bdcec5120d97fb29edfe1bf118b4494bce02fc7624"
+        },
+        "tokenizer_config.json": {
+          "size": 292,
+          "sha256": "0da353fd61bc490106aa9f0ae2e097802182106d1af182cfe4aa654df0ce729b"
+        }
+      }
+    },
+    {
+      "name": "tipsv2-l14",
+      "repo": "google/tipsv2-l14",
+      "revision": "52847a71eb02a3082c370fbcd98cd799687bd4d0",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": {
+        "model.safetensors": {
+          "size": 1951820760,
+          "sha256": "c75707eabca655e641a6c47a59dd26b347290ceadb993b34af184e7f654c5809"
+        },
+        ".gitattributes": {
+          "size": 1519,
+          "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+        },
+        "README.md": {
+          "size": 4411,
+          "sha256": "9a3d666916a03208fcb951cce6014112dda796faea2f2f6add797cd40bd493bd"
+        },
+        "config.json": {
+          "size": 1959,
+          "sha256": "23314a4fc62ae2b800922c172c723a794e7bcb62278243ccb57b2fce102ac10e"
+        },
+        "configuration_tips.py": {
+          "size": 1697,
+          "sha256": "ef8306a43dc0826dbe4e563089b6a3269c60680a02281e2533cdc5d1a6516e42"
+        },
+        "image_encoder.py": {
+          "size": 30766,
+          "sha256": "862fab50ddd623222112bd589b348bba57ead44523ac4dcc399422955ad76de3"
+        },
+        "modeling_tips.py": {
+          "size": 4681,
+          "sha256": "11dae40ee6aa32cd0bb0ddcbfdcd871abbc358a489e7d916651342acecff8a8f"
+        },
+        "processor_config.json": {
+          "size": 347,
+          "sha256": "a3da1bf8a182db305c5dacfcf2f28fb09567028bade087e7344497819124523f"
+        },
+        "text_encoder.py": {
+          "size": 10490,
+          "sha256": "04addbc2f19664e48ef963452e855d1bce185be9aaf276fbd9e0a70d7f0918df"
+        },
+        "tokenizer.model": {
+          "size": 731655,
+          "sha256": "4c40e7723348d5d9a3d3c2bdcec5120d97fb29edfe1bf118b4494bce02fc7624"
+        },
+        "tokenizer_config.json": {
+          "size": 292,
+          "sha256": "0da353fd61bc490106aa9f0ae2e097802182106d1af182cfe4aa654df0ce729b"
+        }
+      }
+    },
+    {
+      "name": "owlv2-base-ensemble",
+      "repo": "google/owlv2-base-patch16-ensemble",
+      "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+      "licence": "Apache-2.0",
+      "gated": false,
+      "files": {
+        "model.safetensors": {
+          "size": 619918824,
+          "sha256": "e1e130b9e404cf91a75ad45644c1da9d7fa5284085eecc864266a6923efb99e7"
+        },
+        "README.md": {
+          "size": 4838,
+          "sha256": "7c7426bc5ec939a42d1f96fb093031b6263400cceac4129ebb941a0c8c11b9b9"
+        },
+        "added_tokens.json": {
+          "size": 67,
+          "sha256": "e5dc0da35d20111e8ff3fdfc03682beca23d5f94ed74331bce81786b2636a24f"
+        },
+        "config.json": {
+          "size": 414,
+          "sha256": "ba9df8c25a4b8461887dd0a93d9252c9cd84697fe8d49a9d8794ce409af9acb2"
+        },
+        "merges.txt": {
+          "size": 524619,
+          "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+        },
+        "preprocessor_config.json": {
+          "size": 425,
+          "sha256": "cf3e396635b797ee1a464e1b2836e98748f8edac19e89aaa2c93b55ac15b0064"
+        },
+        "special_tokens_map.json": {
+          "size": 121,
+          "sha256": "d6e2b9cf664efbad2d22998b8d3da986abcbeed3e0825ad33605c9401f9cf73e"
+        },
+        "tokenizer_config.json": {
+          "size": 1100,
+          "sha256": "b55cda6198e152ded427c8a9b3faf1cccf27a7fa080697a62f6ff143f511f44f"
+        },
+        "vocab.json": {
+          "size": 1059962,
+          "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"
+        }
+      }
+    },
+    {
+      "name": "sam3",
+      "repo": "facebook/sam3",
+      "revision": "3c879f39826c281e95690f02c7821c4de09afae7",
+      "licence": "SAM License (Meta, custom)",
+      "gated": true,
+      "files": {
+        "model.safetensors": {
+          "size": 3439938512,
+          "sha256": "6d06f0a5f84e435071fe6603e61d0b4cc7b40e0d39d487cfd4d67d8cc11cc14a"
+        },
+        "LICENSE": {
+          "size": 7352,
+          "sha256": "bec48f70bd37bf8280a9d1ebf01642d26086f6122ba735baa08fe03c5a6e7448"
+        },
+        "README.md": {
+          "size": 26038,
+          "sha256": "1ac8a322aa4a797db79cbc334acee7c0cae8635032b71c7d5b23ae63a05f4bd5"
+        },
+        "config.json": {
+          "size": 25843,
+          "sha256": "4616385e4b21f2e5e22c875b65679185cbccfa95de42542b9166f7dc3d57160f"
+        },
+        "merges.txt": {
+          "size": 524619,
+          "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+        },
+        "processor_config.json": {
+          "size": 1712,
+          "sha256": "6420cf2671fa9309ea95bc0144a8b9861666d1c5f43c8db09e410dacda974fce"
+        },
+        "special_tokens_map.json": {
+          "size": 588,
+          "sha256": "2cdb3b8331a60c92fc1e55a13e9fd61fd2293c5a51275fdcccd62b780052530e"
+        },
+        "tokenizer.json": {
+          "size": 3642073,
+          "sha256": "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"
+        },
+        "tokenizer_config.json": {
+          "size": 799,
+          "sha256": "39670ad98457fe8f14ca59f6bb74591e9fc850974380a63993e5b8ffc865baa2"
+        },
+        "vocab.json": {
+          "size": 862328,
+          "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
+        }
+      }
+    }
+  ]
+}

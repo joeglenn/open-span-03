@@ -1,0 +1,17 @@
+clip,prompt,tracker,ref_per_frame,tracks_per_frame,box_iou_mean,box_iou_ge07,id_kept,ids_created,survive_10s,jumps,det_ms_p50,frame_ms_p50,frame_ms_p95,objects_mean,torch_peak_mb,busy_before
+gen012,person,ours on owl @5 Hz,21.9,0.0,,,,0,n/a,0,195.9,,,,,
+gen012,person,ours on owl @2 Hz,21.9,0.0,,,,0,n/a,0,195.9,,,,,
+gen012,person,ours on sam3img @5 Hz,21.9,67.9,0.31,0.283,0.984,111,11/16,18,516.3,,,,,
+gen012,person,ours on sam3img @2 Hz,21.9,64.6,0.308,0.274,0.981,113,10/14,19,516.3,,,,,
+gen012,person,SAM 3 video (cap 1),21.9,1.0,0.815,0.817,1.0,1,1/1,9,,1120.7,1227.2,1.0,6206,[92]
+gen012,person,SAM 3 video (cap 8),21.9,7.2,0.741,0.695,0.995,8,5/7,38,,2231.5,2637.7,7.2,6835,[91]
+sec007,car,ours on owl @5 Hz,0.7,2.4,0.199,0.238,0.951,7,0/1,0,122.3,,,,,
+sec007,car,ours on owl @2 Hz,0.7,2.1,0.221,0.262,0.952,6,0/1,0,122.3,,,,,
+sec007,car,ours on sam3img @5 Hz,0.7,4.0,0.134,0.151,0.954,11,0/1,0,505.9,,,,,
+sec007,car,ours on sam3img @2 Hz,0.7,3.8,0.134,0.148,0.948,11,0/1,0,505.9,,,,,
+sec007,car,SAM 3 video (cap none),0.7,4.4,0.12,0.136,0.966,10,1/1,12,,2464.8,2876.8,4.4,4186,[93]
+gen000,person,ours on owl @5 Hz,1.0,0.0,,,,0,n/a,0,162.0,,,,,
+gen000,person,ours on owl @2 Hz,1.0,0.0,,,,0,n/a,0,162.0,,,,,
+gen000,person,ours on sam3img @5 Hz,1.0,1.0,0.92,0.967,1.0,1,1/1,0,1025.9,,,,,
+gen000,person,ours on sam3img @2 Hz,1.0,1.0,0.891,0.95,1.0,1,1/1,0,1025.9,,,,,
+gen000,person,SAM 3 video (cap none),1.0,1.0,0.978,1.0,1.0,1,1/1,0,,1037.0,1167.2,1.0,2556,[93]

@@ -1,0 +1,11 @@
+server,picture_size,frame_px,mean_frame_bytes,first_ask_prompt_tokens,asks,beats,beats_per_s,p50_ms,p95_ms
+standard (256 tokens),448,448x252,17504,384,1,80,2.638,379.8,387.1
+standard (256 tokens),672,672x378,34641,360,1,76,2.508,398.5,403.5
+standard (256 tokens),896,896x504,54291,326,1,81,2.686,372.1,375.9
+standard (256 tokens),1280,1280x720,88800,326,1,80,2.644,377.9,384.4
+standard (256 tokens),1920,1920x1080,148042,326,1,77,2.552,391.8,398.7
+high detail (512 tokens),448,448x252,17504,647,1,47,1.543,646.8,655.9
+high detail (512 tokens),672,672x378,34641,601,1,46,1.529,653.4,658.9
+high detail (512 tokens),896,896x504,54291,601,1,46,1.517,658.4,664.6
+high detail (512 tokens),1280,1280x720,88800,554,1,55,1.815,551.6,555.5
+high detail (512 tokens),1920,1920x1080,148042,554,1,54,1.771,564.0,571.2

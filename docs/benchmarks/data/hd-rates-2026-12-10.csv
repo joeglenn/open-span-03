@@ -1,0 +1,9 @@
+phase,stream,asks,beats,seconds,beats_per_s,p50_ms,p95_ms
+standard alone,standard,1,157,60.3,2.605,383.6,388.8
+high detail alone,high,1,93,60.4,1.54,648.4,656.3
+both together,standard,1,79,60.8,1.3,851.3,873.7
+both together,high,1,66,60.8,1.085,920.6,1000.2
+standard alone,standard,2,123,60.5,2.034,491.9,498.1
+high detail alone,high,2,79,60.6,1.303,767.9,773.6
+both together,standard,2,65,60.8,1.069,953.8,1031.8
+both together,high,2,58,60.9,0.952,1044.4,1127.4

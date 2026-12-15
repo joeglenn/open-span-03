@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Download the demo clips listed in demos/manifest.json into the app's demo clip dir
+# ($OPENSPAN03_DEMO_CLIPS_DIR, else $OPENSPAN03_DATA_DIR/demos). Every part is fetched from
+# the URL in the manifest only, checked against its size and sha256, and resumed with
+# an HTTP Range request after a break; then the clip is built with ffmpeg (LGPL build).
+# Media is never written into this repository.
+#
+#   demos/fetch [list|fetch] [template ...] [--clips-dir DIR]
+#
+# Default: fetch every downloadable clip. Needs the backend installed (it runs
+# `python -m openspan03.services.templates`). In the Docker deployment, run it in the
+# API container instead:
+#   docker compose exec api python -m openspan03.services.templates fetch [template ...]
+# or press "Fetch" in the templates gallery (POST /api/v1/templates/{id}/fetch).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cmd=fetch
+case "${1:-}" in list | fetch) cmd="$1"; shift ;; esac
+PY="${PYTHON:-python3}"
+if ! "$PY" -c "import openspan03.services.templates" 2>/dev/null; then
+  if PYTHONPATH="$ROOT/backend/src" "$PY" -c "import openspan03.services.templates" 2>/dev/null; then
+    export PYTHONPATH="$ROOT/backend/src"
+  else
+    echo "demos/fetch: the Open-Span-03 backend is not installed for $PY." >&2
+    echo "  In Docker: docker compose exec api python -m openspan03.services.templates $cmd $*" >&2
+    exit 2
+  fi
+fi
+exec "$PY" -m openspan03.services.templates "$cmd" --manifest "$ROOT/demos/manifest.json" "$@"

@@ -1,0 +1,44 @@
+# pre-commit install   (then hooks run on every commit; `pre-commit run -a` runs them all)
+# Type checks and tests need the dev container: run `./x gate` before pushing.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: detect-private-key
+      - id: check-executables-have-shebangs
+
+  # Same version as backend/uv.lock, so the hook and `./x lint` agree.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: ["--fix"]
+        files: ^backend/
+      - id: ruff-format
+        files: ^backend/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: local
+    hooks:
+      # Words that must never be committed (internal host names, addresses, ...).
+      # Patterns live outside the tree, one extended regex per line, in
+      # $OPENSPAN03_FORBIDDEN_WORDS or .git/forbidden-words; no file means no check.
+      - id: forbidden-words
+        name: forbidden words
+        language: system
+        entry: >-
+          sh -c 'f="${OPENSPAN03_FORBIDDEN_WORDS:-$(git rev-parse --git-common-dir)/forbidden-words}";
+          [ -f "$f" ] || exit 0; ! grep -n -I -E -f "$f" -- "$@"' forbidden-words
+        types: [text]

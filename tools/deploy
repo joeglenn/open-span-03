@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Deploy a git ref of this repo to a Docker host over ssh.
+#
+#   OPENSPAN03_REMOTE_HOST=<ssh host> tools/deploy [options] <git-ref>
+#   tools/deploy --local [options] <git-ref>            this machine, no ssh
+#
+# Steps: export the ref with `git archive` to <remote dir>/releases/<sha>, build the
+# images there, start the database, and, when the release has database migrations that
+# have not run yet, take a full backup with `tools/openspan03-backup backup`, verify it, and
+# stop before migrating if either fails. Then run the migrations, bring the stack up as
+# compose project `openspan03`, wait for /readyz, run deploy/smoke.sh, keep the last three
+# releases (older release dirs and their images are removed) and print how to roll back: a
+# code-only switch when no migration ran, the restore command when one did.
+# A deploy without pending migrations takes no backup. A database that a newer release
+# migrated (a revision this ref does not know) is refused before anything changes (exit 3).
+#
+# Options:
+#   --local         deploy on this machine (also: OPENSPAN03_REMOTE_HOST=localhost); the
+#                   directories below are on this machine.
+#   --no-backup     migrate without the backup (the database is not protected)
+#
+# Environment:
+#   OPENSPAN03_REMOTE_HOST   ssh destination (required unless --local)
+#   OPENSPAN03_REMOTE_DIR    base dir on the deploy host (default: ~/apps/open-span-03)
+#   OPENSPAN03_ENV_FILE      env file on the deploy host (default: <dir>/openspan03.env,
+#                          mode 0600; see deploy/env.example)
+#   OPENSPAN03_KEEP_RELEASES releases to keep (default: 3)
+#   OPENSPAN03_PROJECT       compose project (default: openspan03); also the image prefix is
+#                          taken from OPENSPAN03_IMAGE_PREFIX in the env file (default: openspan03)
+#   OPENSPAN03_KEEP_BACKUPS  (in the env file) backup archives to keep (default: 10)
+#
+# The env file and the data dir live outside the releases and are never touched here,
+# except that the data subdirectories and a missing database password are created.
+set -euo pipefail
+
+die() { echo "deploy: $*" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOST="${OPENSPAN03_REMOTE_HOST:-}"
+BASE_DIR="${OPENSPAN03_REMOTE_DIR:-~/apps/open-span-03}"
+KEEP="${OPENSPAN03_KEEP_RELEASES:-3}"
+
+LOCAL=0 NO_BACKUP=0 REF=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    --local) LOCAL=1; shift ;;
+    --no-backup) NO_BACKUP=1; shift ;;
+    -*) die "unknown option $1" ;;
+    *) [ -z "$REF" ] || die "one git ref only"; REF="$1"; shift ;;
+  esac
+done
+[ -n "$REF" ] || die "usage: tools/deploy [--local] [--no-backup] <git-ref>"
+case "$HOST" in localhost | 127.0.0.1 | ::1) LOCAL=1 ;; esac
+[ "$LOCAL" = 1 ] || [ -n "$HOST" ] || die "set OPENSPAN03_REMOTE_HOST to the ssh destination, or use --local"
+case "$KEEP" in '' | *[!0-9]* | 0) die "OPENSPAN03_KEEP_RELEASES must be a positive number" ;; esac
+PROJECT="${OPENSPAN03_PROJECT:-openspan03}"
+case "$PROJECT" in '' | *[!a-z0-9_-]*) die "OPENSPAN03_PROJECT must be lower-case letters, digits, - and _" ;; esac
+
+# Run a shell command line on the deploy host: over ssh, or here (from the home directory,
+# which is where ssh starts, so relative paths mean the same in both modes).
+host_sh() {
+  if [ "$LOCAL" = 1 ]; then (cd "$HOME" && bash -c "$1"); else ssh "$HOST" "$1"; fi
+}
+
+sha="$(git -C "$ROOT" rev-parse --verify --quiet "$REF^{commit}")" || die "unknown git ref '$REF'"
+rel_base="${BASE_DIR#\~/}"   # ssh resolves relative paths against the remote home
+env_file="${OPENSPAN03_ENV_FILE:-$rel_base/openspan03.env}"
+q() { printf '%q' "$1"; }
+
+echo "deploy: $REF = $sha -> ${HOST:-this machine}:$rel_base/releases/$sha" >&2
+host_sh "rm -rf $(q "$rel_base/releases/$sha.tmp") && mkdir -p $(q "$rel_base/releases/$sha.tmp")"
+git -C "$ROOT" archive --format=tar "$sha" | host_sh "tar -x -C $(q "$rel_base/releases/$sha.tmp")"
+
+# Everything else runs on the remote host, from the new release dir.
+# shellcheck disable=SC2016  # expanded on the remote side
+remote_script='
+set -euo pipefail
+base=$1; sha=$2; env_file=$3; keep=$4; project=$5; no_backup=$6
+case "$base" in /*) ;; *) base="$HOME/$base" ;; esac
+cd "$base/releases"
+rm -rf "$sha" && mv "$sha.tmp" "$sha"
+release="$PWD/$sha"
+case "$env_file" in /*) ;; *) env_file="$HOME/$env_file" ;; esac
+log() { echo "deploy: $*" >&2; }
+
+[ -f "$env_file" ] || { log "no env file at $env_file (see deploy/env.example)"; exit 2; }
+if [ "$(stat -c %a "$env_file")" != 600 ]; then log "env file $env_file must be mode 0600"; exit 2; fi
+setting() { sed -n "s/^$1=//p" "$env_file" | tail -n 1; }
+data_dir="$(setting OPENSPAN03_DATA_DIR)"
+secrets_dir="$(setting OPENSPAN03_SECRETS_DIR)"
+port="$(setting OPENSPAN03_HTTP_PORT)"; port="${port:-8600}"
+prefix="$(setting OPENSPAN03_IMAGE_PREFIX)"; prefix="${prefix:-openspan03}"
+keep_backups="$(setting OPENSPAN03_KEEP_BACKUPS)"; keep_backups="${keep_backups:-10}"
+[ -n "$data_dir" ] && [ -n "$secrets_dir" ] || { log "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $env_file"; exit 2; }
+[ -n "$(setting OPENSPAN03_UID)" ] || export OPENSPAN03_UID="$(id -u)"
+[ -n "$(setting OPENSPAN03_GID)" ] || export OPENSPAN03_GID="$(id -g)"
+
+mkdir -p "$data_dir/app" "$data_dir/postgres" "$data_dir/backups"
+chmod 700 "$data_dir/postgres" "$data_dir/backups"
+mkdir -p "$secrets_dir" && chmod 700 "$secrets_dir"
+if [ ! -s "$secrets_dir/db_password" ]; then
+  (umask 077 && head -c 24 /dev/urandom | od -An -tx1 | tr -d " \n" > "$secrets_dir/db_password")
+  log "created $secrets_dir/db_password"
+fi
+for secret in db_password inference_key; do
+  [ -f "$secrets_dir/$secret" ] || { log "missing secret file $secrets_dir/$secret"; exit 2; }
+  [ "$(stat -c %a "$secrets_dir/$secret")" = 600 ] || { log "$secrets_dir/$secret must be mode 0600"; exit 2; }
+done
+
+export OPENSPAN03_ENV_FILE="$env_file" OPENSPAN03_RELEASE="$sha"
+files=(-f "$release/deploy/compose.yaml")
+compose=(docker compose "${files[@]}" -p "$project" --env-file "$env_file")
+previous="$(readlink "$base/releases/current" 2>/dev/null || true)"
+
+log "building images $prefix-api:$sha and $prefix-web:$sha"
+"${compose[@]}" build --quiet
+
+log "starting the database"
+"${compose[@]}" up --detach --wait db
+backup=""; migrated=0
+current="$("${compose[@]}" exec -T db psql -U openspan03 -d openspan03 -tA -c "select version_num from alembic_version" 2>/dev/null | head -n 1 || true)"
+if [ -z "$current" ]; then
+  log "no database yet: nothing to back up"
+else
+  head_rev="$("${compose[@]}" run --rm --no-deps -T api alembic heads | awk "NR == 1 {print \$1}")"
+  [ -n "$head_rev" ] || { log "cannot read the migration head of this release"; exit 1; }
+  # A database that a NEWER release migrated: this release does not know its revision and its
+  # code may not work on that schema, so stop here, before anything is switched or changed.
+  known="$("${compose[@]}" run --rm --no-deps -T api alembic history | sed -n "s/^[^ ]* -> \([0-9A-Za-z_]*\).*/\1/p")"
+  if ! grep -qx "$current" <<<"$known"; then
+    log "REFUSED: the database is at migration revision $current, which release $sha (head $head_rev) does not know."
+    log "A newer release migrated it, and migrations are not guaranteed to work with older code, so $sha is not started on it."
+    log "The running app and the database were not touched. Either deploy the newer release again, or go back to $sha by restoring an archive"
+    log "taken BEFORE that upgrade (everything saved since then is lost). Archives that fit this release, newest first:"
+    found=0
+    for archive in $(ls -t "$data_dir"/backups/openspan03-backup-*.tar 2>/dev/null); do
+      arev="$(tar -xOf "$archive" manifest.json 2>/dev/null | sed -n "s/.*\"alembic_revision\": \"\([^\"]*\)\".*/\1/p" | head -n 1)"
+      grep -qx "$arev" <<<"$known" || continue
+      found=$((found + 1)); [ "$found" -le 3 ] || break
+      log "  $archive (database revision $arev)"
+      log "    OPENSPAN03_RELEASE=$sha $release/tools/openspan03-backup restore --force $archive --env-file $env_file --project $project"
+    done
+    [ "$found" -gt 0 ] || log "  none found in $data_dir/backups: restore one you copied elsewhere with the same command form"
+    exit 3
+  fi
+  if [ "$current" = "$head_rev" ]; then
+    log "database at revision $current, no migrations to run: no backup taken"
+  elif [ "$no_backup" = 1 ]; then
+    migrated=1
+    log "WARNING: --no-backup: migrating $current -> $head_rev without a backup"
+  else
+    migrated=1
+    log "migrations pending ($current -> $head_rev): backing up first"
+    tool="$release/tools/openspan03-backup"
+    common=(--env-file "$env_file" --compose-file "$release/deploy/compose.yaml" --project "$project")
+    if backup="$("$tool" backup "${common[@]}" --out "$data_dir/backups" --keep "$keep_backups" | tail -n 1)" \
+      && [ -f "$backup" ] && "$tool" verify "$backup" "${common[@]}" >&2; then
+      log "backup verified: $backup ($(du -h "$backup" | cut -f1))"
+    else
+      log "the backup failed or did not verify: NOT migrating (the database is unchanged). Fix it, or deploy with --no-backup to migrate without one"
+      exit 1
+    fi
+  fi
+fi
+
+log "migrating"
+"${compose[@]}" run --rm --no-deps api openspan03-api-start migrate
+
+log "starting the stack"
+"${compose[@]}" up --detach --remove-orphans --wait
+
+log "waiting for /readyz on port $port"
+for _ in $(seq 1 60); do
+  if curl -fsS --max-time 3 "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; then break; fi
+  sleep 2
+done
+"$release/deploy/smoke.sh" "http://127.0.0.1:$port"
+
+# Remember the release order (newest last) and prune the oldest.
+history="$base/releases/HISTORY"
+touch "$history"
+{ grep -vx "$sha" "$history" || true; echo "$sha"; } > "$history.tmp" && mv "$history.tmp" "$history"
+ln -sfn "$sha" "$base/releases/current"
+head -n -"$keep" "$history" | while read -r old; do
+  [ -n "$old" ] || continue
+  log "pruning release $old"
+  rm -rf "${base:?}/releases/$old"
+  docker image rm "$prefix-api:$old" "$prefix-web:$old" >/dev/null 2>&1 || true
+done
+tail -n "$keep" "$history" > "$history.tmp" && mv "$history.tmp" "$history"
+# Release dirs of failed or interrupted deploys (named by sha but not in HISTORY).
+for dir in */; do
+  dir="${dir%/}"
+  case "$dir" in *[!0-9a-f]*) continue ;; esac
+  [ "${#dir}" = 40 ] || continue
+  grep -qx "$dir" "$history" && continue
+  log "removing release $dir (not in HISTORY)"
+  rm -rf "${base:?}/releases/$dir"
+  docker image rm "$prefix-api:$dir" "$prefix-web:$dir" >/dev/null 2>&1 || true
+done
+
+log "deployed $sha (previous: ${previous:-none})"
+dc() { echo "OPENSPAN03_ENV_FILE=$env_file OPENSPAN03_RELEASE=$1 docker compose -f $base/releases/$1/deploy/compose.yaml -p $project --env-file $env_file"; }
+target="${previous:-<sha>}"
+[ "$target" != "$sha" ] || target="<sha>"
+echo >&2
+echo "Kept releases, oldest first: $(tr "\n" " " < "$history")" >&2
+if [ "$migrated" = 0 ]; then
+  cat >&2 <<EOF
+No migration ran in this deploy, so the database still fits the previous release.
+To roll back to it (its images are kept):
+  $(dc "$target") up --detach --wait
+  ln -sfn $target $base/releases/current
+EOF
+else
+  cat >&2 <<EOF
+A migration ran in this deploy: the database is now newer than release $target, and $target
+refuses to start on it. Do NOT switch back with docker compose alone. To roll back, restore the
+database and files from before the upgrade (what was saved since is lost), starting $target:
+EOF
+  if [ -n "$backup" ]; then
+    cat >&2 <<EOF
+  OPENSPAN03_RELEASE=$target $base/releases/$target/tools/openspan03-backup restore --force $backup --env-file $env_file --project $project
+  ln -sfn $target $base/releases/current
+EOF
+  else
+    echo "  (--no-backup: no archive was taken, so there is nothing to restore from here; use one you made yourself)" >&2
+  fi
+fi
+'
+args=("$rel_base" "$sha" "$env_file" "$KEEP" "$PROJECT" "$NO_BACKUP")
+if [ "$LOCAL" = 1 ]; then
+  (cd "$HOME" && bash -c "$remote_script" deploy "${args[@]}")
+else
+  ssh "$HOST" "bash -c $(q "$remote_script") deploy $(printf '%q ' "${args[@]}")"
+fi

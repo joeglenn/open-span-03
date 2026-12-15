@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Tailwind reads our tokens; `inline` keeps the var() so a theme switch needs no rebuild. */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-surface-0: var(--os-surface-0);
+  --color-surface-1: var(--os-surface-1);
+  --color-surface-2: var(--os-surface-2);
+  --color-border: var(--os-border);
+  --color-border-strong: var(--os-border-strong);
+  --color-text: var(--os-text);
+  --color-muted: var(--os-text-muted);
+  --color-accent: var(--os-accent);
+  --color-accent-hover: var(--os-accent-hover);
+  --color-accent-contrast: var(--os-accent-contrast);
+  --color-accent-soft: var(--os-accent-soft);
+  --color-focus: var(--os-focus);
+  --color-yes: var(--os-yes);
+  --color-yes-fg: var(--os-yes-fg);
+  --color-yes-soft: var(--os-yes-soft);
+  --color-no: var(--os-no);
+  --color-no-fg: var(--os-no-fg);
+  --color-no-soft: var(--os-no-soft);
+  --color-unsure: var(--os-unsure);
+  --color-unsure-fg: var(--os-unsure-fg);
+  --color-unsure-soft: var(--os-unsure-soft);
+  --color-alert: var(--os-alert);
+  --color-alert-fg: var(--os-alert-fg);
+  --color-alert-soft: var(--os-alert-soft);
+  --color-overlay: var(--os-overlay);
+  --color-stage: var(--os-stage);
+  --color-stage-text: var(--os-stage-text);
+  --color-stage-muted: var(--os-stage-muted);
+  --color-stage-scrim: var(--os-stage-scrim);
+  --color-stage-accent: var(--os-stage-accent);
+
+  /* shadcn/ui names, mapped onto the same tokens. */
+  --color-background: var(--os-surface-0);
+  --color-foreground: var(--os-text);
+  --color-card: var(--os-surface-1);
+  --color-card-foreground: var(--os-text);
+  --color-primary: var(--os-accent);
+  --color-primary-foreground: var(--os-accent-contrast);
+  --color-muted-foreground: var(--os-text-muted);
+  --color-input: var(--os-border-strong);
+  --color-ring: var(--os-focus);
+  --color-destructive: var(--os-alert);
+
+  --font-*: initial;
+  --font-sans: var(--os-font-sans);
+  --font-mono: var(--os-font-mono);
+
+  --spacing: var(--os-space);
+
+  --radius-*: initial;
+  --radius-md: var(--os-radius-control);
+  --radius-lg: var(--os-radius-panel);
+
+  --shadow-*: initial;
+
+  --ease-out: var(--os-ease-out);
+  --default-transition-duration: var(--os-duration-base);
+  --default-transition-timing-function: var(--os-ease-out);
+  --duration-fast: var(--os-duration-fast);
+  --duration-slow: var(--os-duration-slow);
+}
+
+@layer base {
+  html {
+    background-color: var(--os-surface-0);
+    color: var(--os-text);
+    font-family: var(--os-font-sans);
+    font-feature-settings: "cv11", "ss03";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* One visible focus style everywhere, for keyboard users only. */
+  :focus-visible {
+    outline: 2px solid var(--os-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--os-accent-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

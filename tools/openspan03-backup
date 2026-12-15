@@ -1,0 +1,492 @@
+#!/usr/bin/env bash
+# Back up, verify and restore a running Open-Span-03 install (compose project `openspan03`).
+#
+#   tools/openspan03-backup backup  [options]
+#   tools/openspan03-backup verify  <archive> [--identity <age identity file>]
+#   tools/openspan03-backup restore <archive> [options]
+#   tools/openspan03-backup list    [--out <dir>]
+#
+# Needs bash, Docker with Compose, curl and coreutils on the host; pg_dump, pg_restore,
+# psql and tar run in containers (the stack's db image), so nothing else is installed.
+#
+# backup options:
+#   --out <dir>          where archives go (default: <data dir>/backups)
+#   --keep <n>           keep the newest n archives, delete older ones after a good
+#                        backup (default: OPENSPAN03_KEEP_ARCHIVES or 7; 0 keeps all)
+#   --with-demos         include <data>/app/demos (fetched demo clips; skipped by
+#                        default: they can be fetched again)
+#   --no-ring            skip the recent-frame rings (frames/<run>/ring), keep pinned frames
+#   --no-secret-key      leave secret.key out (a restored database then cannot decrypt
+#                        stream URLs and webhook secrets)
+#   --include-env        put the env file in as it is (default: a copy with secret-looking
+#                        values and URL credentials replaced by ***)
+#   --age-recipient <r>  encrypt with age to this recipient (needs `age` on the host)
+#   --age-recipients-file <file>
+#   --gpg-recipient <id> encrypt with gpg to this key (needs `gpg` on the host)
+# restore options:
+#   --force              overwrite a non-empty install
+#   --no-smoke           do not run deploy/smoke.sh at the end
+#   --identity <file>    age identity for an .age archive (gpg uses its own keyring)
+# all commands:
+#   --env-file <file>    env file (default: $OPENSPAN03_ENV_FILE, else ~/apps/open-span-03/openspan03.env)
+#   --compose-file <f>   compose file (default: deploy/compose.yaml next to this tool)
+#   --project <name>     compose project (default: openspan03)
+#
+# Exit codes: 0 ok; 1 failed; 2 bad usage or configuration; 3 archive failed verification;
+# 4 refused (install not empty, or archive newer than this code).
+#
+# Consistency: the database is dumped first (pg_dump reads one snapshot), the files after.
+# Frames written during the backup end up as files without rows, frames removed by
+# retention in between as rows without files; the app copes with both (a missing frame
+# file is a 404, an unknown file is never read). docs/operations.md has the details.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TOOL_VERSION=1
+
+die() { echo "openspan03-backup: $1" >&2; exit "${2:-1}"; }
+log() { echo "openspan03-backup: $*" >&2; }
+q() { printf '%q' "$1"; }
+
+usage() { sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+
+cmd="${1:-}"
+case "$cmd" in
+  backup | verify | restore | list) shift ;;
+  -h | --help | help) usage; exit 0 ;;
+  '') usage >&2; exit 2 ;;
+  *) die "unknown command '$cmd' (backup, verify, restore, list)" 2 ;;
+esac
+
+ENV_FILE="${OPENSPAN03_ENV_FILE:-$HOME/apps/open-span-03/openspan03.env}"
+COMPOSE_FILE="$ROOT/deploy/compose.yaml"
+PROJECT=openspan03
+OUT=""
+KEEP="${OPENSPAN03_KEEP_ARCHIVES:-7}"
+WITH_DEMOS=0 NO_RING=0 NO_SECRET_KEY=0 INCLUDE_ENV=0
+AGE_RECIPIENT="" AGE_RECIPIENTS_FILE="" GPG_RECIPIENT="" IDENTITY=""
+FORCE=0 SMOKE=1
+ARCHIVE=""
+
+while [ $# -gt 0 ]; do
+  opt="$1"
+  val() { [ $# -ge 2 ] || die "$opt needs a value" 2; }
+  case "$opt" in
+    --env-file) val "$@"; ENV_FILE="$2"; shift 2 ;;
+    --compose-file) val "$@"; COMPOSE_FILE="$2"; shift 2 ;;
+    --project) val "$@"; PROJECT="$2"; shift 2 ;;
+    --out) val "$@"; OUT="$2"; shift 2 ;;
+    --keep) val "$@"; KEEP="$2"; shift 2 ;;
+    --with-demos) WITH_DEMOS=1; shift ;;
+    --no-ring) NO_RING=1; shift ;;
+    --no-secret-key) NO_SECRET_KEY=1; shift ;;
+    --include-env) INCLUDE_ENV=1; shift ;;
+    --age-recipient) val "$@"; AGE_RECIPIENT="$2"; shift 2 ;;
+    --age-recipients-file) val "$@"; AGE_RECIPIENTS_FILE="$2"; shift 2 ;;
+    --gpg-recipient) val "$@"; GPG_RECIPIENT="$2"; shift 2 ;;
+    --identity) val "$@"; IDENTITY="$2"; shift 2 ;;
+    --force) FORCE=1; shift ;;
+    --no-smoke) SMOKE=0; shift ;;
+    -h | --help) usage; exit 0 ;;
+    -*) die "unknown option $opt" 2 ;;
+    *) [ -z "$ARCHIVE" ] || die "one archive only" 2; ARCHIVE="$opt"; shift ;;
+  esac
+done
+case "$KEEP" in '' | *[!0-9]*) die "--keep must be a number" 2 ;; esac
+
+[ -f "$ENV_FILE" ] || die "no env file at $ENV_FILE (--env-file, see deploy/env.example)" 2
+[ -f "$COMPOSE_FILE" ] || die "no compose file at $COMPOSE_FILE" 2
+command -v docker >/dev/null || die "docker not found" 2
+command -v sha256sum >/dev/null || die "sha256sum not found" 2
+
+setting() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
+DATA_DIR="$(setting OPENSPAN03_DATA_DIR)"
+SECRETS_DIR="$(setting OPENSPAN03_SECRETS_DIR)"
+PORT="$(setting OPENSPAN03_HTTP_PORT)"; PORT="${PORT:-8600}"
+[ -n "$DATA_DIR" ] && [ -n "$SECRETS_DIR" ] || die "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $ENV_FILE" 2
+UID_="$(setting OPENSPAN03_UID)"; UID_="${UID_:-$(id -u)}"
+GID_="$(setting OPENSPAN03_GID)"; GID_="${GID_:-$(id -g)}"
+DB_IMAGE="$(setting OPENSPAN03_DB_IMAGE)"; DB_IMAGE="${DB_IMAGE:-pgvector/pgvector:1.0.0-pg17}"
+OUT="${OUT:-$DATA_DIR/backups}"
+export OPENSPAN03_UID="$UID_" OPENSPAN03_GID="$GID_" OPENSPAN03_ENV_FILE="$ENV_FILE"
+if [ -z "${OPENSPAN03_RELEASE:-}" ]; then
+  # tools/deploy puts releases at <base>/releases/<sha>
+  case "$(dirname "$ROOT")" in */releases) OPENSPAN03_RELEASE="$(basename "$ROOT")" ;; *) OPENSPAN03_RELEASE=latest ;; esac
+  export OPENSPAN03_RELEASE
+fi
+
+compose() { docker compose -f "$COMPOSE_FILE" -p "$PROJECT" --env-file "$ENV_FILE" "$@"; }
+psql_db() { compose exec -T db psql -U openspan03 -d openspan03 -v ON_ERROR_STOP=1 -tA "$@"; }
+# Run a command in a throwaway container of the db image (it has tar, sh, pg_restore),
+# as root without capabilities beyond the file access needed, no network.
+tool() {
+  local extra=("$@"); docker run --rm --network none --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add DAC_READ_SEARCH \
+    --cap-add CHOWN --cap-add FOWNER --user 0 "${extra[@]}"
+}
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+sha_of() { sha256sum | cut -d' ' -f1; }
+
+WORK=""
+cleanup() { [ -z "$WORK" ] || rm -rf "$WORK"; }
+trap cleanup EXIT
+
+# ---------------------------------------------------------------- archive helpers
+# An archive is a plain tar: manifest.json, db.dump (pg_dump custom format), data.tar
+# (the API's data dir), optionally secret.key and env. It may be wrapped in age or gpg.
+manifest_get() { sed -n "s/^ *\"$1\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}$/\1/p" "$2" | head -n 1; }
+manifest_parts() {
+  sed -n 's/^ *{"name": "\([^"]*\)", "bytes": \([0-9]*\), "sha256": "\([0-9a-f]*\)".*/\1 \2 \3/p' "$1"
+}
+
+# Prepare $PLAIN: the plain tar of the archive (the decrypted copy in $WORK for wrapped ones).
+open_archive() {
+  local file="$1"
+  [ -f "$file" ] || die "no such archive: $file" 2
+  case "$file" in
+    *.age)
+      command -v age >/dev/null || die "$file is age-encrypted and age is not installed" 2
+      [ -n "$IDENTITY" ] || die "$file needs --identity <age identity file>" 2
+      WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/openspan03-backup.XXXXXX")}"
+      age -d -i "$IDENTITY" -o "$WORK/plain.tar" "$file" || die "cannot decrypt $file" 3
+      PLAIN="$WORK/plain.tar" ;;
+    *.gpg)
+      command -v gpg >/dev/null || die "$file is gpg-encrypted and gpg is not installed" 2
+      WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/openspan03-backup.XXXXXX")}"
+      gpg --batch --quiet --decrypt --output "$WORK/plain.tar" "$file" || die "cannot decrypt $file" 3
+      PLAIN="$WORK/plain.tar" ;;
+    *) PLAIN="$file" ;;
+  esac
+}
+
+# What a restore accepts from an archive that may not be ours (docs/threat-model.md, "Restore").
+# The archive's own checksums only say it was not damaged: whoever made it also made them.
+PART_NAMES=" db.dump data.tar secret.key env "
+MAX_MEMBER_BYTES=$((8 * 1024 * 1024 * 1024))
+# pg_restore --list entry types a dump of this schema has (and a few a future one may add).
+# Anything else (FUNCTION, TRIGGER, RULE, EVENT TRIGGER, ROLE, POLICY, ...) is refused.
+TOC_TYPES="ACL|TABLE|TABLE DATA|TABLE ATTACH|INDEX|INDEX ATTACH|CONSTRAINT|CHECK CONSTRAINT|FK CONSTRAINT|DEFAULT|SEQUENCE|SEQUENCE OWNED BY|SEQUENCE SET|EXTENSION|COMMENT|SCHEMA|STATISTICS DATA|ENCODING|STDSTRINGS|SEARCHPATH"
+
+# check_data_tar: only regular files and directories, no absolute or `..` names, no member
+# over MAX_MEMBER_BYTES, and the logical size of everything fits on the data disk (a sparse
+# member claims more than it stores; an install cut short by a full disk is worse than a
+# refusal). Reads `tar -tv` on stdin, prints what is wrong.
+check_data_tar() {
+  local free; free="$(df -PB1 --output=avail "$DATA_DIR" 2>/dev/null | tail -n 1 | tr -d ' ')"
+  awk -v max="$MAX_MEMBER_BYTES" -v free="${free:-0}" '
+    {
+      kind = substr($1, 1, 1); size = $3 + 0
+      name = $0; sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", name); sub(/ -> .*$/, "", name)
+      if (kind != "-" && kind != "d") { print "member of type " kind ": " name; bad = 1 }
+      if (name ~ /^\// || name ~ /(^|\/)\.\.(\/|$)/) { print "unsafe path: " name; bad = 1 }
+      if (size > max) { print "member of " size " bytes: " name; bad = 1 }
+      total += size
+    }
+    END {
+      if (free > 0 && total > free) { print "the files add up to " total " bytes, the data disk has " free " free"; bad = 1 }
+      exit bad ? 1 : 0
+    }'
+}
+
+# check_dump_script: the SQL that loading the table rows would run (`pg_restore --data-only -f -`,
+# offline). Outside COPY data only SET, set_config(search_path), setval and psql's \restrict
+# lines may appear; each COPY must be a plain COPY into a public table from stdin (a patched dump
+# can carry COPY ... PROGRAM here). Prints what is wrong.
+check_dump_script() {
+  awk '
+    in_copy { if ($0 == "\\.") in_copy = 0; next }
+    /^$/ || /^--/ { next }
+    /^\\(un)?restrict [A-Za-z0-9]+$/ { next }
+    /^SET [a-z_.]+ = [^;]*;$/ { next }
+    /^SELECT pg_catalog\.set_config\(.search_path., .., false\);$/ { next }
+    /^SELECT pg_catalog\.setval\(.public\.[a-z_0-9]+., [0-9]+, (true|false)\);$/ { next }
+    /^COPY public\.[a-z_0-9]+ \([a-z_0-9", ]+\) FROM stdin;$/ { in_copy = 1; next }
+    { print "unexpected SQL: " substr($0, 1, 120); bad = 1 }
+    END { exit bad ? 1 : 0 }'
+}
+
+# verify_plain <plain tar>: sha256 of every part against the manifest, the database dump
+# readable by pg_restore, the data tar readable. Sets M (manifest copy), prints a summary.
+verify_plain() {
+  local plain="$1" bad=0 name bytes sha got actual
+  WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/openspan03-backup.XXXXXX")}"
+  M="$WORK/manifest.json"
+  tar -xOf "$plain" manifest.json > "$M" 2>/dev/null || die "not an Open-Span-03 archive (no manifest.json)" 3
+  [ "$(manifest_get format "$M")" = 1 ] || die "unknown archive format $(manifest_get format "$M")" 3
+  local listing; listing="$(tar -tf "$plain")" || die "archive is not a readable tar" 3
+  while read -r name bytes sha; do
+    [ -n "$name" ] || continue
+    case "$PART_NAMES" in *" $name "*) ;; *) log "part $name is not one an archive has"; bad=1; continue ;; esac
+    if ! grep -qxF -- "$name" <<<"$listing"; then log "part $name missing"; bad=1; continue; fi
+    got="$(tar -xOf "$plain" "$name" | sha_of)"
+    actual="$(tar -tvf "$plain" "$name" | awk '{print $3}')"
+    if [ "$got" != "$sha" ] || [ "$actual" != "$bytes" ]; then log "part $name: checksum or size mismatch"; bad=1; else log "part $name: ok ($bytes bytes)"; fi
+  done < <(manifest_parts "$M")
+  [ "$bad" = 0 ] || die "archive failed verification" 3
+  # From a file, not a pipe: pg_restore --list stops reading after the table of contents, and on
+  # a dump larger than the pipe buffer that would kill tar (SIGPIPE) and fail a good archive.
+  tar -xOf "$plain" db.dump > "$WORK/db.dump.check" || die "db.dump cannot be read from the archive" 3
+  docker run --rm -i --network none --entrypoint pg_restore "$DB_IMAGE" --list < "$WORK/db.dump.check" > "$WORK/toc" 2>"$WORK/err" \
+    || { cat "$WORK/err" >&2; die "db.dump is not readable by pg_restore" 3; }
+  rm -f "$WORK/db.dump.check"
+  tar -xOf "$plain" data.tar | tar -t > "$WORK/data.list" 2>/dev/null || die "data.tar is not readable" 3
+  tar -xOf "$plain" data.tar | tar -tv 2>/dev/null | check_data_tar > "$WORK/data.bad" \
+    || { sed -n '1,5s/^/  /p' "$WORK/data.bad" >&2; die "data.tar holds something a restore will not unpack (above)" 3; }
+  local odd; odd="$(grep -E '^[0-9]+; ' "$WORK/toc" | sed -E 's/^[0-9]+; [0-9]+ [0-9]+ //' \
+    | awk -v ok="^(${TOC_TYPES}) " '$0 !~ ok && n++ < 3 { print }')"
+  [ -z "$odd" ] || { echo "$odd" | sed 's/^/  /' >&2; die "db.dump holds entries a dump of this schema does not (above)" 3; }
+  tar -xOf "$plain" db.dump | docker run --rm -i --network none --entrypoint pg_restore "$DB_IMAGE" --data-only -f - 2>/dev/null \
+    | check_dump_script > "$WORK/dump.bad" \
+    || { sed -n '1,5s/^/  /p' "$WORK/dump.bad" >&2; die "db.dump would run SQL other than loading table rows (above)" 3; }
+  log "db.dump: $(grep -c 'TABLE DATA' "$WORK/toc" || true) tables with data; data.tar: $(wc -l < "$WORK/data.list") entries"
+  log "verified: created $(manifest_get created "$M"), revision $(manifest_get alembic_revision "$M"), app $(manifest_get release "$M")"
+}
+
+# ---------------------------------------------------------------------- backup
+do_backup() {
+  local started; started="$(date +%s)"
+  compose exec -T db pg_isready -U openspan03 -d openspan03 -q >/dev/null 2>&1 \
+    || die "the database container is not running (project $PROJECT): nothing to back up" 1
+  mkdir -p "$OUT"; chmod 700 "$OUT" 2>/dev/null || true
+  [ -d "$DATA_DIR/app" ] || die "no data dir $DATA_DIR/app" 1
+  [ -w "$OUT" ] || die "cannot write to $OUT" 1
+  local ts; ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  WORK="$(mktemp -d "$OUT/.partial-$ts.XXXXXX")"
+  local rev pgv image release
+  rev="$(psql_db -c "select version_num from alembic_version" | head -n 1)"
+  [ -n "$rev" ] || die "the database has no alembic revision: not an Open-Span-03 database" 1
+  pgv="$(psql_db -c "show server_version" | head -n 1)"
+  image="$(docker inspect "$(compose ps -q api | head -n 1)" --format '{{.Config.Image}}' 2>/dev/null || true)"
+  release="${image##*:}"; [ -n "$release" ] || release="$OPENSPAN03_RELEASE"
+
+  # 1. the database first: one snapshot of everything
+  log "dumping the database (revision $rev)"
+  compose exec -T db pg_dump -U openspan03 -d openspan03 --format=custom > "$WORK/db.dump"
+  [ -s "$WORK/db.dump" ] || die "pg_dump produced nothing" 1
+  [ -z "${OPENSPAN03_BACKUP_AFTER_DUMP_CMD:-}" ] || { log "test hook after the dump"; bash -c "$OPENSPAN03_BACKUP_AFTER_DUMP_CMD"; }
+
+  # 2. then the files: anything written from here on has no row in the dump (harmless)
+  log "archiving $DATA_DIR/app"
+  local excl=(--exclude='./setup-code' --exclude='./secret.key' --exclude='*/.*.tmp-*' --exclude='./.*.tmp-*')
+  [ "$WITH_DEMOS" = 1 ] || excl+=(--exclude='./demos')
+  [ "$NO_RING" = 0 ] || excl+=(--exclude='./frames/*/ring')
+  local rc=0
+  tool -v "$DATA_DIR/app:/data:ro" --entrypoint tar "$DB_IMAGE" \
+    -C /data -c --sparse --numeric-owner "${excl[@]}" . > "$WORK/data.tar" 2> "$WORK/tar.err" || rc=$?
+  # GNU tar: 1 = some files changed or vanished while it read them (expected on a live install)
+  if [ "$rc" -gt 1 ]; then cat "$WORK/tar.err" >&2; die "tar failed (exit $rc)" 1; fi
+  local changed=0
+  if [ "$rc" = 1 ]; then changed="$(grep -c 'file changed\|No such file' "$WORK/tar.err" || true)"; log "warning: $changed file(s) changed or vanished while archiving (kept as found)"; fi
+
+  local parts=(db.dump data.tar)
+  if [ "$NO_SECRET_KEY" = 0 ]; then
+    if [ -f "$DATA_DIR/app/secret.key" ]; then
+      (umask 077; tool -v "$DATA_DIR/app:/data:ro" --entrypoint cat "$DB_IMAGE" /data/secret.key > "$WORK/secret.key")
+      parts+=(secret.key)
+    else log "warning: no secret.key in the data dir"; fi
+  else
+    log "warning: secret.key left out: a restored database cannot decrypt stream URLs and webhook secrets"
+  fi
+  if [ "$INCLUDE_ENV" = 1 ]; then
+    log "warning: the env file is in the archive as it is; treat the archive as a secret"
+    (umask 077; cp "$ENV_FILE" "$WORK/env")
+  else
+    sed -E 's#(://)[^/@[:space:]]+@#\1***@#; /^[A-Za-z0-9_]*(KEY|SECRET|PASSWORD|TOKEN)[A-Za-z0-9_]*=/ s/=.*/=***/' "$ENV_FILE" > "$WORK/env"
+  fi
+  parts+=(env)
+
+  # 3. the manifest
+  local entries; entries="$(tar -tf "$WORK/data.tar" | wc -l)"
+  {
+    echo '{'
+    echo '  "format": 1,'
+    echo "  \"created\": \"$(now_utc)\","
+    echo "  \"tool_version\": $TOOL_VERSION,"
+    echo "  \"release\": \"$(json_str "$release")\","
+    echo "  \"app_image\": \"$(json_str "$image")\","
+    echo "  \"alembic_revision\": \"$rev\","
+    echo "  \"postgres_version\": \"$(json_str "$pgv")\","
+    echo "  \"data_entries\": $entries,"
+    echo "  \"files_changed_during_backup\": $changed,"
+    echo "  \"with_demos\": $([ "$WITH_DEMOS" = 1 ] && echo true || echo false),"
+    echo "  \"with_ring\": $([ "$NO_RING" = 0 ] && echo true || echo false),"
+    echo "  \"contains_secret_key\": $([ -f "$WORK/secret.key" ] && echo true || echo false),"
+    echo "  \"env_is_sanitized\": $([ "$INCLUDE_ENV" = 0 ] && echo true || echo false),"
+    echo '  "parts": ['
+    local i=0 p
+    for p in "${parts[@]}"; do
+      i=$((i + 1))
+      printf '    {"name": "%s", "bytes": %s, "sha256": "%s"}%s\n' "$p" "$(stat -c %s "$WORK/$p")" \
+        "$(sha_of < "$WORK/$p")" "$([ "$i" -lt "${#parts[@]}" ] && echo ,)"
+    done
+    echo '  ]'
+    echo '}'
+  } > "$WORK/manifest.json"
+
+  # 4. one tar, optionally encrypted
+  local name="openspan03-backup-$ts-r$rev.tar" final
+  tar -cf "$WORK/$name" -C "$WORK" manifest.json "${parts[@]}"
+  if [ -n "$AGE_RECIPIENT$AGE_RECIPIENTS_FILE" ]; then
+    command -v age >/dev/null || die "age is not installed: encrypt by piping instead (docs/operations.md)" 2
+    local a=(); [ -z "$AGE_RECIPIENT" ] || a+=(-r "$AGE_RECIPIENT"); [ -z "$AGE_RECIPIENTS_FILE" ] || a+=(-R "$AGE_RECIPIENTS_FILE")
+    age "${a[@]}" -o "$WORK/$name.age" "$WORK/$name"; rm -f "$WORK/$name"; name="$name.age"
+  elif [ -n "$GPG_RECIPIENT" ]; then
+    command -v gpg >/dev/null || die "gpg is not installed: encrypt by piping instead (docs/operations.md)" 2
+    gpg --batch --yes --quiet --trust-model always --encrypt -r "$GPG_RECIPIENT" --output "$WORK/$name.gpg" "$WORK/$name"
+    rm -f "$WORK/$name"; name="$name.gpg"
+  fi
+  final="$OUT/$name"
+  chmod 600 "$WORK/$name"
+  mv "$WORK/$name" "$final"
+  (cd "$OUT" && sha256sum "$name" > "$name.sha256")
+  rm -rf "$WORK"; WORK=""
+
+  # 5. keep the newest $KEEP archives
+  if [ "$KEEP" -gt 0 ]; then
+    local old
+    ls -1 "$OUT" | grep -E '^openspan03-backup-[0-9]{8}T[0-9]{6}Z-r.*\.tar(\.age|\.gpg)?$' | sort -r | tail -n +"$((KEEP + 1))" \
+      | while read -r old; do log "removing old archive $old"; rm -f "$OUT/$old" "$OUT/$old.sha256"; done
+  fi
+  local secs=$(($(date +%s) - started))
+  log "backup done in ${secs}s: $final ($(stat -c %s "$final") bytes)"
+  echo "$final"
+}
+
+# --------------------------------------------------------------------- restore
+code_revisions() {
+  # every revision of this release's migrations, newest first, and its head
+  compose run --rm --no-deps -T api alembic history 2>/dev/null \
+    | sed -n 's/^[^ ]* -> \([0-9A-Za-z_]*\).*/\1/p'
+}
+
+do_restore() {
+  [ -n "$ARCHIVE" ] || die "usage: openspan03-backup restore <archive>" 2
+  local started; started="$(date +%s)"
+  if [ -f "$ARCHIVE.sha256" ]; then
+    (cd "$(dirname "$ARCHIVE")" && sha256sum --status -c "$(basename "$ARCHIVE").sha256") || die "$ARCHIVE does not match its .sha256 file" 3
+  fi
+  open_archive "$ARCHIVE"
+  verify_plain "$PLAIN"
+  local arev; arev="$(manifest_get alembic_revision "$M")"
+
+  log "reading this release's migrations"
+  local revs head
+  revs="$(code_revisions)"; head="$(head -n 1 <<<"$revs")"
+  [ -n "$head" ] || die "cannot read the migrations of this release (is the api image built? tools/deploy builds it)" 1
+  if ! grep -qx "$arev" <<<"$revs"; then
+    die "the archive is at database revision $arev, newer than (or unknown to) this release (head $head): deploy the release that made the archive, or a newer one, then restore" 4
+  fi
+  log "archive revision $arev, code head $head$([ "$arev" = "$head" ] || echo ': migrating forward after the restore')"
+  [ -f "$SECRETS_DIR/inference_key" ] || die "no $SECRETS_DIR/inference_key (an empty file is fine when your model servers need no key)" 2
+  mkdir -p "$DATA_DIR/app" "$DATA_DIR/postgres" "$SECRETS_DIR"; chmod 700 "$DATA_DIR/postgres" "$SECRETS_DIR" 2>/dev/null || true
+  if [ ! -s "$SECRETS_DIR/db_password" ]; then
+    (umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$SECRETS_DIR/db_password")
+    log "created $SECRETS_DIR/db_password"
+  fi
+
+  compose up --detach --wait db >/dev/null
+  # empty = a migrated database without users, streams or runs, and no files but the
+  # first-run setup code and the key the API makes at its first start
+  if [ "$FORCE" = 0 ]; then
+    local busy=""
+    if [ "$(psql_db -c "select to_regclass('public.alembic_version') is not null")" = t ]; then
+      local n
+      n="$(psql_db -c "select (select count(*) from users) + (select count(*) from streams) + (select count(*) from runs)" 2>/dev/null || echo 1)"
+      [ "$n" = 0 ] || busy="the database has users, streams or runs"
+    fi
+    local files
+    files="$(tool -v "$DATA_DIR/app:/data:ro" --entrypoint find "$DB_IMAGE" /data -type f ! -name setup-code ! -name secret.key -print -quit)"
+    [ -z "$files" ] || busy="${busy:+$busy; }the data dir has files"
+    [ -z "$busy" ] || die "the install is not empty ($busy). Restore into a fresh install, or pass --force to overwrite it" 4
+  fi
+
+  compose stop api web >/dev/null 2>&1 || true
+  # The schema comes from this release's own migrations, never from the archive: only the rows
+  # of the tables are taken from db.dump, loaded by a role that is not a superuser. A dump made
+  # by someone else can carry SQL of its own (COPY ... PROGRAM, functions, triggers, defaults
+  # that read files) and pg_restore would run it as the database superuser.
+  log "rebuilding the schema with this release's migrations (revision $arev)"
+  psql_db -c "set client_min_messages = warning; drop schema if exists public cascade; create schema public; create extension if not exists vector with schema public" >/dev/null
+  compose run --rm --no-deps -T api alembic upgrade "$arev" >/dev/null 2>"$WORK/alembic.err" \
+    || { cat "$WORK/alembic.err" >&2; die "could not build the schema at revision $arev; the database is left empty. Fix the cause and run the restore again" 1; }
+  log "loading the table rows"
+  local list="$WORK/rows.list"
+  tar -xOf "$PLAIN" db.dump > "$WORK/db.dump.toc" || die "db.dump cannot be read from the archive" 3
+  docker run --rm -i --network none --entrypoint pg_restore "$DB_IMAGE" --list < "$WORK/db.dump.toc" 2>/dev/null \
+    | grep -E '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA public ' | grep -v ' TABLE DATA public alembic_version ' > "$list" || true
+  rm -f "$WORK/db.dump.toc"
+  [ -s "$list" ] || die "db.dump has no table rows to load" 3
+  # The app adds one partition of `decisions` per month while it runs; the migrations only make
+  # the default one. Make the months the archive has rows for (the name is checked, the bounds
+  # come from it: nothing else of the archive's schema is used).
+  local pn py pm ny nm
+  while read -r pn; do
+    [ -n "$pn" ] || continue
+    py="${pn:11:4}"; pm="${pn:16:2}"; ny="$py"; nm=$((10#$pm + 1))
+    [ "$nm" -le 12 ] || { nm=1; ny=$((10#$py + 1)); }
+    psql_db -c "create table $pn partition of decisions for values from ('$py-$pm-01 00:00+00') to ('$ny-$(printf %02d "$nm")-01 00:00+00')" >/dev/null </dev/null  # (exec -T would eat the loop's input)
+  done < <(awk '$7 ~ /^decisions_y[0-9][0-9][0-9][0-9]m(0[1-9]|1[0-2])$/ { print $7 }' "$list")
+  # Parents before children: the foreign keys of the schema we just built decide the order (a
+  # dump orders table data by name, because it adds its keys afterwards).
+  local order t
+  order="$(psql_db -c "with recursive edges as (select conrelid::regclass::text c, confrelid::regclass::text p from pg_constraint where contype = 'f' and conrelid <> confrelid), tabs as (select c.oid::regclass::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r', 'p')), lvl(t, l) as (select t, 0 from tabs where t not in (select c from edges) union all select e.c, lvl.l + 1 from edges e join lvl on lvl.t = e.p where lvl.l < 40) select t from lvl group by t order by max(l), t")"
+  : > "$list.sorted"
+  while read -r t; do [ -z "$t" ] || grep -E " TABLE DATA public ${t} " "$list" >> "$list.sorted" || true; done <<<"$order"
+  if [ "$(wc -l < "$list.sorted")" != "$(wc -l < "$list")" ]; then
+    grep -vxFf "$list.sorted" "$list" | awk '{print "  table " $7}' | head -n 5 >&2 || true
+    log "tables found in the schema: $(tr "\n" " " <<<"$order")"; die "db.dump has table rows for tables this release does not have (above), or their key order is cyclic" 3
+  fi
+  list="$list.sorted"
+  psql_db -c "drop role if exists openspan03_restore; create role openspan03_restore login nosuperuser nocreatedb nocreaterole noinherit; grant usage on schema public to openspan03_restore; grant insert on all tables in schema public to openspan03_restore" >/dev/null
+  # pg_restore reads the rows in the order of the list, so it needs a file it can seek in; the
+  # database's own volume has room (the rows are going there anyway).
+  local vol=/var/lib/postgresql/data
+  tar -xOf "$PLAIN" db.dump | compose exec -T db sh -c "cat > $vol/.openspan03-restore.dump"
+  compose exec -T db sh -c "cat > $vol/.openspan03-restore.list" < "$list"
+  local rc=0
+  compose exec -T db pg_restore -U openspan03_restore -d openspan03 --data-only --no-owner \
+    --single-transaction --exit-on-error -L "$vol/.openspan03-restore.list" "$vol/.openspan03-restore.dump" </dev/null || rc=$?
+  compose exec -T db rm -f "$vol/.openspan03-restore.dump" "$vol/.openspan03-restore.list" >/dev/null 2>&1 || true
+  psql_db -c "drop owned by openspan03_restore; drop role openspan03_restore" >/dev/null 2>&1 || true
+  [ "$rc" = 0 ] || die "pg_restore failed; the database has the schema and no rows. Fix the cause and run the restore again" 1
+  psql_db -c "analyze" >/dev/null
+
+  log "restoring the files"
+  tool -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c 'find /data -mindepth 1 -delete'
+  tar -xOf "$PLAIN" data.tar | tool -i -v "$DATA_DIR/app:/data" --entrypoint tar "$DB_IMAGE" -C /data -x --sparse --no-same-owner -p
+  tar -tf "$PLAIN" > "$WORK/members" || die "archive is not a readable tar" 3
+  if grep -qx secret.key "$WORK/members"; then
+    tar -xOf "$PLAIN" secret.key | tool -i -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c 'umask 077 && cat > /data/secret.key'
+  else
+    log "warning: the archive has no secret.key: stream URLs and webhook secrets in the database cannot be decrypted"
+  fi
+  tool -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c "chown -R $UID_:$GID_ /data && chmod 600 /data/secret.key 2>/dev/null || true"
+
+  if [ "$arev" != "$head" ]; then
+    log "migrating $arev -> $head"
+    compose run --rm --no-deps api openspan03-api-start migrate
+  fi
+  log "starting the stack"
+  compose up --detach --wait
+  if [ "$SMOKE" = 1 ]; then
+    local i
+    for i in $(seq 1 60); do curl -fsS --max-time 3 "http://127.0.0.1:$PORT/readyz" >/dev/null 2>&1 && break; sleep 2; done
+    "$(dirname "$COMPOSE_FILE")/smoke.sh" "http://127.0.0.1:$PORT"
+  fi
+  log "restore done in $(($(date +%s) - started))s (archive revision $arev, head $head)"
+}
+
+case "$cmd" in
+  backup) do_backup ;;
+  verify)
+    [ -n "$ARCHIVE" ] || die "usage: openspan03-backup verify <archive>" 2
+    if [ -f "$ARCHIVE.sha256" ]; then
+      (cd "$(dirname "$ARCHIVE")" && sha256sum --status -c "$(basename "$ARCHIVE").sha256") || die "$ARCHIVE does not match its .sha256 file" 3
+      log "archive matches its .sha256 file"
+    fi
+    open_archive "$ARCHIVE"; verify_plain "$PLAIN"; echo "ok" ;;
+  restore) do_restore ;;
+  list)
+    ls -1 "$OUT" 2>/dev/null | grep -E '^openspan03-backup-.*\.tar(\.age|\.gpg)?$' | sort -r \
+      | while read -r f; do printf '%s  %s bytes\n' "$f" "$(stat -c %s "$OUT/$f")"; done || true ;;
+esac

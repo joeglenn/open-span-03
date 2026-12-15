@@ -1,0 +1,23 @@
+# Build context of the production images (backend/Dockerfile, frontend/Dockerfile).
+.git
+**/node_modules
+**/.pnpm-store
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.hypothesis
+**/.coverage
+**/coverage
+frontend/dist
+frontend/storybook-static
+frontend/test-results
+frontend/playwright-report
+bench
+# demos/: only the manifests and attributions go into the API image (clips are fetched on demand)
+demos/*
+!demos/manifest.json
+!demos/webcams.json
+!demos/ATTRIBUTIONS.md
+**/*.env

@@ -1,0 +1,50 @@
+run,scope,rank,setting,bal_state,fa_per_h,flips_per_h,recall_any,acc_state
+d4b512,both cells,1,in>=0.5x1 out<=0.2 12s floor0.5 ma1 2.00Hz,0.7472,25.4884,98.5462,0.6286,0.7933
+d4b512,both cells,2,in>=0.5x1 out<=0.3 12s floor0.5 ma1 2.00Hz,0.7474,26.4937,98.6559,0.6286,0.7939
+d4b512,both cells,3,in>=0.5x1 out<=0.05 8s floor0.5 ma1 2.00Hz,0.7512,27.1664,96.0202,0.6177,0.7956
+d4b512,both cells,4,in>=0.5x1 out<=0.05 12s floor0.5 ma1 2.00Hz,0.7495,27.1664,96.0202,0.6177,0.7932
+d4b512,both cells,5,in>=0.5x1 out<=0.1 12s floor0.5 ma1 2.00Hz,0.7502,27.1664,96.6517,0.6177,0.7936
+d4b512,both cells,49,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.7187,26.4937,90.8025,nan,nan
+d4b512,both cells,49,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.7187,26.4937,90.8025,nan,nan
+d4b512,security,1,in>=0.5x1 out<=0.05 8s floor0.5 ma1 2.00Hz,0.8300,6.0322,46.7303,0.6087,0.8750
+d4b512,security,2,in>=0.5x1 out<=0.05 12s floor0.5 ma1 2.00Hz,0.8266,6.0322,46.7303,0.6087,0.8701
+d4b512,security,3,in>=0.5x1 out<=0.1 12s floor0.5 ma1 2.00Hz,0.8266,6.0322,47.9933,0.6087,0.8701
+d4b512,security,4,in>=0.5x1 out<=0.1 8s floor0.5 ma1 2.00Hz,0.8300,6.0322,49.2562,0.6087,0.8750
+d4b512,security,5,in>=0.5x1 out<=0.05 6s floor0.5 ma1 2.00Hz,0.8273,6.0322,53.0452,0.6087,0.8750
+d4b512,security,43,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8073,10.0536,59.3601,nan,nan
+d4b512,security,43,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8073,10.0536,59.3601,nan,nan
+d4b512,robot,1,in>=0.5x1 out<=0.3 20s floor0.5 ma1 2.00Hz,0.6758,42.9338,143.0036,0.6267,0.7195
+d4b512,robot,2,in>=0.5x1 out<=0.3 12s floor0.5 ma1 2.00Hz,0.6745,42.9338,143.0036,0.6267,0.7186
+d4b512,robot,3,in>=0.5x1 out<=0.3 8s floor0.5 ma1 2.00Hz,0.6737,42.9338,143.0036,0.6267,0.7180
+d4b512,robot,4,in>=0.5x1 out<=0.2 12s floor0.5 ma1 2.00Hz,0.6756,42.9338,145.3101,0.6267,0.7197
+d4b512,robot,5,in>=0.5x1 out<=0.2 20s floor0.5 ma1 2.00Hz,0.6756,42.9338,145.3101,0.6267,0.7197
+d4b512,robot,57,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.6302,42.9338,122.2450,nan,nan
+d4b512,robot,57,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.6302,42.9338,122.2450,nan,nan
+d4b512,security incident,1,in>=0.5x1 out<=0.02 4.5s floor0.55 ma1 2.00Hz,0.8756,5.1187,37.1786,0.6087,0.9210
+d4b512,security incident,2,in>=0.5x1 out<=0.02 4.5s floor0.5 ma1 2.00Hz,0.8734,5.1187,37.1786,0.6087,0.9176
+d4b512,security incident,3,in>=0.5x1 out<=0.05 8s floor0.55 ma1 2.00Hz,0.8733,5.1187,37.1786,0.6087,0.9173
+d4b512,security incident,4,in>=0.5x1 out<=0.02 3s floor0.55 ma1 2.00Hz,0.8769,5.1187,39.0375,0.6087,0.9231
+d4b512,security incident,5,in>=0.5x1 out<=0.02 3s floor0.5 ma1 2.00Hz,0.8747,5.1187,39.0375,0.6087,0.9196
+d4b512,security incident,18,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8671,7.6781,48.3321,nan,nan
+d4b512,security incident,18,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8671,7.6781,48.3321,nan,nan
+d4b512,security class,1,in>=0.5x1 out<=0.02 1s floor0.5 ma1 2.00Hz,0.7856,18.7598,94.5502,0.6087,0.7961
+d4b512,security class,2,in>=0.5x1 out<=0.3 6s floor0.5 ma1 2.00Hz,0.7830,28.1397,106.3690,0.6087,0.7933
+d4b512,security class,3,in>=0.5x1 out<=0.1 3s floor0.5 ma1 2.00Hz,0.7850,28.1397,114.2482,0.6087,0.7967
+d4b512,security class,4,in>=0.5x1 out<=0.2 3s floor0.5 ma1 2.00Hz,0.7850,28.1397,114.2482,0.6087,0.7967
+d4b512,security class,5,in>=0.5x1 out<=0.05 1s floor0.5 ma1 2.00Hz,0.7878,28.1397,118.1878,0.6087,0.8003
+d4b512,security class,266,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.7391,18.7598,82.7315,nan,nan
+d4b512,security class,266,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.7391,18.7598,82.7315,nan,nan
+d4b512,robot gripper,1,in>=0.5x1 out<=0.02 8s floor0.5 ma1 2.00Hz,0.6699,0.0000,143.0036,0.5536,0.6748
+d4b512,robot gripper,2,in>=0.5x1 out<=0.02 12s floor0.5 ma1 2.00Hz,0.6699,0.0000,143.0036,0.5536,0.6748
+d4b512,robot gripper,3,in>=0.5x1 out<=0.02 20s floor0.5 ma1 2.00Hz,0.6699,0.0000,143.0036,0.5536,0.6748
+d4b512,robot gripper,4,in>=0.5x1 out<=0.1 8s floor0.5 ma1 2.00Hz,0.6687,0.0000,143.0036,0.5714,0.6734
+d4b512,robot gripper,5,in>=0.5x1 out<=0.1 12s floor0.5 ma1 2.00Hz,0.6687,0.0000,143.0036,0.5714,0.6734
+d4b512,robot gripper,60,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.6156,9.7403,101.4864,nan,nan
+d4b512,robot gripper,60,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.6156,9.7403,101.4864,nan,nan
+d4b512,robot object in container,1,in>=0.5x2 out<=0.02 1s floor0.55 ma1 2.00Hz,0.8898,59.7610,147.6166,0.7368,0.9306
+d4b512,robot object in container,2,in>=0.5x2 out<=0.02 2s floor0.55 ma1 2.00Hz,0.8898,59.7610,147.6166,0.7368,0.9306
+d4b512,robot object in container,3,in>=0.5x2 out<=0.02 3s floor0.55 ma1 2.00Hz,0.8898,59.7610,147.6166,0.7368,0.9306
+d4b512,robot object in container,4,in>=0.5x2 out<=0.02 4.5s floor0.55 ma1 2.00Hz,0.8898,59.7610,147.6166,0.7368,0.9306
+d4b512,robot object in container,5,in>=0.5x2 out<=0.02 6s floor0.55 ma1 2.00Hz,0.8898,59.7610,147.6166,0.7368,0.9306
+d4b512,robot object in container,143,documented: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8708,83.6653,143.0036,nan,nan
+d4b512,robot object in container,143,product default: in>=0.5x1 out<=0.1 4.5s floor0.55 ma1 2.00Hz,0.8708,83.6653,143.0036,nan,nan

@@ -1,0 +1,57 @@
+{
+  "_about": "Evidence-bound Q&A cases. Notes are invented for this test. kf = COCO val2017 id (CC BY 2.0) attached as a keyframe in the 'keyframes' condition. gold = note ids that support the answer (any one must be cited); empty gold = the notes do not contain the answer and the model must say so.",
+  "sets": [
+    {"stream": "dock-1", "notes": [
+      {"id": "n101", "t": "2026-12-07 06:58:12", "text": "Loading dock empty; roller door closed; a yellow forklift parked by the left wall."},
+      {"id": "n102", "t": "2026-12-07 07:31:40", "text": "A white box truck backed into bay 2; the driver in a grey hoodie stepped out and opened the rear doors."},
+      {"id": "n103", "t": "2026-12-07 07:35:05", "text": "A worker in an orange vest drove the forklift to bay 2 and began unloading pallets wrapped in black plastic."},
+      {"id": "n104", "t": "2026-12-07 07:52:47", "text": "Five pallets now stacked by the roller door; the worker in the orange vest is scanning labels with a handheld scanner."},
+      {"id": "n105", "t": "2026-12-07 08:10:19", "text": "The box truck pulled out of bay 2; bay 2 is empty."},
+      {"id": "n106", "t": "2026-12-07 08:44:03", "text": "A worker in an orange vest stumbled over a pallet near the roller door, got up and walked off holding his left wrist."}],
+     "questions": [
+      {"q": "When did the box truck arrive?", "gold": ["n102"]},
+      {"q": "Did anyone get hurt at the dock this morning?", "gold": ["n106"]},
+      {"q": "How many pallets were stacked by the door?", "gold": ["n104"]},
+      {"q": "What was the licence plate of the box truck?", "gold": []},
+      {"q": "Did a second truck use bay 3?", "gold": []}]},
+    {"stream": "porch", "notes": [
+      {"id": "n201", "t": "2026-12-06 14:02:10", "text": "A delivery driver in a brown uniform left a medium cardboard box on the doormat and walked back to a brown van."},
+      {"id": "n202", "t": "2026-12-06 14:40:55", "text": "A grey cat sat on the porch railing, then jumped down toward the garden."},
+      {"id": "n203", "t": "2026-12-06 16:15:31", "text": "A woman in a red coat picked up the box from the doormat and went inside."},
+      {"id": "n204", "t": "2026-12-06 17:48:02", "text": "Porch light turned on; nobody visible."},
+      {"id": "n205", "t": "2026-12-06 19:20:44", "text": "Two children in costumes rang the bell; the door opened briefly and they left with sweets."},
+      {"id": "n206", "t": "2026-12-06 22:05:09", "text": "A fox walked across the lawn past the bottom step."}],
+     "questions": [
+      {"q": "Who took the package inside?", "gold": ["n203"]},
+      {"q": "Was there an animal on the porch?", "gold": ["n202"]},
+      {"q": "Did the mail carrier deliver any letters?", "gold": []},
+      {"q": "What time did the woman in the red coat leave the house that morning?", "gold": []},
+      {"q": "Was the parcel damaged?", "gold": []}]},
+    {"stream": "kitchen", "notes": [
+      {"id": "n301", "t": "2026-12-05 07:05:00", "text": "A man in a blue bathrobe filled the kettle at the sink and switched it on."},
+      {"id": "n302", "t": "2026-12-05 07:09:30", "text": "The man poured hot water into a white mug and left the kitchen with it."},
+      {"id": "n303", "t": "2026-12-05 12:30:12", "text": "Two people made sandwiches at the counter; a loaf of bread and a jar of jam on the counter."},
+      {"id": "n304", "t": "2026-12-05 12:52:47", "text": "Kitchen empty; the bread is still out on the counter, the jam jar was put away."},
+      {"id": "n305", "t": "2026-12-05 18:20:05", "text": "A woman put a pan on the stove; the front left burner is lit."},
+      {"id": "n306", "t": "2026-12-05 18:58:41", "text": "Stove off, pan moved to the sink; the woman is loading the dishwasher."}],
+     "questions": [
+      {"q": "Was the stove left on in the evening?", "gold": ["n306"]},
+      {"q": "What did the man in the bathrobe do in the morning?", "gold": ["n301", "n302"]},
+      {"q": "Who ate the last of the cake?", "gold": []},
+      {"q": "Did the dishwasher finish its cycle?", "gold": []},
+      {"q": "Did someone leave the fridge door open?", "gold": []}]},
+    {"stream": "street", "notes": [
+      {"id": "n401", "t": "2026-12-04 08:02:15", "text": "A blue city bus stopped at the kerb; a group of people with bags boarded it.", "kf": 377723},
+      {"id": "n402", "t": "2026-12-04 09:47:30", "text": "A double decker bus waited at the stop while several people stood beside it on the pavement.", "kf": 392722},
+      {"id": "n403", "t": "2026-12-04 11:20:03", "text": "A woman sat on the kerb next to a fire hydrant, writing on a notepad.", "kf": 547336},
+      {"id": "n404", "t": "2026-12-04 13:05:44", "text": "Street quiet; two cars parked on the far side."},
+      {"id": "n405", "t": "2026-12-04 21:14:09", "text": "At night a police officer on a motorcycle watched pedestrians cross at the lights.", "kf": 538364},
+      {"id": "n406", "t": "2026-12-04 22:30:51", "text": "Street empty under the street lights."}],
+     "questions": [
+      {"q": "Were the police around today?", "gold": ["n405"]},
+      {"q": "When did a double decker bus stop here?", "gold": ["n402"]},
+      {"q": "Was someone sitting by the fire hydrant?", "gold": ["n403"]},
+      {"q": "Was there a traffic accident on the street?", "gold": []},
+      {"q": "Did anyone get off the blue bus?", "gold": []}]}
+  ]
+}

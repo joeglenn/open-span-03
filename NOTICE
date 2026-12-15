@@ -1,0 +1,83 @@
+Open-Span-03
+Copyright 2026 Joe Glenn
+
+Licensed under the Apache License, Version 2.0.
+
+Unofficial project
+------------------
+
+Open-Span-03 is an unofficial, independent, open-source project inspired by Respan's Span-03
+announcement. It is not affiliated with or endorsed by Respan and contains none of its code or
+models. Span-03 is a product of Respan; the name appears here only to say what inspired this
+project.
+
+Third-party software in the container images
+--------------------------------------------
+
+The API image (backend/Dockerfile) and the dev/test image (deploy/dev.Dockerfile)
+include FFmpeg 9.1 built from source by deploy/ffmpeg/build.sh: the programs `ffmpeg`
+and `ffprobe`, with FFmpeg's libraries linked into them. That build enables no GPL,
+version-3 or non-free part, so FFmpeg is licensed under the GNU Lesser General Public
+License, version 2.1 or later (LGPL-2.1-or-later).
+
+  Source:    https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  SHA-256:   1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+  Configure: ./configure --prefix=/opt/ffmpeg --disable-everything --disable-autodetect
+    --disable-shared --enable-static --disable-doc --disable-debug --disable-ffplay
+    --enable-pthreads --enable-zlib --enable-gnutls --enable-libdav1d
+    --enable-protocol=file,pipe,tcp,udp,rtp,http,https,tls,crypto
+    --enable-demuxer=mov,matroska,mpegts,avi,flv,image2,image2pipe,image_png_pipe,image_jpeg_pipe,mjpeg,rtsp,rtp,sdp,hls,mpjpeg
+    --enable-muxer=image2,image2pipe,mov,mp4,null,rtsp,rtp,mpegts,hls
+    --enable-decoder=h264,hevc,vp8,vp9,libdav1d,mpeg4,mpeg2video,mjpeg,prores,rawvideo,png,wrapped_avframe
+    --enable-encoder=mjpeg,mpeg4,wrapped_avframe
+    --enable-parser=h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo,mjpeg,png
+    --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,vp9_superframe_split,av1_frame_split
+    --enable-filter=fps,scale,format,null,setpts,trim,crop,transpose,hflip,vflip,movie,realtime,testsrc,testsrc2,color
+    --enable-indev=lavfi --enable-swscale
+  (also in deploy/ffmpeg/build.sh, `ffmpeg -version` and /usr/share/licenses/ffmpeg/BUILD)
+
+The image keeps FFmpeg's COPYING.LGPLv2.1 and LICENSE.md in /usr/share/licenses/ffmpeg/.
+FFmpeg is linked dynamically against GnuTLS (LGPL-2.1-or-later), libdav1d
+(BSD-2-Clause), zlib (Zlib) and glibc, installed from Debian; GnuTLS in turn loads
+Nettle, GMP, libidn2 and libunistring (LGPL-3.0-or-later or GPL-2.0-or-later), libtasn1
+(LGPL-2.1-or-later), p11-kit (BSD-3-Clause) and libffi (MIT). To rebuild or replace
+FFmpeg, change deploy/ffmpeg/ and rebuild the image, or put another `ffmpeg` first on
+PATH; see docs/licenses.md.
+
+This software is based in part on the work of the Independent JPEG Group (FFmpeg's
+JPEG DCT code comes from libjpeg; FFmpeg's LICENSE.md asks for this credit).
+
+Open-Span-03 does not link to FFmpeg: it runs the `ffmpeg` and `ffprobe` programs as
+separate processes and exchanges data with them through pipes and files. Open-Span-03's
+own code remains under the Apache License, Version 2.0. An image built from this
+repository therefore contains works under several licences; whoever redistributes such
+an image must comply with each of them (for FFmpeg: offer its source code, which the
+URL and hash above identify).
+
+The Python package opencv-python-headless (Apache-2.0) bundles its own FFmpeg
+libraries (LGPL-2.1-or-later, configured without GPL parts) and lists them in
+cv2/LICENSE-3RD-PARTY.txt inside the package.
+
+The web image (frontend/Dockerfile) is based on the official Caddy image (Apache-2.0)
+and contains the compiled web app and its npm dependencies, all under permissive
+licences (checked by `./x audit`).
+
+Models
+------
+
+This repository contains no model weights and its installer downloads none. The models that
+the documentation suggests (docs/models.md, docs/perception.md) are obtained by the user from
+their publishers and are used under the publishers' own licences and terms, which are not
+those of this project. In short, as read from the Hugging Face cards named in docs/models.md:
+
+  - Qwen3.5 (0.8B, 2B, 4B, 9B) and Qwen3-Embedding-0.6B (Qwen team, Alibaba): Apache-2.0.
+  - Decision-4B (Eval Engine, a LoRA merged into Qwen3.5-4B): Apache-2.0 with third-party
+    terms and notices; its publisher lists training data sets under their own terms
+    (CC-BY, CC-BY-SA and custom licences) and does not conclude how those terms apply to the
+    weights. See docs/models.md.
+  - TIPSv2 (Google DeepMind) and OWLv2 (Google): Apache-2.0.
+  - SAM 3 (Meta): the SAM License, not an open-source licence; gated; forbids some end uses
+    and has to be passed on with the weights. See docs/models.md.
+
+The demonstration media and the data sets the benchmark fetches have their own licences,
+listed in demos/ATTRIBUTIONS.md.

@@ -1,0 +1,67 @@
+[project]
+name = "openspan03-perception"
+version = "1.0.0"
+description = "Open-Span-03 perception service: text-conditioned heatmaps and image/text embeddings (TIPSv2). Unofficial: not affiliated with Respan, the maker of Span-03."
+license = "Apache-2.0"
+# Python 3.11 syntax on purpose: the service must run from an existing ROCm Python 3.11.
+requires-python = ">=3.11"
+# Runtime dependencies only. Exact versions for the container are in requirements*.txt.
+dependencies = [
+    "torch>=2.4",
+    "torchvision>=0.19",
+    "transformers>=5.0",
+    "sentencepiece>=0.2",
+    "pillow>=10",
+    "numpy>=1.26",
+    "aiohttp>=3.10",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openspan03_perception"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "C4", "PL", "ANN"]
+ignore = [
+    "PLR2004", # magic values are fine in a numeric domain
+    "PLR0913", # explicit keyword arguments over parameter objects
+    "N812",    # torch.nn.functional as F is the convention
+    "N818",    # error names read as states (InvalidImage, ModelUnavailable, ShuttingDown)
+    "ANN401",  # the TIPSv2 model is untyped remote code, held as Any
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN", "PLR2004", "S105", "S106", "N806", "PLC0415"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[[tool.mypy.overrides]]
+module = ["transformers", "transformers.*", "sentencepiece"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib", "-m", "not real_weights"]
+markers = [
+    "real_weights: needs the real snapshots (TIPSv2, OWLv2) or a running service; run with -m real_weights",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

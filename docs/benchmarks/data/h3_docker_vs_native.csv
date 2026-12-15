@@ -1,0 +1,4 @@
+image_tokens,asks,native_p50_ms_runs,docker_p50_ms_runs,native_beats_per_s,docker_beats_per_s,docker_vs_native_p50
+64,1,124/122,123/151,8.16,7.09,+11.4%
+64,4,314/280,316/286,3.36,3.28,+1.4%
+64,8,512/469,545/479,2.04,1.93,+4.4%

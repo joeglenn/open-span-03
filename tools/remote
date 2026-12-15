@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Run a command in a sandbox copy of this tree on a remote Docker host.
+#
+#   OPENSPAN03_REMOTE_HOST=<ssh host> tools/remote [options] <cmd...>
+#
+# Options:
+#   --name <sandbox>     sandbox name (default: current git branch); [a-z0-9-] only
+#   --port-base <port>   claim this port block for the sandbox (default: the block
+#                        already recorded for it, else the first free one)
+#   --pull               after the command, copy changed files back (no deletes),
+#                        e.g. after `./x fmt` or `./x lock`
+#   --no-sync            do not copy the tree before running
+#
+# Environment:
+#   OPENSPAN03_REMOTE_HOST   ssh destination (required)
+#   OPENSPAN03_REMOTE_DIR    base dir on the remote host (default: ~/apps/open-span-03)
+#   OPENSPAN03_PORT_FIRST    first port of the sandbox range (default: 8610)
+#   OPENSPAN03_PORT_LAST     last block start of the range (default: 8690)
+#
+# The tree goes to <remote dir>/sandboxes/<name>/ and the command runs there with
+# COMPOSE_PROJECT_NAME=osp03-<name> and OPENSPAN03_PORT_BASE set to the sandbox's block
+# of ten ports. Blocks are recorded in <remote dir>/sandboxes/.ports.
+set -euo pipefail
+
+die() { echo "remote: $*" >&2; exit 2; }
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOST="${OPENSPAN03_REMOTE_HOST:-}"
+BASE_DIR="${OPENSPAN03_REMOTE_DIR:-~/apps/open-span-03}"
+PORT_FIRST="${OPENSPAN03_PORT_FIRST:-8610}"
+PORT_LAST="${OPENSPAN03_PORT_LAST:-8690}"
+
+name=""
+port_base=""
+pull=0
+sync=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) [ $# -ge 2 ] || die "--name needs a value"; name="$2"; shift 2 ;;
+    --name=*) name="${1#--name=}"; shift ;;
+    --port-base) [ $# -ge 2 ] || die "--port-base needs a value"; port_base="$2"; shift 2 ;;
+    --port-base=*) port_base="${1#--port-base=}"; shift ;;
+    --pull) pull=1; shift ;;
+    --no-sync) sync=0; shift ;;
+    --) shift; break ;;
+    -h | --help) sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option $1" ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || die "no command given (try: tools/remote ./x help)"
+[ -n "$HOST" ] || die "set OPENSPAN03_REMOTE_HOST to the ssh destination"
+
+if [ -z "$name" ]; then
+  name="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo default)"
+  name="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-')"
+fi
+case "$name" in
+  '' | -* | *[!a-z0-9-]*) die "sandbox name must match [a-z0-9][a-z0-9-]*, got '$name'" ;;
+esac
+case "$port_base" in
+  '') ;;
+  *[!0-9]*) die "--port-base must be a number" ;;
+esac
+
+# "~/x" -> "x": rsync and ssh both resolve relative paths against the remote home.
+rel_base="${BASE_DIR#\~/}"
+sandbox_rel="$rel_base/sandboxes/$name"
+q() { printf '%q' "$1"; }
+
+# Create the sandbox dir and claim (or look up) its port block, under a lock.
+# shellcheck disable=SC2016  # expanded on the remote side
+alloc_script='
+set -eu
+dir=$1; name=$2; want=$3; first=$4; last=$5
+mkdir -p "$dir/sandboxes/$name"
+reg="$dir/sandboxes/.ports"
+touch "$reg"
+exec 9>>"$reg.lock"
+flock 9
+have=$(awk -v n="$name" "\$1 == n { print \$2 }" "$reg")
+if [ -n "$want" ]; then
+  owner=$(awk -v p="$want" "\$2 == p { print \$1 }" "$reg")
+  if [ -n "$owner" ] && [ "$owner" != "$name" ]; then
+    echo "remote: port block $want belongs to sandbox $owner" >&2; exit 2
+  fi
+  base=$want
+elif [ -n "$have" ]; then
+  base=$have
+else
+  base=""
+  b=$first
+  while [ "$b" -le "$last" ]; do
+    if ! awk -v p="$b" "\$2 == p { f = 1 } END { exit !f }" "$reg"; then base=$b; break; fi
+    b=$((b + 10))
+  done
+  [ -n "$base" ] || { echo "remote: no free port block in $first-$last" >&2; exit 2; }
+fi
+if [ "$base" != "$have" ]; then
+  awk -v n="$name" "\$1 != n" "$reg" > "$reg.tmp"
+  echo "$name $base" >> "$reg.tmp"
+  mv "$reg.tmp" "$reg"
+fi
+echo "$base"
+'
+port_base="$(ssh "$HOST" "bash -c $(q "$alloc_script") alloc $(q "$rel_base") $(q "$name") $(q "$port_base") $(q "$PORT_FIRST") $(q "$PORT_LAST")")"
+
+EXCLUDES=(
+  --exclude=.git --exclude=node_modules --exclude=.venv --exclude=__pycache__
+  --exclude=.pytest_cache --exclude=.mypy_cache --exclude=.ruff_cache --exclude=.hypothesis
+  --exclude=.coverage --exclude=coverage/ --exclude=dist/ --exclude=.pnpm-store
+  --exclude='.env' --exclude='*.env' --exclude=bench/data/ --exclude=demos/media/
+)
+
+if [ "$sync" = 1 ]; then
+  rsync -az --delete "${EXCLUDES[@]}" "$ROOT/" "$HOST:$sandbox_rel/"
+fi
+
+cmd=""
+for arg in "$@"; do cmd+=" $(q "$arg")"; done
+echo "remote: $HOST:$sandbox_rel  project=osp03-$name  ports=$port_base-$((port_base + 9))" >&2
+rc=0
+ssh "$HOST" "cd $(q "$sandbox_rel") && COMPOSE_PROJECT_NAME=$(q "osp03-$name") OPENSPAN03_PORT_BASE=$(q "$port_base") exec$cmd" || rc=$?
+
+if [ "$pull" = 1 ]; then
+  rsync -az --update "${EXCLUDES[@]}" "$HOST:$sandbox_rel/" "$ROOT/"
+fi
+exit "$rc"

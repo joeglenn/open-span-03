@@ -1,0 +1,16 @@
+run,lever,cell,fit_n,fit_delta,kept_on_fit,eval_n,eval_without,eval_with,eval_delta,eval_only_without,eval_only_with,eval_p,eval_applied,all_n,all_delta,all_p
+decision-4b-q8@it512,both_orders,security_bool,74,-0.014,no,86,0.767,0.709,-0.058,5,0,0.062,0.767,160,-0.037,0.070
+decision-4b-q8@it512,both_orders,robot_bool,23,0.043,yes,51,0.667,0.667,0.000,1,1,1.000,0.667,74,0.014,1.000
+decision-4b-q8@it512,both_orders,wildlife_choice,49,0.000,yes,56,0.696,0.696,0.000,0,0,1.000,0.696,105,0.000,1.000
+decision-4b-q8@it512,task_system,security_bool,74,-0.108,no,86,0.767,0.674,-0.093,10,2,0.039,0.767,160,-0.100,0.001
+decision-4b-q8@it512,task_system,robot_bool,23,0.043,yes,51,0.667,0.667,0.000,1,1,1.000,0.667,74,0.014,1.000
+decision-4b-q8@it512,task_system,wildlife_choice,49,-0.041,no,56,0.696,0.679,-0.018,1,0,1.000,0.696,105,-0.029,0.250
+decision-4b-q8@it512,frame_pair,security_bool,74,-0.027,no,86,0.767,0.698,-0.070,7,1,0.070,0.767,160,-0.050,0.077
+zwz2-4b@it512,both_orders,security_bool,74,-0.027,no,86,0.686,0.791,0.105,1,10,0.012,0.686,160,0.044,0.118
+zwz2-4b@it512,both_orders,robot_bool,23,0.043,yes,51,0.706,0.706,0.000,0,0,1.000,0.706,74,0.014,1.000
+zwz2-4b@it512,both_orders,wildlife_choice,49,0.041,yes,56,0.732,0.732,0.000,2,2,1.000,0.732,105,0.019,0.727
+zwz2-4b@it512,task_system,security_bool,74,0.014,yes,86,0.686,0.698,0.012,2,3,1.000,0.698,160,0.013,0.688
+zwz2-4b@it512,task_system,robot_bool,23,0.043,yes,51,0.706,0.706,0.000,0,0,1.000,0.706,74,0.014,1.000
+zwz2-4b@it512,task_system,wildlife_choice,49,-0.020,no,56,0.732,0.750,0.018,1,2,1.000,0.732,105,0.000,1.000
+zwz2-4b@it512,frame_pair,security_bool,74,0.054,yes,86,0.686,0.767,0.081,3,10,0.092,0.767,160,0.069,0.027
+zwz2-4b@it512,system+pair,security_bool,74,0.027,yes,86,0.686,0.826,0.140,3,15,0.008,0.826,160,0.087,0.024

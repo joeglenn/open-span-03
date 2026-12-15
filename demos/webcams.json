@@ -1,0 +1,1282 @@
+{
+  "version": 1,
+  "checked_on": "2026-12-14",
+  "cams": [
+    {
+      "id": "caltrans-us101-moorpark",
+      "title": "US-101 at Moorpark Street, North Hollywood",
+      "place": "North Hollywood, Los Angeles, California, USA",
+      "category": "street",
+      "shows": "A multi-lane freeway seen from an overpass, with the downtown skyline behind it; Caltrans logo, camera name and date and time on the picture.",
+      "link": "https://wzmedia.dot.ca.gov/D7/CCTV-618.stream/playlist.m3u8",
+      "link_kind": "direct",
+      "source_page": "https://cwwp2.dot.ca.gov/vm/loc/d7/us101618moorparkst.htm",
+      "owner": "California Department of Transportation (Caltrans), District 7",
+      "terms": {
+        "statement": "In general, information presented on this website, unless otherwise indicated, is considered in the public domain. It may be distributed or copied as permitted by law.",
+        "url": "https://dot.ca.gov/conditions-of-use",
+        "note": "Stated 'in general'; Caltrans also uses copyrighted data that may need extra permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many cars are in view?",
+        "Is the traffic stopped?",
+        "Is it raining?",
+        "Is there a truck in view?"
+      ],
+      "caveat": "Caltrans renumbers cameras; if the stream returns 404, find the camera again on the source page.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "caltrans-i110-1st-st",
+      "title": "I-110 at 1st Street, Downtown Los Angeles",
+      "place": "Downtown Los Angeles, California, USA",
+      "category": "skyline",
+      "shows": "A busy freeway into downtown Los Angeles with the city towers behind; Caltrans logo, camera name and time on the picture.",
+      "link": "https://wzmedia.dot.ca.gov/D7/CCTV-188.stream/playlist.m3u8",
+      "link_kind": "direct",
+      "source_page": "https://cwwp2.dot.ca.gov/vm/loc/d7/i1101881stst.htm",
+      "owner": "California Department of Transportation (Caltrans), District 7",
+      "terms": {
+        "statement": "In general, information presented on this website, unless otherwise indicated, is considered in the public domain. It may be distributed or copied as permitted by law.",
+        "url": "https://dot.ca.gov/conditions-of-use",
+        "note": "Stated 'in general'; Caltrans also uses copyrighted data that may need extra permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many cars are in view?",
+        "Is it raining?",
+        "Is the road wet?"
+      ],
+      "caveat": "Caltrans renumbers cameras; if the stream returns 404, find the camera again on the source page.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "caltrans-sr47-long-beach",
+      "title": "SR-47 at Ocean Boulevard, Port of Long Beach",
+      "place": "Long Beach, California, USA",
+      "category": "harbour",
+      "shows": "A raised highway at the port of Long Beach, with trucks, port lighting and the city beyond; Caltrans overlay.",
+      "link": "https://wzmedia.dot.ca.gov/D7/CCTV-957.stream/playlist.m3u8",
+      "link_kind": "direct",
+      "source_page": "https://cwwp2.dot.ca.gov/vm/loc/d7/sr47957oceanblvd.htm",
+      "owner": "California Department of Transportation (Caltrans), District 7",
+      "terms": {
+        "statement": "In general, information presented on this website, unless otherwise indicated, is considered in the public domain. It may be distributed or copied as permitted by law.",
+        "url": "https://dot.ca.gov/conditions-of-use",
+        "note": "Stated 'in general'; Caltrans also uses copyrighted data that may need extra permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is there a truck in view?",
+        "How many trucks are in view?",
+        "Is there a ship in view?"
+      ],
+      "caveat": "Caltrans renumbers cameras; if the stream returns 404, find the camera again on the source page. Ships are rarely in view.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "caltrans-i80-donner-summit",
+      "title": "I-80 at Donner Summit",
+      "place": "Soda Springs, Sierra Nevada, California, USA",
+      "category": "weather",
+      "shows": "Interstate 80 over the Sierra Nevada pass, pine forest on both sides, snow at the roadside in winter; camera name on the picture.",
+      "link": "https://wzmedia.dot.ca.gov/D3/80_Donner_Summit_JWO_NEV80_EB.stream/playlist.m3u8",
+      "link_kind": "direct",
+      "source_page": "https://cwwp2.dot.ca.gov/vm/loc/d3/hwy80atdonnersummit.htm",
+      "owner": "California Department of Transportation (Caltrans), District 3",
+      "terms": {
+        "statement": "In general, information presented on this website, unless otherwise indicated, is considered in the public domain. It may be distributed or copied as permitted by law.",
+        "url": "https://dot.ca.gov/conditions-of-use",
+        "note": "Stated 'in general'; Caltrans also uses copyrighted data that may need extra permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is there snow on the road?",
+        "Is it snowing?",
+        "How many vehicles are in view?"
+      ],
+      "caveat": "Dark at night; mountain weather can hide the road.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "nasa-iss-live",
+      "title": "International Space Station, live video",
+      "place": "Low Earth orbit",
+      "category": "space",
+      "shows": "Live video from the International Space Station: Earth, the station's own structure, sometimes a blue 'signal lost' or a NASA programme card.",
+      "link": "https://www.youtube.com/watch?v=zY-ep8L9KGQ",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=zY-ep8L9KGQ",
+      "owner": "NASA",
+      "terms": {
+        "statement": "NASA content – images, audio, video, and media files used in the rendition of 3-dimensional models, such as texture maps and polygon data in any format – generally are not subject to copyright in the United States.",
+        "url": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+        "note": "Stated for NASA content in general; the feed is NASA's own YouTube stream. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is the Earth visible?",
+        "Is it day or night on the ground?",
+        "Are there clouds over the Earth?"
+      ],
+      "caveat": "Often shows a blank or a programme card while the station has no signal. YouTube restricts reading its streams by other software; you accept that when you paste it.",
+      "timezone": "UTC"
+    },
+    {
+      "id": "usgs-kilauea-v3cam",
+      "title": "Kilauea summit, south crater rim (V3cam)",
+      "place": "Hawaii Volcanoes National Park, Hawaii, USA",
+      "category": "landscape",
+      "shows": "The south crater of Kilauea's summit: the crater floor, glowing lava vents at night or in dim light, steam; USGS mark and camera pose on the picture.",
+      "link": "https://www.youtube.com/watch?v=gXKuUyKt8mc",
+      "link_kind": "resolved",
+      "source_page": "https://www.usgs.gov/observatories/hvo/v3cam-kilauea-volcano-hawaii-south-halemaumau-crater",
+      "owner": "U.S. Geological Survey, Hawaiian Volcano Observatory",
+      "terms": {
+        "statement": "Sources/Usage: Public Domain.",
+        "url": "https://www.usgs.gov/observatories/hvo/v3cam-kilauea-volcano-hawaii-south-halemaumau-crater",
+        "note": "Stated on the USGS page of this webcam; the feed is USGS's own YouTube stream. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is there a glowing lava lake visible?",
+        "Is a plume of steam rising from the crater?",
+        "Is the crater hidden by cloud?"
+      ],
+      "caveat": "Cloud and steam often hide the crater. YouTube restricts reading its streams by other software; you accept that when you paste it.",
+      "timezone": "Pacific/Honolulu"
+    },
+    {
+      "id": "usfws-nctc-eagle-nest",
+      "title": "Bald eagle nest, National Conservation Training Center (camera 2)",
+      "place": "Shepherdstown, West Virginia, USA",
+      "category": "wildlife",
+      "shows": "A bald eagle nest in a tree, seen from above; infrared black-and-white at night, a date and time and the Friends of NCTC mark on the picture.",
+      "link": "https://www.youtube.com/watch?v=7OFQQuyryTo",
+      "link_kind": "resolved",
+      "source_page": "https://www.fws.gov/story/wildlife-webcams",
+      "owner": "U.S. Fish and Wildlife Service",
+      "terms": {
+        "statement": "All Service-owned or developed graphics are in the public domain and are copyright free to the end user.",
+        "url": "https://www.fws.gov/policy-library/115fw8",
+        "note": "Written about Service-owned graphics on its web pages; the feed is uploaded by the Service's own YouTube channel. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "permits",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an eagle in the nest?",
+        "How many eagles are in view?",
+        "Is the nest empty?"
+      ],
+      "caveat": "The nest is often empty, especially out of the nesting season. YouTube restricts reading its streams by other software; you accept that when you paste it.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "cornell-feederwatch-sapsucker",
+      "title": "Cornell Lab FeederWatch Cam, Sapsucker Woods",
+      "place": "Ithaca, New York, USA",
+      "category": "bird",
+      "shows": "Four hanging feeders and a platform feeder in a woodland garden; black-and-white infrared at night, with the Cornell Lab mark and a date and time.",
+      "link": "https://www.youtube.com/watch?v=x10vL6_47Dw",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=x10vL6_47Dw",
+      "owner": "Cornell Lab of Ornithology",
+      "terms": {
+        "statement": "By using the All About Birds live cams page, you also agree to accept the terms of use for Youtube API service.",
+        "url": "https://www.birds.cornell.edu/home/terms-of-use/",
+        "note": "Cornell's terms limit downloading to 'personal and noncommercial use' where content is offered for download; they do not mention viewing by software. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a bird at the feeder?",
+        "How many birds are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "Dark and empty at night; busiest at dawn.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "cornell-feederwatch-ontario",
+      "title": "Cornell Lab FeederWatch Cam, Ontario",
+      "place": "Ontario, Canada",
+      "category": "bird",
+      "shows": "A platform feeder and hanging feeders in a garden, seen in infrared at night; the Cornell Lab mark and a time stamp.",
+      "link": "https://www.youtube.com/watch?v=wTVDrtShk7Y",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=wTVDrtShk7Y",
+      "owner": "Cornell Lab of Ornithology",
+      "terms": {
+        "statement": "By using the All About Birds live cams page, you also agree to accept the terms of use for Youtube API service.",
+        "url": "https://www.birds.cornell.edu/home/terms-of-use/",
+        "note": "Cornell's terms limit downloading to 'personal and noncommercial use' where content is offered for download; they do not mention viewing by software. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a bird at the feeder?",
+        "How many birds are in view?",
+        "Is there snow on the ground?"
+      ],
+      "caveat": "Dark and empty at night; birds come at first light.",
+      "timezone": "America/Toronto"
+    },
+    {
+      "id": "cornell-panama-hummingbirds",
+      "title": "Cornell Lab Hummingbird Feeder Cam, Canopy Tower, Panama",
+      "place": "Soberania National Park, Panama",
+      "category": "bird",
+      "shows": "A hanging hummingbird feeder among branches, infrared at night; the Cornell Lab and explore.org marks.",
+      "link": "https://www.youtube.com/watch?v=0xFARCdZ3vA",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=0xFARCdZ3vA",
+      "owner": "Cornell Lab of Ornithology, with explore.org",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Hosted with explore.org: personal, non-commercial use only, and embedding its live streams needs explore.org's contact. Cornell Lab's terms also apply. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a hummingbird at the feeder?",
+        "How many birds are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "Dark at night; hummingbirds visit by day.",
+      "timezone": "America/Panama"
+    },
+    {
+      "id": "bigbear-eagle-nest",
+      "title": "Big Bear Valley Bald Eagle Nest, Cam 1",
+      "place": "Big Bear Lake, California, USA",
+      "category": "bird",
+      "shows": "A large stick nest in pine branches at night, infrared; a time stamp and the Friends of Big Bear Valley mark; no eagle in view when seen.",
+      "link": "https://www.youtube.com/watch?v=B4-L2nfGcuE",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=B4-L2nfGcuE",
+      "owner": "Friends of Big Bear Valley (FOBBV)",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (its livestream page was read). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an eagle in the nest?",
+        "How many eagles are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "The pair is often away from the nest, and more so out of season.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "aef-nefl-eagle-nest",
+      "title": "American Eagle Foundation NEFL Bald Eagle Cam 1",
+      "place": "Northeast Florida, USA",
+      "category": "bird",
+      "shows": "A bald eagle lying in a nest of sticks at night, close up, infrared; a camera label and a time stamp.",
+      "link": "https://www.youtube.com/watch?v=UANvTm4J18M",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=UANvTm4J18M",
+      "owner": "American Eagle Foundation",
+      "terms": {
+        "statement": "use any robot, spider, scraper or other automated means to access the Website or any of AEF’s accounts, computer systems or networks without AEF’s express written permission.",
+        "url": "https://eagles.org/terms-conditions/",
+        "note": "Website terms: materials for personal, informational, non-commercial use only and not to be redistributed. The cam itself runs on YouTube. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an eagle in the nest?",
+        "How many eagles are in view?",
+        "Is the nest empty?"
+      ],
+      "caveat": "None.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "explore-burrowing-owls",
+      "title": "Burrowing Owl Nest Cam, Oregon",
+      "place": "Oregon, USA",
+      "category": "bird",
+      "shows": "Two fluffy owlets standing at the mouth of a pipe burrow on gravel, in daylight.",
+      "link": "https://www.youtube.com/watch?v=ZGAf77sGw6Q",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=ZGAf77sGw6Q",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an owl in view?",
+        "How many owls are in view?",
+        "Is it daytime?"
+      ],
+      "caveat": "Seasonal: owls are often absent when the nest is not in use.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "cornell-royal-albatross",
+      "title": "Northern Royal Albatross Cam, Taiaroa Head",
+      "place": "Dunedin, New Zealand",
+      "category": "bird",
+      "shows": "A grassy headland above a bay under a heavy grey sky; a large white bird stands in the grass at the bottom.",
+      "link": "https://www.youtube.com/watch?v=Mm_zVDDUeNA",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=Mm_zVDDUeNA",
+      "owner": "Cornell Lab of Ornithology",
+      "terms": {
+        "statement": "By using the All About Birds live cams page, you also agree to accept the terms of use for Youtube API service.",
+        "url": "https://www.birds.cornell.edu/home/terms-of-use/",
+        "note": "Cornell's terms limit downloading to 'personal and noncommercial use' where content is offered for download; they do not mention viewing by software. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an albatross in view?",
+        "Is the sea visible?",
+        "Is it daytime?"
+      ],
+      "caveat": "Birds come and go through the season; a time stamp shows the local date.",
+      "timezone": "Pacific/Auckland"
+    },
+    {
+      "id": "explore-penguin-nest-patagonia",
+      "title": "Penguin Nest Cam, Patagonia",
+      "place": "Patagonia, Argentina",
+      "category": "bird",
+      "shows": "A Magellanic penguin lying in a burrow nest of sticks, infrared at night; explore.org and Rewilding Argentina marks.",
+      "link": "https://www.youtube.com/watch?v=3N-G4VkKN8A",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=3N-G4VkKN8A",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a penguin in the nest?",
+        "How many penguins are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "Seasonal; the nest may be empty.",
+      "timezone": "America/Argentina/Buenos_Aires"
+    },
+    {
+      "id": "okaukuejo-waterhole",
+      "title": "Okaukuejo Waterhole, Etosha National Park",
+      "place": "Etosha, Namibia",
+      "category": "wildlife",
+      "shows": "A floodlit waterhole on pale gravel with a dark pool under a deep blue pre-dawn sky; time stamp; no animal in view when seen.",
+      "link": "https://www.youtube.com/watch?v=JMMoRwYo5kE",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=JMMoRwYo5kE",
+      "owner": "Namibia Wildlife Resorts",
+      "terms": {
+        "statement": "(b) using any data mining, robots or similar data gathering or extraction methods;",
+        "url": "https://www.nwr.com.na/terms-and-conditions/",
+        "note": "Website terms: personal and non-commercial purposes only; framing is also barred. How far they reach the YouTube feed is not stated. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an animal at the waterhole?",
+        "How many animals are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "At night it is floodlit; elephants, rhino and lions come at night in the dry season.",
+      "timezone": "Africa/Windhoek"
+    },
+    {
+      "id": "tembe-elephant-park",
+      "title": "Tembe Elephant Park Waterhole",
+      "place": "KwaZulu-Natal, South Africa",
+      "category": "wildlife",
+      "shows": "A green waterhole and a lone tree under a grey sky in daylight; the Tembe logo; no animal in view when seen.",
+      "link": "https://www.youtube.com/watch?v=gdrNUUf-cQw",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=gdrNUUf-cQw",
+      "owner": "Africam (Tembe Elephant Park)",
+      "terms": {
+        "statement": "Use any robot, spider, scraper, automated script, or manual harvesting process to access, monitor, download, or copy Site content, or use any Africam video streams, audio, photography, or user Submissions to train, fine-tune, or validate artificial intelligence (AI) or machine learning models;",
+        "url": "https://mycommunity.africam.com/terms",
+        "note": "Personal, non-commercial viewing only; restreaming, embedding and commercial use are also barred. Terms revised 2026-11-16. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an animal in view?",
+        "How many animals are in view?",
+        "Is it daytime?"
+      ],
+      "caveat": "Animals come in bursts; empty for long stretches.",
+      "timezone": "Africa/Johannesburg"
+    },
+    {
+      "id": "tortilis-amboseli-waterhole",
+      "title": "Tortilis Camp Waterhole, Amboseli",
+      "place": "Amboseli, Kenya",
+      "category": "wildlife",
+      "shows": "A pool and green grass with acacias, with Mount Kilimanjaro on the horizon at dawn.",
+      "link": "https://www.youtube.com/watch?v=XyPU5-pNg5E",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=XyPU5-pNg5E",
+      "owner": "Africam (Tortilis Camp)",
+      "terms": {
+        "statement": "Use any robot, spider, scraper, automated script, or manual harvesting process to access, monitor, download, or copy Site content, or use any Africam video streams, audio, photography, or user Submissions to train, fine-tune, or validate artificial intelligence (AI) or machine learning models;",
+        "url": "https://mycommunity.africam.com/terms",
+        "note": "Personal, non-commercial viewing only; restreaming, embedding and commercial use are also barred. Terms revised 2026-11-16. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an animal in view?",
+        "How many animals are in view?",
+        "Is Mount Kilimanjaro visible?"
+      ],
+      "caveat": "Empty for long stretches; elephants come in the day.",
+      "timezone": "Africa/Nairobi"
+    },
+    {
+      "id": "explore-giant-panda-gengda",
+      "title": "Giant Panda Cam, Gengda Valley",
+      "place": "Sichuan, China",
+      "category": "wildlife",
+      "shows": "A giant panda on a grassy slope beside a tree stump with a birthday cake on it, in daylight; a 'Livecam highlights' tag.",
+      "link": "https://www.youtube.com/watch?v=BsZEOvS3qTM",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=BsZEOvS3qTM",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a panda in view?",
+        "How many pandas are in view?",
+        "Is the panda eating?"
+      ],
+      "caveat": "The stream alternates a live view with highlight clips; the panda is often out of view.",
+      "timezone": "Asia/Shanghai"
+    },
+    {
+      "id": "explore-sea-lion-beach",
+      "title": "Sea Lion Beach, British Columbia",
+      "place": "British Columbia, Canada",
+      "category": "wildlife",
+      "shows": "A pile of Steller sea lions on a rock with surf washing over it, daylight; a 'Livecam highlights' tag.",
+      "link": "https://www.youtube.com/watch?v=-uooI2satIQ",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=-uooI2satIQ",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Are sea lions in view?",
+        "How many sea lions are in view?",
+        "Are waves breaking on the rocks?"
+      ],
+      "caveat": "Part of the stream is highlight clips; at night the picture is dark.",
+      "timezone": "America/Vancouver"
+    },
+    {
+      "id": "explore-kitten-rescue",
+      "title": "Kitten Rescue Cat Cam",
+      "place": "United States",
+      "category": "wildlife",
+      "shows": "A kitten room in a rescue: a cat tree with a white kitten on it, toys and a red blanket; lit room; the Kitten Rescue mark.",
+      "link": "https://www.youtube.com/watch?v=OOT6YlOYgaU",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=OOT6YlOYgaU",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a cat in view?",
+        "How many cats are in view?",
+        "Is a cat sleeping?"
+      ],
+      "caveat": "An indoor animal room of a rescue, with no people expected; staff may enter.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "explore-puppy-playroom",
+      "title": "Puppy Playroom, Warrior Canine Connection",
+      "place": "United States",
+      "category": "wildlife",
+      "shows": "A golden retriever puppy asleep on its back in a bed; close up; explore.org and Warrior Canine Connection marks.",
+      "link": "https://www.youtube.com/watch?v=h-Z0wCdD3dI",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=h-Z0wCdD3dI",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a dog in view?",
+        "How many puppies are in view?",
+        "Is a puppy sleeping?"
+      ],
+      "caveat": "An indoor animal room; staff may enter.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "monterey-kelp-forest",
+      "title": "Kelp Forest Cam, Monterey Bay Aquarium",
+      "place": "Monterey, California, USA",
+      "category": "aquarium",
+      "shows": "A dark tank with window frames and two lamps, the Monterey Bay Aquarium mark; seen outside the cam's live hours.",
+      "link": "https://www.youtube.com/watch?v=w3LjpFhySTg",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=w3LjpFhySTg",
+      "owner": "Monterey Bay Aquarium",
+      "terms": {
+        "statement": "Refrain from accessing the Online Services other than through the interface we provide—including, but not limited to, by using any robot, spider, scraper, or other automated means",
+        "url": "https://www.montereybayaquarium.org/about-us/terms-of-use",
+        "note": "The aquarium offers the cams for free public viewing on its live cams page, for private, non-commercial use; the cam itself runs on YouTube. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a fish in view?",
+        "How many fish are in view?",
+        "Is the tank lit?"
+      ],
+      "caveat": "Live 7 a.m.-7 p.m. Pacific; outside those hours the stream shows a recording (unlit tank at night).",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "monterey-jelly-cam",
+      "title": "Jelly Cam, Monterey Bay Aquarium",
+      "place": "Monterey, California, USA",
+      "category": "aquarium",
+      "shows": "Orange sea nettles drifting in bright blue water, the Monterey Bay Aquarium mark.",
+      "link": "https://www.youtube.com/watch?v=eQ_foBERmzA",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=eQ_foBERmzA",
+      "owner": "Monterey Bay Aquarium",
+      "terms": {
+        "statement": "Refrain from accessing the Online Services other than through the interface we provide—including, but not limited to, by using any robot, spider, scraper, or other automated means",
+        "url": "https://www.montereybayaquarium.org/about-us/terms-of-use",
+        "note": "The aquarium offers the cams for free public viewing on its live cams page, for private, non-commercial use; the cam itself runs on YouTube. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a jellyfish in view?",
+        "How many jellyfish are in view?",
+        "Is the water blue?"
+      ],
+      "caveat": "Live 7 a.m.-7 p.m. Pacific; outside those hours the stream shows a recording.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "vrf-revelstoke",
+      "title": "Revelstoke Railway, British Columbia (Virtual Railfan)",
+      "place": "Revelstoke, British Columbia, Canada",
+      "category": "rail",
+      "shows": "A railway yard and crossing at night in light rain, street lights and a car, a Virtual Railfan overlay with local time.",
+      "link": "https://www.youtube.com/watch?v=fIMbMz2P7Bs",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=fIMbMz2P7Bs",
+      "owner": "Virtual Railfan, Inc.",
+      "terms": {
+        "statement": "Recording, duplication, distribution or re-streaming Virtual Railfan, Inc. content is strictly prohibited without prior consent of Virtual Railfan.",
+        "url": "https://virtualrailfan.com/duplication-policy/web",
+        "note": "Open-Span-03 does not re-stream; it records only what you set up. Watching by software is not named, but recording and duplication are. Screenshots with attribution are allowed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a train in view?",
+        "Is a train passing?",
+        "Are the crossing lights flashing?"
+      ],
+      "caveat": "The gaps between trains are long.",
+      "timezone": "America/Vancouver"
+    },
+    {
+      "id": "vrf-fort-madison",
+      "title": "Fort Madison, Iowa (Virtual Railfan)",
+      "place": "Fort Madison, Iowa, USA",
+      "category": "rail",
+      "shows": "A street and railway at night with street lights, signals and a car on the road; Virtual Railfan overlay with local time.",
+      "link": "https://www.youtube.com/watch?v=L6eG4ahJc_Q",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=L6eG4ahJc_Q",
+      "owner": "Virtual Railfan, Inc.",
+      "terms": {
+        "statement": "Recording, duplication, distribution or re-streaming Virtual Railfan, Inc. content is strictly prohibited without prior consent of Virtual Railfan.",
+        "url": "https://virtualrailfan.com/duplication-policy/web",
+        "note": "Open-Span-03 does not re-stream; it records only what you set up. Watching by software is not named, but recording and duplication are. Screenshots with attribution are allowed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a train in view?",
+        "Is a train passing?",
+        "Are the crossing lights flashing?"
+      ],
+      "caveat": "The gaps between trains are long.",
+      "timezone": "America/Chicago"
+    },
+    {
+      "id": "vrf-flagstaff",
+      "title": "Flagstaff, Arizona (Virtual Railfan)",
+      "place": "Flagstaff, Arizona, USA",
+      "category": "rail",
+      "shows": "Railway tracks and a platform in a town at night, bare trees, street lights; Virtual Railfan overlay with local time.",
+      "link": "https://www.youtube.com/watch?v=7xdHH9KMSVk",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=7xdHH9KMSVk",
+      "owner": "Virtual Railfan, Inc.",
+      "terms": {
+        "statement": "Recording, duplication, distribution or re-streaming Virtual Railfan, Inc. content is strictly prohibited without prior consent of Virtual Railfan.",
+        "url": "https://virtualrailfan.com/duplication-policy/web",
+        "note": "Open-Span-03 does not re-stream; it records only what you set up. Watching by software is not named, but recording and duplication are. Screenshots with attribution are allowed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a train in view?",
+        "Is a train passing?",
+        "Is it dark?"
+      ],
+      "caveat": "Trains pass at long intervals.",
+      "timezone": "America/Phoenix"
+    },
+    {
+      "id": "railstream-fostoria",
+      "title": "Rail Cam, Fostoria, Ohio (RailStream)",
+      "place": "Fostoria, Ohio, USA",
+      "category": "rail",
+      "shows": "A long container train passing a crossing at night, a green lawn lit in the foreground; a RailStream mark and time.",
+      "link": "https://www.youtube.com/watch?v=F0c2NAXxOQE",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=F0c2NAXxOQE",
+      "owner": "RailStream",
+      "terms": {
+        "statement": "This license does not include any resale or commercial use of this site or its contents; any collection and use of any product listings, descriptions, or prices; any derivative use of this site or its contents; or any use of data mining, robots, or similar data gathering and extraction tools.",
+        "url": "https://railstream.net/information/termsofservice",
+        "note": "Website terms; they also bar rebroadcast or retransmission without written consent. The cam itself runs on YouTube. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a train in view?",
+        "Is a train passing?",
+        "Are the crossing lights flashing?"
+      ],
+      "caveat": "None.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "railcam-netherlands-helmond",
+      "title": "RailCam Netherlands, Helmond",
+      "place": "Noord-Brabant, Netherlands",
+      "category": "rail",
+      "shows": "A level crossing and road at night with lights and houses, a weather panel and the RailCam logo; a time stamp.",
+      "link": "https://www.youtube.com/watch?v=CHaysltdSy8",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=CHaysltdSy8",
+      "owner": "RailCam Netherlands",
+      "terms": {
+        "statement": "© 2026 Railcam Netherlands | All rights reserved",
+        "url": "https://railcam.nl/about-2/",
+        "note": "Only a copyright footer; no terms page found on the owner's site. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a train in view?",
+        "Is a vehicle crossing the tracks?",
+        "Are the crossing lights flashing?"
+      ],
+      "caveat": "Trains are less frequent at night.",
+      "timezone": "Europe/Amsterdam"
+    },
+    {
+      "id": "lax-runways-24-25",
+      "title": "LAX Airport Action, Runways 24L and 24R",
+      "place": "Los Angeles, California, USA",
+      "category": "airport",
+      "shows": "The Los Angeles airfield at night, runway lights, a lit airliner on the ground, a departure board banner (H Hotel Los Angeles, Airline Videos Live).",
+      "link": "https://www.youtube.com/watch?v=n4I0d44oBEs",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=n4I0d44oBEs",
+      "owner": "AirlineVideosLive+",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (its FAQ was read). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an airplane in view?",
+        "Is a plane taking off?",
+        "How many planes are in view?"
+      ],
+      "caveat": "Overlay banners cover the lower part of the picture.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "heathrow-airport-live",
+      "title": "Heathrow Airport Live",
+      "place": "London, England, UK",
+      "category": "airport",
+      "shows": "The Heathrow airfield at night from the perimeter road: runway lights, a red mast, a car on the road; a weather panel.",
+      "link": "https://www.youtube.com/watch?v=uDBYuEV4zjI",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=uDBYuEV4zjI",
+      "owner": "BIG JET TV",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms for the feed found; the owner's terms page found is for its shop only. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is an airplane in view?",
+        "Is a plane taking off?",
+        "Is a car on the road in front?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "Europe/London"
+    },
+    {
+      "id": "dublin-port-city-view",
+      "title": "Dublin Port City View",
+      "place": "Dublin, Ireland",
+      "category": "harbour",
+      "shows": "Dublin port at night: cranes, a red and white vessel at a quay, dark water, a cloudy sky; a time stamp.",
+      "link": "https://www.youtube.com/watch?v=K_ye7QHXosQ",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=K_ye7QHXosQ",
+      "owner": "Dublin Port Company",
+      "terms": {
+        "statement": "This website contains material which is owned by or licensed to us. This material includes, but is not limited to, the design, layout, look, appearance, videos and graphics. Reproduction is prohibited other than in accordance with the copyright notice, which forms part of these terms and conditions.",
+        "url": "https://www.dublinport.ie/terms-of-use/",
+        "note": "The copyright notice it refers to was not found. Viewing by software is not addressed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a ship in view?",
+        "How many ships are in view?",
+        "Is a ship moving?"
+      ],
+      "caveat": "None.",
+      "timezone": "Europe/Dublin"
+    },
+    {
+      "id": "southampton-port-cam",
+      "title": "Port of Southampton Cam",
+      "place": "Southampton, England, UK",
+      "category": "harbour",
+      "shows": "A marina and quay at night under a bright haze: masts, a clock tower, a time stamp.",
+      "link": "https://www.youtube.com/watch?v=wYlAi6QhNSA",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=wYlAi6QhNSA",
+      "owner": "Solent Ships",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (only a privacy page). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a ship in view?",
+        "How many boats are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "Ships pass at irregular times.",
+      "timezone": "Europe/London"
+    },
+    {
+      "id": "boatnerd-port-huron",
+      "title": "Port Huron Cam, St. Clair River (BoatNerd)",
+      "place": "Port Huron, Michigan, USA",
+      "category": "harbour",
+      "shows": "The St. Clair River at night with the Blue Water Bridge lit in the fog and a BoatNerd mark and time stamp.",
+      "link": "https://www.youtube.com/watch?v=SrL74LPoXF8",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=SrL74LPoXF8",
+      "owner": "BoatNerd",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (its copyright page had no text). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a ship in view?",
+        "Is a freighter passing?",
+        "Is it foggy?"
+      ],
+      "caveat": "Ships pass at irregular times.",
+      "timezone": "America/Detroit"
+    },
+    {
+      "id": "explore-banzai-pipeline",
+      "title": "Banzai Pipeline Surf Cam, North Shore, Oahu",
+      "place": "Oahu, Hawaii, USA",
+      "category": "beach",
+      "shows": "Grey-blue waves rolling in under a heavy sky at dusk; the explore.org mark.",
+      "link": "https://www.youtube.com/watch?v=Fp7l8XASb9Y",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=Fp7l8XASb9Y",
+      "owner": "explore.org (explore Annenberg LLC), with the camera's host",
+      "terms": {
+        "statement": "you will not use any robot, spider, other automatic device, or manual process to monitor or copy our web pages or the content contained herein, without the prior written consent of explore.",
+        "url": "https://explore.org/terms-of-service",
+        "note": "Personal, non-commercial use only; embedding its live streams needs explore.org's contact. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Are waves breaking?",
+        "Is anyone surfing?",
+        "Is it daytime?"
+      ],
+      "caveat": "The view is dark at night.",
+      "timezone": "Pacific/Honolulu"
+    },
+    {
+      "id": "pacifica-pier-beach",
+      "title": "Pacifica Pier and Beach",
+      "place": "Pacifica, California, USA",
+      "category": "beach",
+      "shows": "A coastal road, car park and flagpole at night in black and white; a time stamp.",
+      "link": "https://www.youtube.com/watch?v=3vqiXAw1Km4",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=3vqiXAw1Km4",
+      "owner": "Chamberlin Nature",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (PacificaView pages read). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Are waves breaking?",
+        "Are people on the beach?",
+        "Is it dark?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "earthcam-times-square-north",
+      "title": "EarthCam: Times Square North",
+      "place": "New York, New York, USA",
+      "category": "street",
+      "shows": "The red steps of Times Square crowded with people, taxis and bright billboards, seen from above; shown in daylight and at night.",
+      "link": "https://www.youtube.com/watch?v=ZxCeWQ3Lcig",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=ZxCeWQ3Lcig",
+      "owner": "EarthCam, Inc.",
+      "terms": {
+        "statement": "no copying, redistribution, retransmission, publication or commercial exploitation of downloaded material will be permitted without the express written permission of EarthCam and the copyright owner.",
+        "url": "https://www.earthcam.com/myearthcam/tos.php",
+        "note": "Members may download one copy for personal, non-commercial home use only. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is it crowded?",
+        "Is it raining?"
+      ],
+      "caveat": "None known.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "earthcam-abbey-road",
+      "title": "EarthCam: Abbey Road Crossing",
+      "place": "London, England, UK",
+      "category": "street",
+      "shows": "The Abbey Road zebra crossing at night under street lights, a wet road, parked cars, nobody on the crossing when seen.",
+      "link": "https://www.youtube.com/watch?v=zMCea32gpmg",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=zMCea32gpmg",
+      "owner": "EarthCam, Inc.",
+      "terms": {
+        "statement": "no copying, redistribution, retransmission, publication or commercial exploitation of downloaded material will be permitted without the express written permission of EarthCam and the copyright owner.",
+        "url": "https://www.earthcam.com/myearthcam/tos.php",
+        "note": "Members may download one copy for personal, non-commercial home use only. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is anyone on the crossing?",
+        "How many people are in view?",
+        "Is a car in view?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "Europe/London"
+    },
+    {
+      "id": "earthcam-dublin-temple-bar",
+      "title": "EarthCam: Dublin, Temple Bar",
+      "place": "Dublin, Ireland",
+      "category": "street",
+      "shows": "A wet cobbled street at night with the red Temple Bar pub front and one passer-by.",
+      "link": "https://www.youtube.com/watch?v=3nyPER2kzqk",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=3nyPER2kzqk",
+      "owner": "EarthCam, Inc.",
+      "terms": {
+        "statement": "no copying, redistribution, retransmission, publication or commercial exploitation of downloaded material will be permitted without the express written permission of EarthCam and the copyright owner.",
+        "url": "https://www.earthcam.com/myearthcam/tos.php",
+        "note": "Members may download one copy for personal, non-commercial home use only. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "restricts",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is it raining?",
+        "Is the street wet?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "Europe/Dublin"
+    },
+    {
+      "id": "ann-shibuya-crossing",
+      "title": "Shibuya Scramble Crossing (ANN)",
+      "place": "Tokyo, Japan",
+      "category": "street",
+      "shows": "Shibuya's scramble crossing in daylight and rain, pedestrians with umbrellas, towers and cranes behind; a 'LIVE Shibuya, Tokyo' mark.",
+      "link": "https://www.youtube.com/watch?v=5B4LmH4JbnY",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=5B4LmH4JbnY",
+      "owner": "ANNnewsCH (TV Asahi)",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "Terms page could not be read (the owner's TV Asahi site refused the request); none found for this feed. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is it raining?",
+        "Are people using umbrellas?"
+      ],
+      "caveat": "Tokyo is 15 hours ahead of US Central time: when it is night in the US it is day there.",
+      "timezone": "Asia/Tokyo"
+    },
+    {
+      "id": "venice-rialto-bridge",
+      "title": "Rialto Bridge, Venice",
+      "place": "Venice, Italy",
+      "category": "street",
+      "shows": "The Rialto Bridge lit at night over the Grand Canal with boats on the water and a hotel banner.",
+      "link": "https://www.youtube.com/watch?v=nviU2HYj-Jc",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=nviU2HYj-Jc",
+      "owner": "I Love You Venice",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found for the owner. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Are boats on the canal?",
+        "How many people are in view?",
+        "Is it dark?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "Europe/Rome"
+    },
+    {
+      "id": "amsterdam-dam-square",
+      "title": "Dam Square, Amsterdam",
+      "place": "Amsterdam, Netherlands",
+      "category": "street",
+      "shows": "The National Monument and the Royal Palace on Dam Square at night, Christmas lights on trees, a bus, a weather panel (10 C, rain).",
+      "link": "https://www.youtube.com/watch?v=Gd9d4q6WvUY",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=Gd9d4q6WvUY",
+      "owner": "Now4Rent",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms for the feed found; the general terms found on now4rent.nl are a property-rental company's. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is a bus in view?",
+        "Is it raining?"
+      ],
+      "caveat": "A pan-tilt-zoom camera: the view may turn.",
+      "timezone": "Europe/Amsterdam"
+    },
+    {
+      "id": "palisades-tahoe-village",
+      "title": "Palisades Tahoe, Village",
+      "place": "Olympic Valley, California, USA",
+      "category": "mountain",
+      "shows": "The base village at night in black and white: pines and the Funitel station; a time stamp.",
+      "link": "https://www.youtube.com/watch?v=8HOmVCLZszY",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=8HOmVCLZszY",
+      "owner": "Ozolio Live (Palisades Tahoe)",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found (the owner's Ozolio and Palisades Tahoe pages tried returned not found). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is it snowing?",
+        "Is there snow on the ground?",
+        "How many people are in view?"
+      ],
+      "caveat": "Dark at night; ski lifts run by day.",
+      "timezone": "America/Los_Angeles"
+    },
+    {
+      "id": "banff-sunshine-standish",
+      "title": "Sunshine Village, Standish and Strawberry",
+      "place": "Banff National Park, Alberta, Canada",
+      "category": "mountain",
+      "shows": "A snowy ski base at night: the Mt. Standish Express lift station, a lodge and lit Christmas trees.",
+      "link": "https://www.youtube.com/watch?v=XWycI9JgAwU",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=XWycI9JgAwU",
+      "owner": "Banff Sunshine Village",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site (its privacy page was read). The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is it snowing?",
+        "Is there snow on the ground?",
+        "Are the lifts lit?"
+      ],
+      "caveat": "Dark at night; lifts run by day in the ski season.",
+      "timezone": "America/Edmonton"
+    },
+    {
+      "id": "whistler-olympic-plaza",
+      "title": "Whistler Olympic Plaza",
+      "place": "Whistler, British Columbia, Canada",
+      "category": "mountain",
+      "shows": "The Olympic Plaza at night with lit trees and the Olympic rings; a whistler.com time stamp.",
+      "link": "https://www.youtube.com/watch?v=IEhDUXECe_k",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=IEhDUXECe_k",
+      "owner": "Whistler Blackcomb (GoWhistler channel)",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found on the owner's site. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is it snowing?",
+        "Are the lights on?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "America/Vancouver"
+    },
+    {
+      "id": "spaceflightnow-launch-pad-live",
+      "title": "Launch Pad Live (Spaceflight Now)",
+      "place": "Cape Canaveral, Florida, USA",
+      "category": "space",
+      "shows": "A split screen of launch pads at night: a dark skyline with a lit pad, Spaceflight Now banner with launch news.",
+      "link": "https://www.youtube.com/watch?v=thfYPsRqxmw",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=thfYPsRqxmw",
+      "owner": "Spaceflight Now",
+      "terms": {
+        "statement": "You may view, download, and print Content for your own personal, non-commercial use.",
+        "url": "https://spaceflightnow.com/copyright-notice/",
+        "note": "Personal, non-commercial use only; any other use of video needs written permission. Viewing by software is not addressed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a rocket on the pad?",
+        "Is it dark?",
+        "Are the pad lights on?"
+      ],
+      "caveat": "A mix of cameras with banners; launches are rare events.",
+      "timezone": "America/New_York"
+    },
+    {
+      "id": "nsf-starbase-live",
+      "title": "Starbase Live (NASASpaceflight)",
+      "place": "Boca Chica, Texas, USA",
+      "category": "space",
+      "shows": "The Starbase launch tower and Starship at night with floodlights, three smaller camera views, a news banner.",
+      "link": "https://www.youtube.com/watch?v=mhJRzQsLZGg",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=mhJRzQsLZGg",
+      "owner": "NASASpaceflight",
+      "terms": {
+        "statement": "The footage may only be used for non-commercial purposes.",
+        "url": "https://www.nasaspaceflight.com/content-use-policy/",
+        "note": "The policy is about re-sharing its live streams on social media; other uses need an email to the owner. Viewing by software is not addressed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is a rocket on the pad?",
+        "Is a crane in view?",
+        "Is it dark?"
+      ],
+      "caveat": "A mix of cameras with banners; construction activity is constant.",
+      "timezone": "America/Chicago"
+    },
+    {
+      "id": "canmore-main-street",
+      "title": "Main Street, Canmore",
+      "place": "Canmore, Alberta, Canada",
+      "category": "street",
+      "shows": "A town street at night with traffic lights and Christmas lights in a haze; time stamp.",
+      "link": "https://www.youtube.com/watch?v=_0wPODlF9wU",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=_0wPODlF9wU",
+      "owner": "CanmoreAlberta.com",
+      "terms": {
+        "statement": "you may download one copy of the materials on any single computer for your personal, noncommercial home use only, provided you keep intact all copyright and other proprietary notices.",
+        "url": "https://canmorealberta.com/terms-of-use",
+        "note": "The same terms call any other use of the materials a violation; viewing by software is not addressed. YouTube's terms also apply to this feed and bar automated access without YouTube's written permission."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many cars are in view?",
+        "Are pedestrians in view?",
+        "Is there snow on the road?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "America/Edmonton"
+    },
+    {
+      "id": "calgary-skyline",
+      "title": "Calgary Skyline",
+      "place": "Calgary, Alberta, Canada",
+      "category": "skyline",
+      "shows": "The lit downtown towers across the Bow River at night, a time stamp and the Deltatech mark.",
+      "link": "https://www.youtube.com/watch?v=MwcqP3ta6RI",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=MwcqP3ta6RI",
+      "owner": "DELTATECH Calgary",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found for the owner. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "Is it snowing?",
+        "Is the skyline lit?",
+        "Is there snow on the ground?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "America/Edmonton"
+    },
+    {
+      "id": "calgary-central-memorial-park",
+      "title": "Central Memorial Park, Calgary",
+      "place": "Calgary, Alberta, Canada",
+      "category": "street",
+      "shows": "A city park at night with lit rings, trees and towers behind; a weather panel (2 C).",
+      "link": "https://www.youtube.com/watch?v=xsRDTfuksyI",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=xsRDTfuksyI",
+      "owner": "DELTATECH Calgary",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found for the owner. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many people are in view?",
+        "Is there snow on the ground?",
+        "Is it raining?"
+      ],
+      "caveat": "Dark at night; busy by day in summer.",
+      "timezone": "America/Edmonton"
+    },
+    {
+      "id": "vancouver-cambie-bridge",
+      "title": "Cambie Bridge and False Creek, Vancouver",
+      "place": "Vancouver, British Columbia, Canada",
+      "category": "street",
+      "shows": "A lit residential tower beside the Cambie Bridge and False Creek at night, traffic on the road, a time stamp.",
+      "link": "https://www.youtube.com/watch?v=aByyCUuaI0Q",
+      "link_kind": "resolved",
+      "source_page": "https://www.youtube.com/watch?v=aByyCUuaI0Q",
+      "owner": "Vancouver Yaletown Live",
+      "terms": {
+        "statement": "access the Service using any automated means (such as robots, botnets or scrapers) except (a) in the case of public search engines, in accordance with YouTube’s robots.txt file; or (b) with YouTube’s prior written permission",
+        "url": "https://www.youtube.com/t/terms",
+        "note": "No terms page found for the owner. The quote is from YouTube's terms, which apply to this feed."
+      },
+      "terms_status": "unclear",
+      "checked_on": "2026-12-14",
+      "asks": [
+        "How many cars are in view?",
+        "Is it raining?",
+        "Is it dark?"
+      ],
+      "caveat": "Dark at night.",
+      "timezone": "America/Vancouver"
+    }
+  ]
+}

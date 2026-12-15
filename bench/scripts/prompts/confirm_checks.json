@@ -1,0 +1,15 @@
+{
+  "_about": "Event confirmation checks on the scene images (COCO val2017, CC BY 2.0). truth comes from the COCO instance labels: true = at least one instance of the category is labelled.",
+  "checks": [
+    {"coco_id": 377723, "asks": [["a bus", true], ["a dog", false], ["a backpack", true]]},
+    {"coco_id": 538364, "asks": [["a motorcycle", true], ["a bicycle", false], ["a car", true]]},
+    {"coco_id": 365766, "asks": [["a microwave", true], ["a person", false], ["a sink", true]]},
+    {"coco_id": 13659, "asks": [["a laptop", true], ["a dog", false], ["a person", true]]},
+    {"coco_id": 66038, "asks": [["an umbrella", true], ["a car", false], ["a bird", true]]},
+    {"coco_id": 372819, "asks": [["a dog", true], ["a horse", false], ["a bench", true]]},
+    {"coco_id": 114907, "asks": [["a cow", true], ["a bicycle", false], ["a truck", true]]},
+    {"coco_id": 392722, "asks": [["a bus", true], ["an umbrella", false], ["a car", true]]},
+    {"coco_id": 547336, "asks": [["a fire hydrant", true], ["a dog", false], ["a book", true]]},
+    {"coco_id": 451155, "asks": [["a laptop", true], ["a cat", false], ["a bed", true]]}
+  ]
+}

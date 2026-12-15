@@ -1,0 +1,22 @@
+model / setting,positives,negatives,own rule: negatives with a box,own rule: positives with a box,AUC (presence score),false positives on 50 test negatives (threshold = max of 50 calib.),positives lit
+tipsv2-b14 448 px,300,100,,,0.86,0.04,0.50
+tipsv2-b14 672 px,300,100,,,0.87,0.08,0.63
+tipsv2-b14 896 px,300,100,,,0.88,0.08,0.60
+tipsv2-l14 448 px,300,100,,,0.95,0.02,0.78
+tipsv2-l14 672 px,300,100,,,0.95,0.02,0.75
+tipsv2-l14 896 px,300,100,,,0.95,0.02,0.76
+wevisone-vl-2b t1024,300,100,0.03,0.95,0.98,0.06,0.95
+wevisone-vl-2b t256,300,100,0.05,0.93,0.97,0.04,0.91
+det_llmdet-PARTIAL-161of400 (own: score >= 0.3),161,0,,0.78,,,
+det_owlv2-bf16 (own: score >= 0.1),300,100,0.04,0.95,0.98,0.04,0.91
+det_owlv2 (own: score >= 0.1),300,100,0.04,0.96,0.98,0.02,0.91
+det_sam3-bf16 (own: score >= 0.5),300,100,0.01,0.89,0.98,0.02,0.89
+det_wedetect-base (own: score >= 0.3),300,100,0.00,0.80,0.96,0.00,0.88
+det_wedetect-large (own: score >= 0.3),300,100,0.00,0.84,0.97,0.02,0.87
+det_yoloe-26l-seg-pf@640 (own: score >= 0.25),300,100,0.01,0.56,0.81,0.02,0.63
+det_yoloe-26l-seg@1280 (own: score >= 0.25),300,100,0.02,0.74,0.92,0.00,0.67
+det_yoloe-26l-seg@640 (own: score >= 0.25),300,100,0.01,0.77,0.92,0.02,0.82
+det_yoloe-26s-seg@640 (own: score >= 0.25),300,100,0.01,0.67,0.88,0.04,0.77
+det_yoloe-26x-seg@640 (own: score >= 0.25),300,100,0.01,0.79,0.92,0.04,0.83
+det_yolov8x-worldv2@640 (own: score >= 0.25),300,100,0.02,0.76,0.92,0.04,0.82
+molmo_molmo3-4b,300,100,0.01,0.93,0.96,0.02,0.93

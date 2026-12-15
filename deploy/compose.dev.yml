@@ -1,0 +1,195 @@
+# Dev and test containers. Driven by ./x, which sets the variables below.
+# COMPOSE_PROJECT_NAME and OPENSPAN03_PORT_* keep several sandboxes apart.
+name: ${COMPOSE_PROJECT_NAME:-osp03-dev}
+
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: deploy/dev.Dockerfile
+    target: dev
+  image: ${COMPOSE_PROJECT_NAME:-osp03-dev}-dev:latest
+  user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+  working_dir: /src/backend
+  volumes:
+    - ..:/src
+  environment:
+    OPENSPAN03_DATA_DIR: /tmp/openspan03-data
+
+services:
+  dev:
+    <<: *backend
+
+  # Base image without dependencies, used by `./x lock`.
+  lock:
+    <<: *backend
+    build:
+      context: ..
+      dockerfile: deploy/dev.Dockerfile
+      target: base
+    image: ${COMPOSE_PROJECT_NAME:-osp03-dev}-base:latest
+    profiles: [tools]
+
+  # Dev API server and its database (./x up). Both are throwaway: the database lives
+  # in tmpfs and the data dir in the container, so `./x down` leaves nothing behind.
+  app:
+    <<: *backend
+    profiles: [app]
+    command: ["uvicorn", "openspan03.api.app:create_app", "--factory", "--reload",
+              "--reload-dir", "/src/backend/src", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      OPENSPAN03_DATA_DIR: /tmp/openspan03-data
+      OPENSPAN03_DATABASE_URL: postgresql+asyncpg://openspan03:openspan03-dev@devdb:5432/openspan03
+      OPENSPAN03_FAST_URL: ${OPENSPAN03_FAST_URL:-http://localhost:8101}
+    depends_on:
+      devdb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${OPENSPAN03_PORT_API:-8690}:8000"
+
+  devdb:
+    image: pgvector/pgvector:1.0.0-pg17
+    profiles: [app]
+    environment:
+      POSTGRES_USER: openspan03
+      POSTGRES_PASSWORD: openspan03-dev
+      POSTGRES_DB: openspan03
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openspan03 -d openspan03"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "${OPENSPAN03_PORT_DB:-8692}:5432"
+
+  # Frontend tooling (./x fe <script>). pnpm comes from corepack; the pnpm store and
+  # corepack's cache live in frontend/.pnpm-store so installs are fast and stay local.
+  # `./x fe dev` serves on the web port and proxies /api to the `app` service.
+  fe:
+    image: &node-image node:24.23.0-trixie-slim
+    profiles: [fe]
+    user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+    working_dir: /src/frontend
+    volumes:
+      - ..:/src
+    environment: &fe-env
+      HOME: /tmp
+      COREPACK_HOME: /src/frontend/.pnpm-store/corepack
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      npm_config_store_dir: /src/frontend/.pnpm-store/store
+      CI: "1"
+      OPENSPAN03_API_PROXY: http://app:8000
+      OPENSPAN03_WEB_ALLOWED_HOSTS: ${OPENSPAN03_WEB_ALLOWED_HOSTS:-}
+    ports:
+      - "${OPENSPAN03_PORT_WEB:-8691}:5173"
+
+  # End-to-end stack (./x e2e): its own database and API (no published ports, nothing
+  # kept), the built frontend served by `vite preview`, and Playwright's official image.
+  e2e-db:
+    image: pgvector/pgvector:1.0.0-pg17
+    profiles: [e2e, mcp]
+    environment:
+      POSTGRES_USER: openspan03
+      POSTGRES_PASSWORD: openspan03-e2e
+      POSTGRES_DB: openspan03
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openspan03 -d openspan03"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  e2e-api:
+    <<: *backend
+    profiles: [e2e, mcp]
+    command: ["uvicorn", "openspan03.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      OPENSPAN03_DATA_DIR: /tmp/openspan03-data
+      OPENSPAN03_DATABASE_URL: postgresql+asyncpg://openspan03:openspan03-e2e@e2e-db:5432/openspan03
+      # The fast endpoint is tests/truth_server.py: answers from the pixels of the
+      # generated truth clip, over the portable readout route (no model).
+      OPENSPAN03_FAST_URL: http://e2e-fast:8000
+      OPENSPAN03_READOUT_ROUTE: openai-logprobs
+    depends_on:
+      e2e-db:
+        condition: service_healthy
+      e2e-fast:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  e2e-fast:
+    <<: *backend
+    profiles: [e2e, mcp]
+    command: ["python", "-m", "tests.truth_server", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  e2e-web:
+    image: *node-image
+    profiles: [e2e]
+    user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+    working_dir: /src/frontend
+    volumes:
+      - ..:/src
+    environment:
+      <<: *fe-env
+      OPENSPAN03_API_PROXY: http://e2e-api:8000
+      OPENSPAN03_WEB_ALLOWED_HOSTS: e2e-web
+    command: ["corepack", "pnpm", "exec", "vite", "preview"]
+    depends_on:
+      e2e-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4173/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    profiles: [e2e]
+    user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+    working_dir: /src/frontend
+    volumes:
+      - ..:/src
+    shm_size: 1gb
+    environment:
+      HOME: /tmp
+      CI: "1"
+      E2E_BASE_URL: http://e2e-web:4173
+    depends_on:
+      e2e-web:
+        condition: service_healthy
+
+  # Client of the MCP server and of the examples (./x mcp): a derived image of the dev
+  # image with the openspan03-mcp package and curl added (clients/mcp/Dockerfile). It reaches
+  # the e2e-api service above (profile mcp) over the compose network.
+  mcp:
+    build:
+      context: ..
+      dockerfile: clients/mcp/Dockerfile
+      args:
+        BASE: ${COMPOSE_PROJECT_NAME:-osp03-dev}-dev:latest
+    image: ${COMPOSE_PROJECT_NAME:-osp03-dev}-mcp:latest
+    profiles: [mcp]
+    user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+    working_dir: /src/clients/mcp
+    volumes:
+      - ..:/src
+    environment:
+      HOME: /tmp
+      PYTHONPATH: /src/clients/mcp/src

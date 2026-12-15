@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://open-span-03.invalid/bench/labels/schema.json",
+  "title": "Open-Span-03 evaluation label line",
+  "description": "One JSON object per line of bench/labels/<scenario>.jsonl. A line asks one typed question at one moment of one clip and gives the true answer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "scenario", "clip_id", "source", "license", "media", "media_kind", "ask", "truth"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "description": "Unique within the file."},
+    "scenario": {"enum": ["wildlife", "security", "robot", "general"]},
+    "clip_id": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$"},
+    "source": {"type": "string", "minLength": 1, "description": "Dataset or generator the clip comes from."},
+    "source_id": {"type": "string", "description": "Identifier of the item in the source dataset."},
+    "license": {"type": "string", "minLength": 1},
+    "media": {"type": "string", "pattern": "^[^/][^\\\\]*$", "description": "Path relative to the data root. A video file (media_kind video) or a directory of frame_NNN.jpg files (media_kind frames)."},
+    "media_kind": {"enum": ["video", "frames"]},
+    "t_ms": {"type": "integer", "minimum": 0, "description": "Moment in ms from the first video frame (media_kind video)."},
+    "frame": {"type": "integer", "minimum": 0, "description": "Frame index: media/frame_NNN.jpg (media_kind frames)."},
+    "ask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "question", "options"],
+      "properties": {
+        "kind": {"enum": ["bool", "choice", "count"]},
+        "question": {"type": "string", "minLength": 1},
+        "options": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true,
+          "description": "bool: [\"yes\", \"no\"]; choice: the answer keys; count: [] (answers are 0-10 or more)."}
+      }
+    },
+    "truth": {"type": "string", "description": "bool: yes|no|abstain; choice: one of ask.options or abstain; count: 0..10|more|abstain."},
+    "boxes": {
+      "type": "array",
+      "description": "Boxes of the thing the question is about, normalised to [0,1]: [x0, y0, x1, y1].",
+      "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number", "minimum": 0, "maximum": 1}}
+    },
+    "notes": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"media_kind": {"const": "video"}}}, "then": {"required": ["t_ms"], "not": {"required": ["frame"]}}},
+    {"if": {"properties": {"media_kind": {"const": "frames"}}}, "then": {"required": ["frame"], "not": {"required": ["t_ms"]}}},
+    {"if": {"properties": {"ask": {"properties": {"kind": {"const": "bool"}}}}},
+     "then": {"properties": {"truth": {"enum": ["yes", "no", "abstain"]}}}},
+    {"if": {"properties": {"ask": {"properties": {"kind": {"const": "count"}}}}},
+     "then": {"properties": {"truth": {"enum": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "more", "abstain"]}}}}
+  ]
+}

@@ -1,0 +1,658 @@
+{
+  "version": 1,
+  "note": "Information only: Open-Span-03 downloads and starts nothing. Figures are copied from docs/models.md and docs/benchmarks/; a field that says null was not measured.",
+  "llamaCppTested": "v1.1.1",
+  "suggestions": {
+    "fast": [
+      {
+        "id": "decision-4b-256",
+        "name": "Decision-4B",
+        "tag": "default",
+        "summary": "The best all-round reader measured: Qwen3.5-4B with a merged decision tune. Needs its picture projector from the Qwen3.5-4B repository.",
+        "quant": "Q4_K_M",
+        "imageTokens": 256,
+        "sizeGb": 3.38,
+        "licence": "Apache-2.0; third-party terms apply to its training data (docs/models.md)",
+        "pageUrl": "https://huggingface.co/evalengine/decision-4b-gguf",
+        "files": [
+          {
+            "name": "decision-4b-Q4_K_M.gguf",
+            "from": "evalengine/decision-4b-gguf",
+            "url": "https://huggingface.co/evalengine/decision-4b-gguf"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-4B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp v1.1.1 (Vulkan), idle GPU, one stream, 80 real frames at 448 px, one beat = one picture plus its asks (docs/benchmarks/latency-idle.md)",
+            "readings": [
+              {
+                "asks": 1,
+                "readingsPerSecond": 2.63
+              },
+              {
+                "asks": 2,
+                "readingsPerSecond": 2.01
+              },
+              {
+                "asks": 4,
+                "readingsPerSecond": 1.36
+              },
+              {
+                "asks": 8,
+                "readingsPerSecond": 0.86
+              }
+            ]
+          },
+          "accuracy": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), GPU shared with other jobs during these runs, 746 labelled real frames (docs/benchmarks/phase0-accuracy-round2.md)",
+            "cells": [
+              {
+                "label": "Security yes/no",
+                "percent": 68.8
+              },
+              {
+                "label": "Robot yes/no",
+                "percent": 77.0
+              },
+              {
+                "label": "Species",
+                "percent": 63.8
+              },
+              {
+                "label": "Overall",
+                "percent": 74.9
+              }
+            ]
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "decision-4b-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8101",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "decision-4b",
+            "--image-min-tokens",
+            "256",
+            "--image-max-tokens",
+            "256"
+          ],
+          "notes": [
+            "--image-min-tokens and --image-max-tokens fix the image size in tokens: the figures above were measured at exactly 256.",
+            "--alias sets the name the server reports; without it llama-server reports its file path.",
+            "-np is the number of parallel slots (one per stream is a start); -c is divided between them."
+          ]
+        }
+      },
+      {
+        "id": "decision-4b-512",
+        "name": "Decision-4B",
+        "tag": "more detail",
+        "summary": "The same files at 512 image tokens: sharper on small things, about 1.7 times the time per reading.",
+        "quant": "Q4_K_M",
+        "imageTokens": 512,
+        "sizeGb": 3.38,
+        "licence": "Apache-2.0; third-party terms apply to its training data (docs/models.md)",
+        "pageUrl": "https://huggingface.co/evalengine/decision-4b-gguf",
+        "files": [
+          {
+            "name": "decision-4b-Q4_K_M.gguf",
+            "from": "evalengine/decision-4b-gguf",
+            "url": "https://huggingface.co/evalengine/decision-4b-gguf"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-4B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp v1.1.1 (Vulkan), idle GPU, one stream, 80 real frames at 448 px, one beat = one picture plus its asks (docs/benchmarks/latency-idle.md)",
+            "readings": [
+              {
+                "asks": 1,
+                "readingsPerSecond": 1.52
+              },
+              {
+                "asks": 2,
+                "readingsPerSecond": 1.29
+              },
+              {
+                "asks": 4,
+                "readingsPerSecond": 0.99
+              },
+              {
+                "asks": 8,
+                "readingsPerSecond": 0.69
+              }
+            ]
+          },
+          "accuracy": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), GPU shared with other jobs during these runs, 746 labelled real frames (docs/benchmarks/phase0-accuracy-round2.md)",
+            "cells": [
+              {
+                "label": "Security yes/no",
+                "percent": 70.6
+              },
+              {
+                "label": "Robot yes/no",
+                "percent": 71.6
+              },
+              {
+                "label": "Species",
+                "percent": 68.6
+              },
+              {
+                "label": "Overall",
+                "percent": 76.5
+              }
+            ]
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "decision-4b-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8101",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "decision-4b",
+            "--image-min-tokens",
+            "512",
+            "--image-max-tokens",
+            "512"
+          ],
+          "notes": [
+            "The overall gain over 256 tokens (+1.6 points) is inside the error of these sets."
+          ]
+        }
+      },
+      {
+        "id": "qwen3.5-2b-256",
+        "name": "Qwen3.5 2B",
+        "tag": "faster",
+        "summary": "The fastest model measured, clearly less accurate on robot yes/no and species.",
+        "quant": "Q4_K_M",
+        "imageTokens": 256,
+        "sizeGb": 1.95,
+        "licence": "Apache-2.0",
+        "pageUrl": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+        "files": [
+          {
+            "name": "Qwen3.5-2B-Q4_K_M.gguf",
+            "from": "unsloth/Qwen3.5-2B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-2B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp v1.1.1 (Vulkan), idle GPU, one stream, 80 real frames at 448 px, one beat = one picture plus its asks (docs/benchmarks/latency-idle.md)",
+            "readings": [
+              {
+                "asks": 1,
+                "readingsPerSecond": 4.41
+              },
+              {
+                "asks": 2,
+                "readingsPerSecond": 3.56
+              },
+              {
+                "asks": 4,
+                "readingsPerSecond": 2.62
+              },
+              {
+                "asks": 8,
+                "readingsPerSecond": 1.79
+              }
+            ]
+          },
+          "accuracy": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), GPU shared with other jobs during these runs, 746 labelled real frames (docs/benchmarks/phase0-accuracy-round2.md)",
+            "cells": [
+              {
+                "label": "Security yes/no",
+                "percent": 71.3
+              },
+              {
+                "label": "Robot yes/no",
+                "percent": 56.8
+              },
+              {
+                "label": "Species",
+                "percent": 53.3
+              },
+              {
+                "label": "Overall",
+                "percent": 68.1
+              }
+            ]
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "Qwen3.5-2B-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8101",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "qwen3.5-2b",
+            "--image-min-tokens",
+            "256",
+            "--image-max-tokens",
+            "256"
+          ],
+          "notes": []
+        }
+      },
+      {
+        "id": "qwen3.5-0.8b-256",
+        "name": "Qwen3.5 0.8B",
+        "tag": "no GPU",
+        "summary": "A small model for a machine without a GPU. It answers; its accuracy was never measured.",
+        "quant": "Q4_K_M",
+        "imageTokens": 256,
+        "sizeGb": 0.74,
+        "licence": "Apache-2.0",
+        "pageUrl": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF",
+        "files": [
+          {
+            "name": "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "from": "unsloth/Qwen3.5-0.8B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-0.8B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": {
+            "hardware": "Intel Core i7-12700 CPU (20 threads), llama.cpp CPU build, 64-token images of plain colours: a new picture took about 330-370 ms to answer. Packaging check on drawn images, not a measurement of real footage.",
+            "readings": null
+          },
+          "accuracy": null
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "Qwen3.5-0.8B-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8101",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "qwen3.5-0.8b",
+            "--image-min-tokens",
+            "256",
+            "--image-max-tokens",
+            "256",
+            "--threads",
+            "8"
+          ],
+          "notes": [
+            "Drop -ngl 999 on a build without GPU support; it is ignored there."
+          ]
+        }
+      }
+    ],
+    "fast_hd": [
+      {
+        "id": "decision-4b-hd",
+        "name": "Decision-4B at 512 image tokens",
+        "tag": "High detail",
+        "summary": "The same model files as the fast server, started again at 512 image tokens on its own port; streams set to High detail use it. It unloads when idle.",
+        "quant": "Q4_K_M",
+        "imageTokens": 512,
+        "sizeGb": 3.38,
+        "licence": "Apache-2.0; third-party terms apply to its training data (docs/models.md)",
+        "pageUrl": "https://huggingface.co/evalengine/decision-4b-gguf",
+        "files": [
+          {
+            "name": "decision-4b-Q4_K_M.gguf",
+            "from": "evalengine/decision-4b-gguf",
+            "url": "https://huggingface.co/evalengine/decision-4b-gguf"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-4B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp v1.1.1 (Vulkan), idle GPU, one stream, 80 real frames at 448 px, one beat = one picture plus its asks (docs/benchmarks/latency-idle.md)",
+            "readings": [
+              {
+                "asks": 1,
+                "readingsPerSecond": 1.52
+              },
+              {
+                "asks": 2,
+                "readingsPerSecond": 1.29
+              },
+              {
+                "asks": 4,
+                "readingsPerSecond": 0.99
+              },
+              {
+                "asks": 8,
+                "readingsPerSecond": 0.69
+              }
+            ]
+          },
+          "accuracy": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), GPU shared with other jobs during these runs, 746 labelled real frames (docs/benchmarks/phase0-accuracy-round2.md)",
+            "cells": [
+              {
+                "label": "Security yes/no",
+                "percent": 70.6
+              },
+              {
+                "label": "Robot yes/no",
+                "percent": 71.6
+              },
+              {
+                "label": "Species",
+                "percent": 68.6
+              },
+              {
+                "label": "Overall",
+                "percent": 76.5
+              }
+            ]
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "decision-4b-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8105",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "decision-4b-hd",
+            "--image-min-tokens",
+            "512",
+            "--image-max-tokens",
+            "512",
+            "--sleep-idle-seconds",
+            "300"
+          ],
+          "notes": [
+            "Both fast servers share the GPU and take turns: High detail spends shared capacity, it adds none."
+          ]
+        }
+      }
+    ],
+    "deep": [
+      {
+        "id": "qwen3.5-9b",
+        "name": "Qwen3.5 9B",
+        "tag": "default",
+        "summary": "Compiles asks and writes notes. Its JSON-schema answers were reliable in testing.",
+        "quant": "Q4_K_M",
+        "imageTokens": null,
+        "sizeGb": 6.6,
+        "licence": "Apache-2.0",
+        "pageUrl": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF",
+        "files": [
+          {
+            "name": "Qwen3.5-9B-Q4_K_M.gguf",
+            "from": "unsloth/Qwen3.5-9B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-9B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": null,
+          "accuracy": null,
+          "memory": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), -c 32768: 8,095 MiB of GPU memory after load (docs/benchmarks/phase0-deep.md)"
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "Qwen3.5-9B-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8102",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "32768",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "qwen3.5-9b",
+            "--sleep-idle-seconds",
+            "300"
+          ],
+          "notes": [
+            "--sleep-idle-seconds unloads the model when nobody uses it and loads it again on the next request.",
+            "Thinking must be off: the app asks for it in every request; the Test button checks the server honours it."
+          ]
+        }
+      },
+      {
+        "id": "qwen3.5-4b",
+        "name": "Qwen3.5 4B",
+        "tag": "smaller GPU",
+        "summary": "A smaller deep model for a 12 GB card next to the fast model. How well it does the deep jobs was not measured.",
+        "quant": "Q4_K_M",
+        "imageTokens": null,
+        "sizeGb": 3.41,
+        "licence": "Apache-2.0",
+        "pageUrl": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+        "files": [
+          {
+            "name": "Qwen3.5-4B-Q4_K_M.gguf",
+            "from": "unsloth/Qwen3.5-4B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+          },
+          {
+            "name": "mmproj-F16.gguf",
+            "from": "unsloth/Qwen3.5-4B-GGUF",
+            "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": null,
+          "accuracy": null,
+          "memory": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan): 4,279 MiB of GPU memory after load (docs/benchmarks/phase0-engine.md). Not measured on an NVIDIA card."
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "Qwen3.5-4B-Q4_K_M.gguf",
+            "--mmproj",
+            "mmproj-F16.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8102",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "1",
+            "-fa",
+            "on",
+            "--jinja",
+            "--no-webui",
+            "--alias",
+            "qwen3.5-4b",
+            "--sleep-idle-seconds",
+            "120"
+          ],
+          "notes": []
+        }
+      }
+    ],
+    "embed": [
+      {
+        "id": "qwen3-embedding-0.6b",
+        "name": "Qwen3-Embedding 0.6B",
+        "tag": "default",
+        "summary": "Turns note text into vectors (1024 numbers) so memory search finds meaning, not only words.",
+        "quant": "Q8_0",
+        "imageTokens": null,
+        "sizeGb": 0.64,
+        "licence": "Apache-2.0",
+        "pageUrl": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF",
+        "files": [
+          {
+            "name": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+            "from": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+            "url": "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF"
+          }
+        ],
+        "measured": {
+          "speed": null,
+          "accuracy": null,
+          "memory": {
+            "hardware": "AMD Strix Halo integrated GPU, llama.cpp (Vulkan), -c 8192 -np 4: 1,698 MiB of GPU memory after load (docs/benchmarks/phase0-deep.md)"
+          }
+        },
+        "serve": {
+          "args": [
+            "-m",
+            "Qwen3-Embedding-0.6B-Q8_0.gguf",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8104",
+            "--api-key-file",
+            "./api-key.txt",
+            "-ngl",
+            "999",
+            "-c",
+            "8192",
+            "-np",
+            "4",
+            "--embedding",
+            "--pooling",
+            "last",
+            "--no-webui",
+            "--alias",
+            "qwen3-embedding-0.6b",
+            "--sleep-idle-seconds",
+            "300"
+          ],
+          "notes": [
+            "--embedding and --pooling last are required for this model."
+          ]
+        }
+      }
+    ],
+    "perception": []
+  }
+}

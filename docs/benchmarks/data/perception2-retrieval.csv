@@ -1,0 +1,5 @@
+embedder,gallery,queries,R@1,R@5,R@10,image_ms_p50_unlocked,gpu_busy_end,total_s
+tipsv2-b14,576,576,0.781,0.962,0.986,124.0,[100],91.4
+tipsv2-l14,576,576,0.809,0.958,0.984,269.2,[100],195.1
+mistral-mm-embed-1b,576,576,0.757,0.95,0.981,350.1,[100],218.2
+embeddinggemma-2-q8,576,576,0.774,0.958,0.986,93.9,[83],67.5

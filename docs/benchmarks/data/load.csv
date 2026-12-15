@@ -1,0 +1,10 @@
+model,licence,arch,loads,runs,load_to_health_s,cold_to_first_answer_s,rss_mib,gtt_delta_mib,img_tok_64,img_tok_128,img_tok_256,thinking
+qwen3.5-0.8b,Apache-2.0,qwen35,yes,1,0.82,0.96,393,1012,56,119,236,"no switch: first token 'The'; letter first with: chat_template_kwargs.enable_thinking=false, reasoning_effort=none, reasoning_format=none+enable_thinking=false"
+qwen3.5-2b,Apache-2.0,qwen35,yes,3,0.92,1.17,395,2398,56,119,236,"no switch: first token 'The'; letter first with: chat_template_kwargs.enable_thinking=false, reasoning_effort=none, reasoning_format=none+enable_thinking=false"
+qwen3.5-4b,Apache-2.0,qwen35,yes,1,1.23,1.64,621,4279,56,119,236,"no switch: first token 'The'; letter first with: chat_template_kwargs.enable_thinking=false, reasoning_effort=none, reasoning_format=none+enable_thinking=false"
+decision-0.8b,Apache-2.0,qwen35,not tested,,,,,,,,,
+decision-4b,Apache-2.0,qwen35,yes,1,1.54,1.94,620,4111,56,119,236,"no switch: first token 'The'; letter first with: chat_template_kwargs.enable_thinking=false, reasoning_effort=none, reasoning_format=none+enable_thinking=false"
+gemma-4-e2b,Apache-2.0,gemma4,not tested,,,,,,,,,
+gemma-4-e4b,Apache-2.0,gemma4,not tested,,,,,,,,,
+lfm3-vl-2b,other (LFM 1.0),lfm3,not tested,,,,,,,,,
+qwen3.5-4b-heretic,Apache-2.0,qwen35,not tested,,,,,,,,,

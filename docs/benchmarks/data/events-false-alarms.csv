@@ -1,0 +1,89 @@
+run,state,label_id,t_start_ms
+d4b512,single-frame,sec003-incident,34000
+d4b512,single-frame,sec003-class,34000
+d4b512,single-frame,sec005-incident,1600
+d4b512,single-frame,sec005-class,0
+d4b512,single-frame,sec005-class,1600
+d4b512,single-frame,sec005-class,5000
+d4b512,single-frame,sece004-incident,6600
+d4b512,single-frame,sece004-incident,10600
+d4b512,single-frame,sece004-incident,14000
+d4b512,single-frame,sece011-incident,8000
+d4b512,single-frame,sece011-incident,13600
+d4b512,single-frame,sece011-incident,16600
+d4b512,single-frame,sece011-incident,17600
+d4b512,single-frame,sece014-incident,600
+d4b512,single-frame,sece014-incident,1600
+d4b512,single-frame,sece014-incident,3600
+d4b512,single-frame,sece021-class,0
+d4b512,single-frame,sece026-incident,12600
+d4b512,single-frame,sece026-class,12600
+d4b512,single-frame,sece026-class,64000
+d4b512,single-frame,sece029-incident,8000
+d4b512,single-frame,sece029-incident,10000
+d4b512,single-frame,sece029-incident,14000
+d4b512,single-frame,sece029-incident,16600
+d4b512,single-frame,sece029-incident,18000
+d4b512,single-frame,sece029-incident,21600
+d4b512,single-frame,sece029-incident,26000
+d4b512,single-frame,sece029-class,12600
+d4b512,single-frame,sece029-class,14000
+d4b512,single-frame,sece029-class,19000
+d4b512,single-frame,sece029-class,28000
+d4b512,single-frame,sece030-incident,2600
+d4b512,single-frame,sece030-class,3000
+d4b512,single-frame,sece032-incident,0
+d4b512,single-frame,sece033-incident,5600
+d4b512,single-frame,sece033-incident,6600
+d4b512,single-frame,sece033-incident,9000
+d4b512,single-frame,sece033-incident,13600
+d4b512,single-frame,sece033-class,5600
+d4b512,single-frame,sece033-class,6600
+d4b512,single-frame,sece033-class,8000
+d4b512,single-frame,sece033-class,9000
+d4b512,single-frame,sece033-class,10000
+d4b512,single-frame,sece033-class,13000
+d4b512,single-frame,sece033-class,16000
+d4b512,single-frame,sece047-incident,24000
+d4b512,product default (after fix),sece026-incident,12600
+d4b512,swept choice,sece026-incident,12600
+d4b512,swept choice,sece047-incident,24000
+d4b512,single-frame,rb001-gripper,12600
+d4b512,single-frame,rb014-in,0
+d4b512,single-frame,rb014-in,3000
+d4b512,single-frame,rb014-in,6000
+d4b512,single-frame,rbe010-in,0
+d4b512,single-frame,rbe011-gripper,2600
+d4b512,single-frame,rbe016-gripper,2000
+d4b512,single-frame,rbe016-gripper,11600
+d4b512,single-frame,rbe016-in,0
+d4b512,single-frame,rbe016-in,4000
+d4b512,single-frame,rbe022-gripper,22000
+d4b512,single-frame,rbe024-gripper,13000
+d4b512,single-frame,rbe026-gripper,16600
+d4b512,single-frame,rbe028-gripper,600
+d4b512,single-frame,rbe029-gripper,29000
+d4b512,single-frame,rbe040-in,0
+d4b512,single-frame,rbe040-in,1600
+d4b512,single-frame,rbe040-in,3000
+d4b512,single-frame,rbe040-in,6000
+d4b512,single-frame,rbe041-gripper,5000
+d4b512,single-frame,rbe041-in,0
+d4b512,single-frame,rbe045-gripper,18600
+d4b512,single-frame,rbe063-gripper,3600
+d4b512,single-frame,rbe065-in,4600
+d4b512,single-frame,rbe067-in,0
+d4b512,single-frame,rbe068-gripper,3000
+d4b512,product default (after fix),rbe010-in,0
+d4b512,product default (after fix),rbe016-gripper,11600
+d4b512,product default (after fix),rbe016-in,1600
+d4b512,product default (after fix),rbe040-in,3000
+d4b512,product default (after fix),rbe041-in,0
+d4b512,product default (after fix),rbe067-in,0
+d4b512,strict,rbe010-in,1000
+d4b512,strict,rbe067-in,1000
+d4b512,swept choice,rbe010-in,0
+d4b512,swept choice,rbe016-in,0
+d4b512,swept choice,rbe040-in,0
+d4b512,swept choice,rbe041-in,0
+d4b512,swept choice,rbe067-in,0

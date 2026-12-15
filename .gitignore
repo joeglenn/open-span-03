@@ -1,0 +1,29 @@
+.env
+*.env
+!*.env.example
+!env.example
+__pycache__/
+.venv/
+node_modules/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage/
+.coverage
+*.gguf
+bench/data/
+demos/media/
+
+# result file of ./x fault-test
+fault-results.json
+
+# MCP tests: real tool and example outputs saved for the docs (./x mcp int)
+clients/mcp/.out/
+
+# keys and secret directories must never be committed
+*.pem
+*.key
+*.p12
+secrets/
+.DS_Store

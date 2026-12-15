@@ -1,0 +1,108 @@
+# Upgrading
+
+How to move a running install to a newer release and back. The commands for each tool are
+in [operations.md](operations.md) and [backup.md](backup.md); this page is the order to run them in.
+
+## Before: back up
+
+```sh
+tools/openspan03-backup backup          # on the app host, from the current release
+tools/openspan03-backup verify <archive>
+```
+
+`tools/deploy` takes this archive itself when the release it deploys has migrations that have not
+run yet (`<data dir>/backups/openspan03-backup-<time>-r<revision>.tar`, verified before it migrates;
+`--no-backup` skips it). The archive holds the database, the frames, the uploads and `secret.key`,
+and it is the one a rollback past a migration needs. Copy it off the host when the release is a big one.
+
+## Upgrade
+
+```sh
+OPENSPAN03_REMOTE_HOST=<ssh destination> tools/deploy <git-ref>
+```
+
+What `tools/deploy` does, in order:
+
+1. exports the ref with `git archive` to `<remote dir>/releases/<sha>`;
+2. builds `openspan03-api:<sha>` and `openspan03-web:<sha>`;
+3. starts the database and, when the release has migrations that have not run yet, takes a full
+   backup with `tools/openspan03-backup backup`, verifies it and stops if that fails (`--no-backup`
+   skips it);
+4. runs the migrations with the new image (`openspan03-api-start migrate`);
+5. brings the stack up on the new images and waits for `/readyz`;
+6. runs `deploy/smoke.sh`;
+7. records the release and prunes all but the last three (and their images);
+8. prints the rollback commands.
+
+Migrations run forward only. They are tested against data: for each revision of the chain
+(`backend/tests/integration/test_migration_chain.py`) the schema is built at that revision,
+filled with streams, asks, runs, decisions, events, notes, tokens, webhooks, outbox items
+and tracks, upgraded to head, and read back through the app's repositories. A revision added
+later is upgraded through by the same test without an edit; give it a seed when it changes
+the shape of stored data.
+
+## Upgrading from builds before 1.0.0
+
+Version 1.0.0 is the first published release. The 0.1.0 builds that came before it were never
+published, and upgrading one needs nothing special: take the backup above, run `tools/deploy`, and
+the migrations bring the database forward.
+
+One thing only concerns those builds. They had a screen-recording guide feature, which is not part of
+the project any more. Migration `0012` deletes every guide with its steps and settings, and at its next
+start the app removes the step pictures the guides kept in the frame directory (`guide-*` runs and
+`guide-spool/`) and logs how many directories went. The recordings the guides had uploaded stay as
+uploads no stream uses, and the maintenance pass deletes unused uploads by their age: every one older than
+`OPENSPAN03_UNATTACHED_UPLOAD_HOURS` (default 6) goes at the first pass, which runs once when the upgraded
+app starts. With the setting at `0` the sweep is off and they stay under `<data>/uploads/`. The backup
+taken before the migration is the only copy of the guides. The `OPENSPAN03_GUIDE_*` settings are no
+longer read; remove them from your env file. A new install has none of this.
+
+## Roll back
+
+Migrations are **not** guaranteed to work with older code, so an older release is never started on
+a database that a newer one has migrated. What you can do depends on whether the upgrade ran a
+migration; `tools/deploy` prints the right commands at its end.
+
+**No migration ran** (the deploy said "no migrations to run"): the database still fits the
+previous release, so a code-only switch is safe. Start that release's images and move the link:
+
+```sh
+OPENSPAN03_ENV_FILE=<env file> OPENSPAN03_RELEASE=<old sha> docker compose -f <base>/releases/<old sha>/deploy/compose.yaml -p openspan03 --env-file <env file> up --detach --wait
+ln -sfn <old sha> <base>/releases/current
+```
+
+**A migration ran** (the deploy took a backup first): going back means restoring the archive
+taken before the upgrade, with the **old** release. Everything saved after the upgrade (frames,
+notes, decisions, setting changes) is lost; it is the price of an older schema.
+
+```sh
+OPENSPAN03_RELEASE=<old sha> <base>/releases/<old sha>/tools/openspan03-backup restore --force <archive> --env-file <env file> --project openspan03
+ln -sfn <old sha> <base>/releases/current
+```
+
+`restore` rebuilds the schema with the old release's own migrations, loads the rows, restores the
+files, starts the old release's stack and runs the smoke test. (Without `--force` it refuses, as
+the install is not empty.) The deploy prints these two lines with the real paths.
+
+**What refuses, and how.** Deploying an older ref over a migrated database is refused before
+anything changes: `tools/deploy` compares the database's revision with the revisions of the ref it
+is deploying, prints `REFUSED: the database is at migration revision ..., which release ... does
+not know`, lists the archives in `backups/` that fit (newest first) with the restore command for
+each, and exits with code 3. The running app, its containers and the database are not touched, and
+no backup is taken. The same check is in the API image's start script: started by hand on such a
+database it prints one message and exits with code 78; it neither migrates nor serves. Both say
+the same thing: restore an archive taken before the upgrade, or deploy the newer release again.
+
+All of this is run by `./x deploy-test` (a gate step, `deploy/deploy-test/run.sh`, stage 6): an
+upgrade with a migration, the refusal with the app left untouched, the printed restore command,
+then `/readyz` and the pre-upgrade data on the older release.
+
+Restoring an archive into a release **older** than the archive is refused by the restore tool too
+(exit 4): it compares the archive's revision with the migrations of the checkout it runs from.
+Restoring an archive **older** than the release works and migrates it forward, which is also how a
+backup from last month is brought into today's release.
+
+## Not covered
+
+- Downgrading the schema with `alembic downgrade` is not part of the procedure; restore instead.
+- Model servers are upgraded on their own; the app host does not care. Saved addresses live in the database ([providers.md](providers.md#upgrading-an-existing-install)).

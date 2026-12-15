@@ -1,0 +1,15 @@
+id,frame,truth,verdict,reason
+rb000-end-in,robot_rb000_t10033.jpg,yes,label wrong,the gripper still holds the red pen above the mug; it is not in the mug in this frame
+rb004-middle-where,robot_rb004_t27733.jpg,in_gripper,label wrong,the lemon already lies in the bowl on the sill; the gripper is empty
+rb009-end-in,robot_rb009_t20700.jpg,yes,ambiguous,two markers lie on the table; the inside of the bag is not visible
+rb009-end-where,robot_rb009_t20700.jpg,in_container,ambiguous,two markers lie on the table; the inside of the bag is not visible
+rb015-end-in,robot_rb015_t15767.jpg,yes,model wrong,a light object sticks out of the cup rim (small and dark frame)
+sec004-t22250-class,security_sec004_t22250.jpg,yes,label wrong,quiet street with parked motorbikes; no attack or fight visible in the frame
+sec004-t22250-incident,security_sec004_t22250.jpg,yes,label wrong,quiet street with parked motorbikes; no incident visible in the frame
+sec009-t8250-class,security_sec009_t8250.jpg,yes,label wrong,station square before the blast; no flash smoke or damage visible
+sec009-t8250-incident,security_sec009_t8250.jpg,yes,label wrong,station square before the blast; no flash smoke or damage visible
+sec011-t12250-class,security_sec011_t12250.jpg,yes,ambiguous,night; one person stands by a low wall; no damage visible at this size
+sec011-t16500-class,security_sec011_t16500.jpg,yes,ambiguous,night; a person stands close to a parked car; could be damaging it
+sec011-t20750-class,security_sec011_t20750.jpg,yes,label wrong,the person walks away from the cars; nothing is being damaged in the frame
+sec013-t21250-incident,security_sec013_t21250.jpg,yes,ambiguous,woman with an open bag reaches into a shelf; concealment not visible
+sec013-t23500-incident,security_sec013_t23500.jpg,yes,ambiguous,woman with an open bag reaches into a shelf; concealment not visible

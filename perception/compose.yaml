@@ -1,0 +1,39 @@
+# The perception add-on on its own (docs/perception.md). Not part of the app's compose file.
+#
+#   export PERCEPTION_MODELS=/path/to/models      # holds tipsv2/, owlv2/ and, if you want it, sam3/
+#   export PERCEPTION_KEY_FILE=/path/to/key       # a file with a random key (mode 0600)
+#   export PERCEPTION_UID=$(id -u) PERCEPTION_GID=$(id -g)   # the service runs as you, so it can
+#                                                 # read that private key and nobody else can
+#   docker compose -f perception/compose.yaml up -d --build --wait
+#
+# CPU image. For an NVIDIA GPU build with `--build-arg TORCH_INDEX=cu128` and add the GPU
+# reservation to the service (untested here). The service listens on port 8103 of this
+# machine's address only; put its address and the key under Settings > Models > Perception.
+name: openspan03-perception
+services:
+  perception:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    # The key file is private (mode 0600, yours), so the service runs as your user and group,
+    # not as the image's default nobody, which could not read it and would exit at once.
+    user: "${PERCEPTION_UID:?set PERCEPTION_UID=$(id -u)}:${PERCEPTION_GID:?set PERCEPTION_GID=$(id -g)}"
+    ports:
+      - "${PERCEPTION_BIND:-127.0.0.1}:8103:8103"
+    volumes:
+      - ${PERCEPTION_MODELS:?set PERCEPTION_MODELS}:/models:ro
+      - ${PERCEPTION_KEY_FILE:?set PERCEPTION_KEY_FILE}:/run/secrets/inference_key:ro
+    command:
+      - --host=0.0.0.0
+      - --port=8103
+      - --key-file=/run/secrets/inference_key
+      - --model-dir=/models/tipsv2
+      - --device=auto
+      - --detector-dir=/models/owlv2
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

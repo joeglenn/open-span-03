@@ -1,0 +1,270 @@
+{
+ "request": {
+  "cache_prompt": true,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  },
+  "id_slot": 0,
+  "logprobs": true,
+  "max_tokens": 1,
+  "messages": [
+   {
+    "content": "You watch one camera frame and answer one decision task about it. The task is JSON with a state, a question and lettered options. Reply with the letter of the single best option and nothing else.",
+    "role": "system"
+   },
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/jpeg;base64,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"
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   },
+   {
+    "content": "{\"state\":\"watching a live camera\",\"question\":\"Is there a person in the frame?\",\"options\":[{\"label\":\"A\",\"key\":\"yes\",\"description\":\"at least one person is visible\"},{\"label\":\"B\",\"key\":\"no\",\"description\":\"no person is visible\"}]}",
+    "role": "user"
+   }
+  ],
+  "temperature": 0,
+  "top_logprobs": 20
+ },
+ "response": {
+  "choices": [
+   {
+    "finish_reason": "length",
+    "index": 0,
+    "logprobs": {
+     "content": [
+      {
+       "bytes": [
+        66
+       ],
+       "id": 33,
+       "logprob": -0.014201151207089424,
+       "token": "B",
+       "top_logprobs": [
+        {
+         "bytes": [
+          66
+         ],
+         "id": 33,
+         "logprob": -0.014201151207089424,
+         "token": "B"
+        },
+        {
+         "bytes": [
+          123,
+          34
+         ],
+         "id": 4754,
+         "logprob": -4.470749855041504,
+         "token": "{\""
+        },
+        {
+         "bytes": [
+          65
+         ],
+         "id": 32,
+         "logprob": -6.181500434875488,
+         "token": "A"
+        },
+        {
+         "bytes": [
+          123
+         ],
+         "id": 90,
+         "logprob": -8.188782691955566,
+         "token": "{"
+        },
+        {
+         "bytes": [
+          110,
+          111
+         ],
+         "id": 2083,
+         "logprob": -9.58333683013916,
+         "token": "no"
+        },
+        {
+         "bytes": [
+          60,
+          116,
+          104,
+          105,
+          110,
+          107,
+          62
+         ],
+         "id": 248068,
+         "logprob": -9.7759370803833,
+         "token": "<think>"
+        },
+        {
+         "bytes": [],
+         "id": 248046,
+         "logprob": -9.881997108459473,
+         "token": ""
+        },
+        {
+         "bytes": [
+          67
+         ],
+         "id": 34,
+         "logprob": -10.525410652160645,
+         "token": "C"
+        },
+        {
+         "bytes": [
+          78,
+          111
+         ],
+         "id": 2665,
+         "logprob": -10.60656452178955,
+         "token": "No"
+        },
+        {
+         "bytes": [
+          68
+         ],
+         "id": 35,
+         "logprob": -10.61437702178955,
+         "token": "D"
+        },
+        {
+         "bytes": [
+          98
+         ],
+         "id": 65,
+         "logprob": -11.11483097076416,
+         "token": "b"
+        },
+        {
+         "bytes": [
+          123,
+          39
+         ],
+         "id": 13215,
+         "logprob": -11.528441429138184,
+         "token": "{'"
+        },
+        {
+         "bytes": [
+          34,
+          66
+         ],
+         "id": 61442,
+         "logprob": -11.9957914352417,
+         "token": "\"B"
+        },
+        {
+         "bytes": [
+          123,
+          92,
+          34
+         ],
+         "id": 62070,
+         "logprob": -12.393967628479004,
+         "token": "{\\\""
+        },
+        {
+         "bytes": [
+          34
+         ],
+         "id": 1,
+         "logprob": -12.55566120147705,
+         "token": "\""
+        },
+        {
+         "bytes": [
+          96,
+          96,
+          96
+         ],
+         "id": 71093,
+         "logprob": -13.070202827453613,
+         "token": "```"
+        },
+        {
+         "bytes": [
+          42,
+          66
+         ],
+         "id": 78535,
+         "logprob": -13.313563346862793,
+         "token": "*B"
+        },
+        {
+         "bytes": [
+          123,
+          123
+         ],
+         "id": 2884,
+         "logprob": -13.35544204711914,
+         "token": "{{"
+        },
+        {
+         "bytes": [
+          123,
+          125
+         ],
+         "id": 6061,
+         "logprob": -13.488863945007324,
+         "token": "{}"
+        },
+        {
+         "bytes": [
+          60,
+          116,
+          111,
+          111,
+          108,
+          95,
+          99,
+          97,
+          108,
+          108,
+          62
+         ],
+         "id": 248058,
+         "logprob": -13.583439826965332,
+         "token": "<tool_call>"
+        }
+       ]
+      }
+     ]
+    },
+    "message": {
+     "content": "B",
+     "role": "assistant"
+    }
+   }
+  ],
+  "created": 1796751725,
+  "id": "chatcmpl-dkk1L9wHU3oYN5YcQroT2SWPVZbhBzHn",
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "object": "chat.completion",
+  "system_fingerprint": "b1-1579b02",
+  "timings": {
+   "cache_n": 350,
+   "predicted_ms": 0.001,
+   "predicted_n": 1,
+   "predicted_per_second": 0.0,
+   "predicted_per_token_ms": 0.0,
+   "prompt_ms": 11.029,
+   "prompt_n": 4,
+   "prompt_per_second": 362.68020672771786,
+   "prompt_per_token_ms": 2.75725
+  },
+  "usage": {
+   "completion_tokens": 1,
+   "prompt_tokens": 354,
+   "prompt_tokens_details": {
+    "cached_tokens": 350
+   },
+   "total_tokens": 355
+  }
+ }
+}

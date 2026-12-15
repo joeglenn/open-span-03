@@ -1,0 +1,45 @@
+{
+  "_about": "Ten COCO val2017 images (licence id 4, CC BY 2.0) used as sample frames for ask compiling, scene notes and event confirmation. Images are downloaded at run time from images.cocodataset.org and never committed. expect: gold kind, context and latch judged by hand from the wording.",
+  "scenes": [
+    {"coco_id": 377723, "what": "street, blue bus at a stop, people boarding", "questions": [
+      {"q": "Is the bus at the stop?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "How many people are waiting?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "What colour is the bus?", "kind": "choice", "context": "frame", "latch": false}]},
+    {"coco_id": 538364, "what": "night street, police motorcycle, pedestrians crossing", "questions": [
+      {"q": "Is anyone crossing the street?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "How many cars are in view?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "Has the motorcycle left?", "kind": "bool", "context": "frame", "latch": true}]},
+    {"coco_id": 365766, "what": "empty kitchen with stove, sink and microwave", "questions": [
+      {"q": "Is the microwave door open?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "Has anyone opened the oven?", "kind": "bool", "context": "frame", "latch": true},
+      {"q": "Where is the person standing in the kitchen?", "kind": "choice", "context": "frame", "latch": false}]},
+    {"coco_id": 13659, "what": "office, man at a laptop, other people at desks", "questions": [
+      {"q": "How many people are at their desks?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "Is the person making progress?", "kind": "bool", "context": "window", "latch": false},
+      {"q": "Which screen is turned on?", "kind": "choice", "context": "frame", "latch": false}]},
+    {"coco_id": 66038, "what": "beach, father and daughter under an umbrella", "questions": [
+      {"q": "Is anyone in the water?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "How many umbrellas are open?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "What is the child doing?", "kind": "choice", "context": "frame", "latch": false}]},
+    {"coco_id": 372819, "what": "park, women on a bench, four small dogs running", "questions": [
+      {"q": "Are the dogs on a leash?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "How many dogs are there?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "Has a dog run away from the bench?", "kind": "bool", "context": "frame", "latch": true}]},
+    {"coco_id": 114907, "what": "farm show, woman milking a cow, crowd watching", "questions": [
+      {"q": "Is someone milking the cow?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "How many people are watching?", "kind": "count", "context": "frame", "latch": false},
+      {"q": "What is the woman holding?", "kind": "choice", "context": "frame", "latch": false}]},
+    {"coco_id": 392722, "what": "street, people next to a double decker bus", "questions": [
+      {"q": "Are the bus doors open?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "Which way is the bus going?", "kind": "choice", "context": "window", "latch": false},
+      {"q": "Has someone boarded the bus?", "kind": "bool", "context": "frame", "latch": true}]},
+    {"coco_id": 547336, "what": "woman on a curb writing on a notepad near a fire hydrant", "questions": [
+      {"q": "Is the woman writing?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "Where is the woman sitting?", "kind": "choice", "context": "frame", "latch": false},
+      {"q": "Has she used her phone?", "kind": "bool", "context": "frame", "latch": true}]},
+    {"coco_id": 451155, "what": "woman sitting on a bed with a laptop", "questions": [
+      {"q": "Is the woman asleep?", "kind": "bool", "context": "frame", "latch": false},
+      {"q": "What is on the laptop screen?", "kind": "choice", "context": "frame", "latch": false},
+      {"q": "Is she making progress on her work?", "kind": "bool", "context": "window", "latch": false}]}
+  ]
+}

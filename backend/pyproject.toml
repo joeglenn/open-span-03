@@ -1,0 +1,101 @@
+[project]
+name = "openspan03"
+version = "1.0.0"
+description = "Watch a video stream and answer plain-English questions about it continuously. Unofficial: not affiliated with Respan, the maker of Span-03."
+license = "Apache-2.0"
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi>=0.115",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "alembic>=1.14",
+    "asyncpg>=0.30",
+    "argon2-cffi>=23.1",
+    "cryptography>=44",
+    "httpx>=0.28",
+    "prometheus-client>=0.21",
+    "uvicorn>=0.32",
+    "numpy>=2.3",
+    "opencv-python-headless>=4.10",
+    "websockets>=14",  # uvicorn's WebSocket protocol (uvicorn[standard] minus the C speedups)
+]
+
+[project.optional-dependencies]
+# Page links (YouTube Live, webcam pages): the optional yt-dlp resolver. Open-Span-03 never
+# imports it; it runs yt-dlp as a child process (docs/webcams.md). Unlicense.
+webcams = ["yt-dlp>=2026.12"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.120",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+# Every locked package must install on the dev image and on CI runners.
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openspan03"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py314"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "C4", "PL", "ANN"]
+ignore = [
+    "PLR2004", # magic values are fine in a numeric domain
+    "PLR0913", # explicit keyword arguments over parameter objects
+    "N818",    # error names follow the plan (InferenceUnavailable, NotFound, ...)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN", "PLR2004", "S105", "S106"]
+"src/openspan03/domain/readout.py" = ["C420"]  # plan 8.1 reference code, kept verbatim
+
+[tool.mypy]
+strict = true
+python_version = "3.15"
+files = ["src", "tests"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit", "tests/contract"]
+# "." makes the shared contract suites importable as tests.contract.suites
+pythonpath = ["src", "."]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = [
+  "live: real requests to the inference node (run with ./x test-live)",
+  "chaos: outages and slow dependencies during a run (./x test-int -m chaos)",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["openspan03"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\.$"]

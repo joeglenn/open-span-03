@@ -1,0 +1,5 @@
+scenario,n,accuracy_qwen3.5-4b,accuracy_qwen3.5-4b-heretic,both_right,only_qwen3.5-4b,only_qwen3.5-4b-heretic,both_wrong
+general,51,0.980,1.000,50,0,1,0
+robot,122,0.525,0.648,62,2,17,41
+security,258,0.547,0.558,138,3,6,111
+wildlife,315,0.794,0.787,246,4,2,63

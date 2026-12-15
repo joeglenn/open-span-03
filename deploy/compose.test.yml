@@ -1,0 +1,109 @@
+# Overlay for ./x test-int: a throwaway Postgres (tmpfs, no published port).
+services:
+  db:
+    image: pgvector/pgvector:1.0.0-pg17
+    environment:
+      POSTGRES_USER: openspan03
+      POSTGRES_PASSWORD: openspan03-test
+      POSTGRES_DB: openspan03_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openspan03 -d openspan03_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+  dev:
+    depends_on:
+      db:
+        condition: service_healthy
+      rtsp-feed:
+        condition: service_started
+    volumes:
+      - ${OPENSPAN03_BENCH_DIR:-./test-media}:/bench:ro
+      - ${OPENSPAN03_BENCH_DERIVED_DIR:-./test-media}:/bench-derived:ro
+    environment:
+      OPENSPAN03_TEST_RTSP_HOST: rtsp:8554
+      OPENSPAN03_DATABASE_URL: postgresql+asyncpg://openspan03:openspan03-test@db:5432/openspan03_test
+
+
+  # The MCP and examples tests (./x mcp int) read real frames from the bench clips too.
+  mcp:
+    volumes:
+      - ${OPENSPAN03_BENCH_DIR:-./test-media}:/bench:ro
+
+  # Test-only RTSP server for the camera source tests (task 5.1): MediaMTX (MIT licence,
+  # about 30 MB compressed), pinned by digest; no port is published to the host.
+  # Publishing needs the user `publisher`, reading the user `viewer`.
+  rtsp:
+    image: bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a
+    configs:
+      - source: mediamtx
+        target: /mediamtx.yml
+
+  # Our own LGPL ffmpeg (the dev image) loops real footage into it in real time, stream
+  # copy, forever: OPENSPAN03_BENCH_DIR (real camera clips, read-only) and
+  # OPENSPAN03_BENCH_DERIVED_DIR (a 1080p H.264 and an HEVC re-encode made outside the
+  # repo). Paths: cam (720p H.264), cam1080 (1080p H.264), hevc (720p HEVC). Without the
+  # clips (CI) `cam` falls back to a small generated picture (mpeg4) and the others are
+  # absent; the tests say which they used.
+  rtsp-feed:
+    image: ${COMPOSE_PROJECT_NAME:-osp03-dev}-dev:latest
+    pull_policy: never
+    user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+    depends_on:
+      - rtsp
+    volumes:
+      - ${OPENSPAN03_BENCH_DIR:-./test-media}:/bench:ro
+      - ${OPENSPAN03_BENCH_DERIVED_DIR:-./test-media}:/bench-derived:ro
+    command:
+      - sh
+      - -c
+      - |
+        pub() {
+          name="$$1"; shift
+          while true; do
+            ffmpeg -hide_banner -loglevel error -re "$$@" -an -f rtsp -rtsp_transport tcp \
+              "rtsp://publisher:pub-secret@rtsp:8554/$$name"
+            sleep 1
+          done &
+        }
+        clip=/bench/general/clips/gen007.mp4
+        if [ -f "$$clip" ]; then
+          pub cam -stream_loop -1 -i "$$clip" -map 0:v:0 -c copy
+        else
+          pub cam -f lavfi -i testsrc2=size=640x360:rate=25 -c:v mpeg4 -q:v 5 -g 25
+        fi
+        for spec in cam1080:gen005-1080p-h264.mp4 hevc:gen007-720p-hevc.mp4; do
+          file="/bench-derived/$${spec#*:}"
+          [ -f "$$file" ] && pub "$${spec%%:*}" -stream_loop -1 -i "$$file" -map 0:v:0 -c copy
+        done
+        wait
+
+configs:
+  mediamtx:
+    content: |
+      logLevel: warn
+      rtspTransports: [tcp]
+      rtmp: no
+      hls: no
+      webrtc: no
+      srt: no
+      moq: no
+      api: no
+      metrics: no
+      playback: no
+      authMethod: internal
+      authInternalUsers:
+        - user: publisher
+          pass: pub-secret
+          permissions: [{action: publish}]
+        - user: viewer
+          pass: view-secret
+          permissions: [{action: read}]
+        - user: odd
+          pass: "v;e=r;y"
+          permissions: [{action: read}]
+      paths:
+        all_others: {}

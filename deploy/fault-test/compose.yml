@@ -1,0 +1,127 @@
+# Overlay for `./x fault-test`: the production stack (deploy/compose.yaml, the production
+# images) plus what the fault-injection suite needs around it, all in the same compose
+# project and network, nothing published:
+#
+#   rtsp, feeder   a real camera clip looped as a live RTSP camera (MediaMTX + our ffmpeg)
+#   node           the fake inference node (tests/fault/fake_node.py): no model, no GPU
+#   rig            fault proxies in front of node (fast 8101, deep 8102, embed 8104,
+#                  perception 8105) and rtsp (camera 8554), a webhook receiver (9200)
+#                  and the control API (9100): tests/fault/rig.py
+#   datavol        keeps the API's size-limited data volume mounted while the API restarts
+#
+# The API's data directory is a small tmpfs-backed volume (OPENSPAN03_FAULT_DATA_SIZE): a
+# full disk is real (ENOSPC) and exists only in this project's containers, never on a
+# host file system. The runner (`./x fault-test` starts it) joins this network.
+x-dev: &dev
+  image: ${OPENSPAN03_IMAGE_PREFIX:-osp03-dev}-dev:latest
+  pull_policy: never
+  user: "${OPENSPAN03_UID:-1000}:${OPENSPAN03_GID:-1000}"
+  environment:
+    PYTHONDONTWRITEBYTECODE: "1"
+  volumes:
+    - ${OPENSPAN03_FAULT_SRC:?set by ./x fault-test}:/src:ro
+
+services:
+  api:
+    environment:
+      OPENSPAN03_FAST_URL: http://rig:8101
+      OPENSPAN03_DEEP_URL: http://rig:8102
+      OPENSPAN03_EMBED_URL: http://rig:8104
+      OPENSPAN03_PERCEPTION_URL: http://rig:8105
+      OPENSPAN03_READOUT_ROUTE: openai-logprobs
+      # The test volume is 160 MB: marks of 3 % / 3.2 % free (4.8 MB / 5.1 MB) instead of 5 % / 8 %, so that
+      # the frames of one clip (about 4 MB) can reach the high-water mark. The keep-recent floor stays at
+      # its default (24 h): the scenario makes its frames old with touch, and has a case with fresh ones.
+      OPENSPAN03_DISK_LOW_WATER_PERCENT: "3"
+      OPENSPAN03_DISK_HIGH_WATER_PERCENT: "3.2"
+    volumes:
+      - datavol:/data
+    depends_on:
+      db:
+        condition: service_healthy
+      rig:
+        condition: service_started
+      datavol:
+        condition: service_started
+
+  datavol:
+    <<: *dev
+    command: ["sleep", "infinity"]
+    volumes:
+      - datavol:/data
+    cpus: 0.1
+    mem_limit: 512m  # tmpfs writes are charged to the container that makes them (the filler)
+
+  node:
+    <<: *dev
+    working_dir: /src/backend
+    command: ["python", "-m", "tests.fault.fake_node"]
+    cpus: 0.5
+    mem_limit: 512m
+
+  rig:
+    <<: *dev
+    working_dir: /src/backend
+    command: ["python", "-m", "tests.fault.rig"]
+    depends_on: [node, rtsp]
+    cpus: 0.5
+    mem_limit: 256m
+
+  rtsp:
+    image: bluenviron/mediamtx:1.22.1@sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a
+    configs:
+      - source: mediamtx
+        target: /mediamtx.yml
+    cpus: 0.5
+    mem_limit: 128m
+
+  feeder:
+    <<: *dev
+    depends_on: [rtsp]
+    volumes:
+      - ${OPENSPAN03_BENCH_DIR:?set OPENSPAN03_BENCH_DIR}:/bench:ro
+    cpus: 0.5
+    mem_limit: 256m
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          ffmpeg -hide_banner -loglevel error -threads 2 -re -stream_loop -1 -i "/bench/$${OPENSPAN03_FAULT_CLIP}" \
+            -map 0:v:0 -an -c copy -f rtsp -rtsp_transport tcp "rtsp://publisher:pub-secret@rtsp:8554/cam"
+          sleep 1
+        done
+    environment:
+      OPENSPAN03_FAULT_CLIP: ${OPENSPAN03_FAULT_CLIP:-security/clips/sec000.mp4}
+
+volumes:
+  datavol:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=${OPENSPAN03_FAULT_DATA_SIZE:-160m},uid=${OPENSPAN03_UID:-1000},gid=${OPENSPAN03_GID:-1000},mode=0755
+
+configs:
+  mediamtx:
+    content: |
+      logLevel: warn
+      rtspTransports: [tcp]
+      rtmp: no
+      hls: no
+      webrtc: no
+      srt: no
+      moq: no
+      api: no
+      metrics: no
+      playback: no
+      authMethod: internal
+      authInternalUsers:
+        - user: publisher
+          pass: pub-secret
+          permissions: [{action: publish}]
+        - user: viewer
+          pass: view-secret
+          permissions: [{action: read}]
+      paths:
+        all_others: {}

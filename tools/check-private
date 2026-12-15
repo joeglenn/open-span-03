@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Fail if the tree mentions private networks or services this project must not depend on.
+
+Runs on Python 3.11 or newer, standard library only.
+
+    tools/check-private [paths...]
+
+Checks every tracked file (`git ls-files`; outside a git checkout, every file under
+the repo root except build and cache directories) for:
+
+- IPv4 addresses in the private ranges of RFC 1918 and the shared range of RFC 6598
+- names under the tailnet domain (`*.ts` + `.net`)
+- the names of three unrelated self-hosted LLM tools (see FORBIDDEN_WORDS)
+
+The patterns are written so that this file does not match itself. Exit status 1 lists
+each hit as path:line: reason.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# The three RFC 1918 ranges and the RFC 6598 shared range (used by tailnets). Given as
+# integers so that this file holds no dotted address itself.
+PRIVATE_NETS = tuple(
+    ipaddress.ip_network(net) for net in ((0x0A000000, 8), (0xAC100000, 12), (0xC0A80000, 16), (0x64400000, 10))
+)
+# Four dotted numbers that are not part of a longer dotted run (version strings).
+IPV4 = re.compile(r"(?<![0-9.])(\d{1,3}(?:\.\d{1,3}){3})(?![0-9]|\.[0-9])")
+TAILNET = re.compile(r"[a-z0-9-]\.ts\.net\b", re.IGNORECASE)
+FORBIDDEN_WORDS = re.compile(r"llm[_-]gate|llama[_-]router|open[ _-]?webui", re.IGNORECASE)
+SKIP_DIRS = {
+    ".git", "node_modules", ".pnpm-store", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache",
+    ".ruff_cache", ".hypothesis", "dist", "coverage", "storybook-static", "test-results",
+    "playwright-report",
+}  # fmt: skip
+# Generated output that .gitignore keeps out of the repository and that the walk (used where
+# there is no git checkout, such as a synced sandbox) must skip too: real tool outputs saved by
+# `./x mcp int`.
+SKIP_PATHS = {"clients/mcp/.out"}
+
+
+def tracked_files() -> list[Path]:
+    try:
+        cmd = ["git", "-C", str(ROOT), "ls-files", "-z"]
+        out = subprocess.run(cmd, check=True, capture_output=True).stdout  # noqa: S603
+    except (OSError, subprocess.CalledProcessError):
+        files = []
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            here = Path(dirpath).relative_to(ROOT)
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and (here / d).as_posix() not in SKIP_PATHS]
+            files += [Path(dirpath, f) for f in filenames if not f.endswith(".env")]
+        return sorted(files)
+    return [ROOT / p for p in out.decode().split("\0") if p]
+
+
+def check_line(line: str) -> list[str]:
+    reasons = []
+    for match in IPV4.finditer(line):
+        try:
+            addr = ipaddress.ip_address(match.group(1))
+        except ValueError:
+            continue
+        if any(addr in net for net in PRIVATE_NETS):
+            reasons.append(f"private address {addr}")
+    if TAILNET.search(line):
+        reasons.append("tailnet name")
+    reasons += [f"forbidden word {m.group(0)!r}" for m in FORBIDDEN_WORDS.finditer(line)]
+    return reasons
+
+
+def check_file(path: Path) -> list[str]:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return []  # deleted but still tracked, or a dangling link
+    if b"\0" in data[:8192]:
+        return []  # binary
+    rel = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+    text = data.decode("utf-8", errors="replace")
+    return [f"{rel}:{n}: {r}" for n, line in enumerate(text.splitlines(), 1) for r in check_line(line)]
+
+
+def main(argv: list[str]) -> int:
+    files = [Path(a).resolve() for a in argv] if argv else tracked_files()
+    hits = [hit for f in files if f.is_file() for hit in check_file(f)]
+    for hit in hits:
+        print(hit)
+    if hits:
+        print(f"check-private: {len(hits)} hit(s); keep machine details in untracked env files", file=sys.stderr)
+        return 1
+    print(f"check-private: {len(files)} files clean")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,37 @@
+model,repo,revision,file,bytes,sha256,matches_hub,licence
+clef-flash,ggml-org/Clef-Flash-GGUF,c3d925454595d792d5333da8b35f3c09911f7568,Clef-Flash-Q4_K_M.gguf,6732781824,eef2968c238a80d49d340430f22410ea3db9934ad1c6fdb233a503cbf9a9b54e,ok,Apache-2.0
+clef-flash,ggml-org/Clef-Flash-GGUF,c3d925454595d792d5333da8b35f3c09911f7568,mmproj-Clef-Flash-Q8_0.gguf,624229728,9dd8bc279f57d33b0697d4d0fe900fe751a24c9e3d30ab90969d4714ffc0722d,ok,Apache-2.0
+d3-mini,ggml-org/vllm-d3-mini-GGUF,8b29fd3b87373ea85fa59cc2f26251c1591d771a,mmproj-vllm-d3-mini-Q8_0.gguf,366894720,bb79ba9f091df890684388f559f3145649007b5715d03760f99b767de41d9eda,ok,Apache-2.0
+d3-mini,ggml-org/vllm-d3-mini-GGUF,8b29fd3b87373ea85fa59cc2f26251c1591d771a,vllm-d3-mini-Q8_0.gguf,5157835264,a4639297e407dd58d28dd2d23d112f853d0a78d13cbe86cdb644d23c8a84e62f,ok,Apache-2.0
+decision-4b,evalengine/decision-4b-gguf,76b147cb5da4585aed9ae026dda18a3c9d78305b,decision-4b-Q4_K_M.gguf,2708804032,d67a3c72a3665f8add74a2f86c900f62d3080d3bcb554e4e39df09c6f046d0c7,ok,Apache-2.0
+decision-4b,evalengine/decision-4b-gguf,76b147cb5da4585aed9ae026dda18a3c9d78305b,mmproj-F16.gguf,672423616,cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864,mmproj from the Qwen3.5-4B pinned repo (same sha256),Apache-2.0
+decision-4b-q8,evalengine/decision-4b-gguf,76b147cb5da4585aed9ae026dda18a3c9d78305b,decision-4b-Q8_0.gguf,4482402752,f2519bcdc945291974c81a37ff92417b22df27154c9df2564420d08576b907ce,ok,Apache-2.0
+decision-4b-q8,evalengine/decision-4b-gguf,76b147cb5da4585aed9ae026dda18a3c9d78305b,mmproj-F16.gguf,672423616,cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864,mmproj from the Qwen3.5-4B pinned repo (same sha256),Apache-2.0
+gemma-4-26b-a4b,ggml-org/gemma-4-26B-A4B-it-GGUF,1ca99aae748b4b01f609fa51eb23682ee5f00b85,gemma-4-26B-A4B-it-Q4_0.gguf,14618145824,d208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03,ok,Apache-2.0
+gemma-4-26b-a4b,ggml-org/gemma-4-26B-A4B-it-GGUF,1ca99aae748b4b01f609fa51eb23682ee5f00b85,mmproj-gemma-4-26B-A4B-it-Q8_0.gguf,806408320,cc4e855736da450bf1e162d8cccfe0ad685727d0c9e04ef7dd8d884f3121039b,ok,Apache-2.0
+h2o-lightning-4b,h2oai/h2o-lightning-4b-gguf,7b02f9d44f34355cdcc7388704154f546aa5dedd,h2o-lightning-4b-stock-Q8_0.gguf,4482403392,55786a5e610a7c7e15e1ee5da2bce98d00936e9afd0ce82c0ff3196fc0a2da3b,ok,Apache-2.0
+h2o-lightning-4b,h2oai/h2o-lightning-4b-gguf,7b02f9d44f34355cdcc7388704154f546aa5dedd,mmproj-lightning-f16.gguf,672423424,ff1270df723c5b4d5d47667749a3689fd3bcd15181388b42cc8bdf41b96b1298,ok,Apache-2.0
+h2o-lightning-4b-native,h2oai/h2o-lightning-4b-gguf,7b02f9d44f34355cdcc7388704154f546aa5dedd,h2o-lightning-4b-Q8_0.gguf,4482407744,0bca1f27fd7efd3b74f902d97bb50e3ccbf4e1a41df09a283a65abba4978df54,ok,Apache-2.0
+h2o-lightning-4b-native,h2oai/h2o-lightning-4b-gguf,7b02f9d44f34355cdcc7388704154f546aa5dedd,mmproj-lightning-f16.gguf,672423424,ff1270df723c5b4d5d47667749a3689fd3bcd15181388b42cc8bdf41b96b1298,ok,Apache-2.0
+lfm3-vl-2b,LiquidAI/LFM3-VL-2B-GGUF,1add221a5ea6c047fcf1eaaf2d247939d7cf8849,LFM3-VL-2B-Q4_K_M.gguf,1099627808,56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb,ok,LFM Open License v1.0
+lfm3-vl-2b,LiquidAI/LFM3-VL-2B-GGUF,1add221a5ea6c047fcf1eaaf2d247939d7cf8849,mmproj-LFM3-VL-2B-F16.gguf,378996032,1d8e6e58eefc093e09d6332f081516e1ddbd5b35cfca7f35463fb270db230b1e,ok,LFM Open License v1.0
+minicpm-v-4.7-1b,openbmb/MiniCPM-V-4.7-1B-gguf,e81247fa2eac0d99e43aeac55da199221959af15,MiniCPM-V-4_7-1B-Q8_0.gguf,1081517920,32322779352e9c6e7b9748ecbf62c9b8a6570bb8630fa4dddb9d0394528ea7fa,ok,Apache-2.0
+minicpm-v-4.7-1b,openbmb/MiniCPM-V-4.7-1B-gguf,e81247fa2eac0d99e43aeac55da199221959af15,mmproj-model-f16.gguf,1110117984,fb9cc047a3cdad5317fd8433a4aeda2d22f00f02ca4bd93b34ad84165b25a900,ok,Apache-2.0
+qwen3.5-2b,unsloth/Qwen3.5-2B-GGUF,f6d5376be1edb4d416d56da11e5397a961aca8ae,Qwen3.5-2B-Q4_K_M.gguf,1396198496,57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8,no: a different upload than the pinned revision (round 1 file),Apache-2.0
+qwen3.5-2b,unsloth/Qwen3.5-2B-GGUF,f6d5376be1edb4d416d56da11e5397a961aca8ae,mmproj-F16.gguf,668227264,7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7,ok,Apache-2.0
+qwen3.5-2b-pinned,unsloth/Qwen3.5-2B-GGUF,f6d5376be1edb4d416d56da11e5397a961aca8ae,Qwen3.5-2B-Q4_K_M.gguf,1280835840,aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223,ok,Apache-2.0
+qwen3.5-2b-pinned,unsloth/Qwen3.5-2B-GGUF,f6d5376be1edb4d416d56da11e5397a961aca8ae,mmproj-F16.gguf,668227264,7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7,ok,Apache-2.0
+qwen3.5-4b,unsloth/Qwen3.5-4B-GGUF,e87f176479d0855a907a41277aca2f8ee7a09523,Qwen3.5-4B-Q4_K_M.gguf,3013027808,13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983,no: a different upload than the pinned revision (round 1 file),Apache-2.0
+qwen3.5-4b,unsloth/Qwen3.5-4B-GGUF,e87f176479d0855a907a41277aca2f8ee7a09523,mmproj-F16.gguf,672423616,cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864,ok,Apache-2.0
+qwen3.5-4b-pinned,unsloth/Qwen3.5-4B-GGUF,e87f176479d0855a907a41277aca2f8ee7a09523,Qwen3.5-4B-Q4_K_M.gguf,2740937888,00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4,ok,Apache-2.0
+qwen3.5-4b-pinned,unsloth/Qwen3.5-4B-GGUF,e87f176479d0855a907a41277aca2f8ee7a09523,mmproj-F16.gguf,672423616,cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864,ok,Apache-2.0
+qwen4-35b-a3b,ggml-org/Qwen4-35B-A3B-GGUF,a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11,Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf,10948032,3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c,ok,Apache-2.0
+qwen4-35b-a3b,ggml-org/Qwen4-35B-A3B-GGUF,a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11,Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf,27989660224,5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634,ok,Apache-2.0
+qwen4-35b-a3b,ggml-org/Qwen4-35B-A3B-GGUF,a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11,Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf,4897230240,70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7,ok,Apache-2.0
+qwen4-35b-a3b,ggml-org/Qwen4-35B-A3B-GGUF,a13293c9b6e09d4a3d767b3f5cad8e0b8491eb11,mmproj-Qwen4-35B-A3B-Q8_0.gguf,614194208,a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491,ok,Apache-2.0
+zoomgain-4b,inclusionAI/ZoomGain-4B-GGUF,851a0074adb9b89f2c043a1c55dbf155b9e0acb2,ZoomGain-4B-Q8_0.gguf,4482402880,bd0d87590e760b932db365faa639f0eae7ce01bfc3a5ccdebb4727faac4a7150,ok,none stated
+zoomgain-4b,inclusionAI/ZoomGain-4B-GGUF,851a0074adb9b89f2c043a1c55dbf155b9e0acb2,mmproj-ZoomGain-4B-F16.gguf,672423040,275abeceac4a43460ec31e1faffff0a6a745c862df042fc64cf0df382480c8a9,ok,none stated
+zwz-2b,inclusionAI/ZwZ-2B-GGUF,438a15ae0a7752045857027a7bb437f31e616fb8,ZwZ-2B-Q8_0.gguf,2165040064,335b075e96966003832826fb17dffb17b179af9c9efcdbb318fe6578675d35e9,ok,Apache-2.0
+zwz-2b,inclusionAI/ZwZ-2B-GGUF,438a15ae0a7752045857027a7bb437f31e616fb8,mmproj-ZwZ-2B-F16.gguf,819394688,aac8c055e7c641c590530fa15b4c576d491dd0f3af0e66790250e1244d36663f,ok,Apache-2.0
+zwz2-4b,inclusionAI/ZwZ2-4B-GGUF,2998cc8c43b4a130e42541237e98c952d37bb846,ZwZ2-4B-Q8_0.gguf,4482403264,1855a987e83c40cd2a71f11730b2eef05a7f1344a386998f103670229a4c24bf,ok,Apache-2.0
+zwz2-4b,inclusionAI/ZwZ2-4B-GGUF,2998cc8c43b4a130e42541237e98c952d37bb846,mmproj-ZwZ2-4B-F16.gguf,672423008,675adfcd8abd1bf819b2ef6f0249d4a0c338565eb8faa03a198c2be2e414e3f9,ok,Apache-2.0

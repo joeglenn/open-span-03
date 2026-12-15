@@ -1,0 +1,249 @@
+# CI: most of what `./x gate` runs, plus the secret scan (gitleaks over the full
+# history) and the dependency audit (`./x audit`); both need the network, so the gate leaves them out. Every
+# check is an ./x target, so CI and the local gate run the same commands where they overlap.
+# Not in CI, because they are heavy and need what a runner lacks (real clips, model servers,
+# a deploy host): `./x perception all`, `tools/perception-check`, `./x backup-test`,
+# `./x deploy-test` and `./x fault-test --smoke`, and the MCP server's integration tests
+# (`./x mcp int`); the gate runs them.
+# Six jobs in parallel (one shared runner has 4 vCPUs and 45 minutes, and the checks
+# together need more than that in series), then `ci-ok`, which fails unless all six passed:
+# require that one status. Each job builds or restores the images it
+# needs from the Actions cache (.github/actions/images).
+#
+# Triggers: push to main, pull requests that target main (plain `pull_request`, never
+# `pull_request_target`: a pull request from a fork runs its own code with a read-only token
+# and no secrets, and this workflow uses none), and a manual run. A plain push to another
+# branch does not run CI: open a pull request.
+# Caches: GitHub scopes every cache entry to the ref that wrote it. A pull request run reads
+# its own entries and those of the base branch (main) and can write only entries for its own
+# ref (refs/pull/<n>/merge), which no run on main ever reads. Even so, the image layers
+# (.github/actions/images) and the pnpm store are written only by runs that are not pull
+# requests, so a pull request's content never ends up in a cache that main restores. The cost: a
+# pull request is as warm as main's last run, not warmer. Timeouts are set from measured times
+# (a run with a cold image cache is slower): scan 10, backend 45, static 25, e2e 40, e2e-stack 25,
+# audit 15, ci-ok 5 minutes.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# One run per pull request (or per ref). A new push to a pull request cancels the run it
+# supersedes; runs on main and manual runs are never cancelled, so every commit on main
+# keeps its result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  COMPOSE_PROJECT_NAME: osp03-ci
+  OPENSPAN03_PORT_BASE: "8690"
+
+jobs:
+  scan:
+    name: Secret scan and repository checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history
+      - name: No private addresses or foreign service names
+        run: ./x check-private
+      - name: Actions are pinned to commit SHAs
+        run: ./x actions-pinned
+      - name: Secret scan (gitleaks)
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+          --log-opts=--all
+
+  backend:
+    name: Backend (images, lint, typecheck, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/images
+        with:
+          dev: "true"
+          api: "true"
+      - name: FFmpeg licence (LGPL-2.1+, no GPL flag, no Debian ffmpeg/libav*)
+        run: deploy/ffmpeg/check-image.sh osp03-ci-dev:latest osp03-ci-api:latest
+      - name: Lint (ruff check, ruff format --check)
+        run: ./x lint
+      - name: Type check (mypy --strict)
+        run: ./x typecheck
+      - name: Tests (unit, contract, integration on pgvector) with coverage gates
+        run: ./x cov
+      - name: Event-loop timing tests (no coverage)
+        run: ./x loop
+
+  static:
+    name: OpenAPI, tools, frontend, Storybook
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/images
+        with:
+          dev: "true"
+      # pnpm's store and corepack's pnpm live in frontend/.pnpm-store (see ./x fe).
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+          restore-keys: pnpm-
+      - name: Documentation checks (links, commands, settings, quick start)
+        run: ./x docs
+      - name: OpenAPI drift (schema and TypeScript types)
+        run: ./x openapi --check
+      - name: Tools (ruff, mypy, unit tests)
+        run: ./x tools-test
+      - name: Frontend lint (eslint)
+        run: ./x fe lint
+      - name: Frontend type check (tsc --noEmit)
+        run: ./x fe typecheck
+      - name: Frontend tests (vitest)
+        run: ./x fe test
+      - name: Frontend build
+        run: ./x fe build
+      - name: Storybook build
+        run: ./x fe storybook
+      # Written only by runs on main (see the header comment): never by a pull request.
+      - name: Save the pnpm store
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+
+  e2e:
+    name: End-to-end (Playwright, dev stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/images
+        with:
+          dev: "true"
+      # pnpm's store and corepack's pnpm live in frontend/.pnpm-store (see ./x fe).
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+          restore-keys: pnpm-
+      - name: End-to-end (Playwright, dev stack)
+        run: ./x e2e
+      # The MCP server (clients/mcp): lint, types, unit tests, clean install. Its integration
+      # tests (`./x mcp int`, part of `./x mcp all` in the gate) need real clips and the
+      # RTSP feed, which a runner does not have: the gate runs them. The MCP image is built
+      # FROM the dev image, which sits in the local Docker, not on the buildx container
+      # builder: build with the default (docker driver) builder.
+      - name: MCP server (lint, typecheck, unit tests)
+        run: |
+          docker buildx use default
+          ./x mcp lint
+          ./x mcp typecheck
+          ./x mcp test -q
+      - name: MCP server (clean install with pipx and uvx)
+        run: ./x mcp install
+      # Written only by runs on main (see the header comment): never by a pull request.
+      - name: Save the pnpm store
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-results-e2e
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-stack:
+    name: End-to-end (Playwright, production images behind Caddy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/images
+        with:
+          dev: "true"
+          api: "true"
+          web: "true"
+      # pnpm's store and corepack's pnpm live in frontend/.pnpm-store (see ./x fe).
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+          restore-keys: pnpm-
+      - name: End-to-end (Playwright, production images behind Caddy)
+        run: ./x e2e-stack
+      # Written only by runs on main (see the header comment): never by a pull request.
+      - name: Save the pnpm store
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-results-e2e-stack
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  audit:
+    name: Dependency audit and licences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/images
+        with:
+          dev: "true"
+      # pnpm's store and corepack's pnpm live in frontend/.pnpm-store (see ./x fe).
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+          restore-keys: pnpm-
+      - name: Dependency audit and licences (pip-audit, pnpm audit, no GPL/AGPL)
+        run: ./x audit
+      # Written only by runs on main (see the header comment): never by a pull request.
+      - name: Save the pnpm store
+        if: success() && github.event_name != 'pull_request'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/.pnpm-store
+          key: pnpm-${{ hashFiles('frontend/pnpm-lock.yaml', 'frontend/package.json') }}
+
+  ci-ok:
+    name: All checks passed
+    if: always()
+    needs: [scan, backend, static, e2e, e2e-stack, audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded (skipped and cancelled count as failed)
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || { echo "a job did not succeed" >&2; exit 1; }
+          done

@@ -1,0 +1,56 @@
+# Secret scan settings (gitleaks, run by CI and by .pre-commit-config.yaml).
+#
+# Nine values in test and sample files look like secrets to the generic-api-key rule. Each was
+# read by hand: made-up passwords and keys in tests, a sample token in a Storybook story (the
+# API answers 401 to it), and a public dataset share key that the dataset's own page publishes.
+# None is a credential.
+#
+# Each entry allows ONE exact value in ONE exact file (both must match), so a new secret in
+# those files, or the same value anywhere else, is still reported. The entries do not depend on
+# commits, so they hold for any history, including a single-commit one.
+title = "Open-Span-03 gitleaks"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "made-up camera password in a test"
+condition = "AND"
+paths = ['''^backend/tests/integration/test_camera_sources\.py$''']
+regexes = ['''^wrong-pass-123$''']
+
+[[allowlists]]
+description = "made-up webhook secret in a test"
+condition = "AND"
+paths = ['''^backend/tests/unit/test_alerts\.py$''']
+regexes = ['''^whsec-test-0123456789$''']
+
+[[allowlists]]
+description = "made-up password in a test"
+condition = "AND"
+paths = ['''^backend/tests/unit/test_security_secrets\.py$''']
+regexes = ['''^S3cretPw99xyz$''']
+
+[[allowlists]]
+description = "made-up provider key in a test"
+condition = "AND"
+paths = ['''^backend/tests/unit/test_providers\.py$''']
+regexes = ['''^sk-test-0123456789$''']
+
+[[allowlists]]
+description = "made-up link tokens in a test"
+condition = "AND"
+paths = ['''^backend/tests/unit/test_network_links\.py$''']
+regexes = ['''^abcdefghijklmnop[12]$''']
+
+[[allowlists]]
+description = "public dataset share key, published by the dataset's own page (two bench manifests)"
+condition = "AND"
+paths = ['''^bench/spanbench/datasets/manifests/(events-)?security\.json$''']
+regexes = ['''^AGD10QS6Tf7zSJPnti9UfCQ$''']
+
+[[allowlists]]
+description = "sample API token in a Storybook story (not a real token)"
+condition = "AND"
+paths = ['''^frontend/src/stories/Settings\.stories\.tsx$''']
+regexes = ['''^osp_3fA9_tJ8bq2LwV0yXc7nM4pR1sK6dH5gF$''']

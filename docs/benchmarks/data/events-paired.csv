@@ -1,0 +1,4 @@
+b,a,cell,half,clips_new_only,clips,beats,acc_a,acc_b,diff_b_minus_a,diff_lo,diff_hi,only_a,only_b,mcnemar_p_beats
+zwz2,d4b512,security,report,True,34,4538,0.8530,0.7964,-0.0566,-0.1111,-0.0007,521,264,0.0000
+d4b256,d4b512,security,report,True,34,4538,0.8530,0.8400,-0.0130,-0.0237,-0.0029,122,63,0.0000
+d4b256,d4b512,robot,report,True,40,1796,0.6615,0.6609,-0.0006,-0.0140,0.0125,48,47,1.0000

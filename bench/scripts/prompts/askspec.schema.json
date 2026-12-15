@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "probe", "options", "target", "cadence_hz", "context", "aggregate", "abstain_below", "escalate", "alert"],
+  "properties": {
+    "kind": {"type": "string", "enum": ["bool", "count", "choice"]},
+    "probe": {"type": "string", "minLength": 5, "maxLength": 200},
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "key", "description"],
+        "properties": {
+          "label": {"type": "string", "pattern": "^[A-X]$"},
+          "key": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$"},
+          "description": {"type": "string", "minLength": 2, "maxLength": 160}
+        }
+      }
+    },
+    "target": {"type": "string", "minLength": 2, "maxLength": 80},
+    "cadence_hz": {"type": "number", "minimum": 0.1, "maximum": 5},
+    "context": {"type": "string", "enum": ["frame", "window"]},
+    "aggregate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "enter_p", "exit_p", "enter_beats", "exit_beats", "latch"],
+      "properties": {
+        "type": {"type": "string", "enum": ["hysteresis", "mode"]},
+        "enter_p": {"type": "number", "minimum": 0.5, "maximum": 0.99},
+        "exit_p": {"type": "number", "minimum": 0.01, "maximum": 0.9},
+        "enter_beats": {"type": "integer", "minimum": 1, "maximum": 20},
+        "exit_beats": {"type": "integer", "minimum": 1, "maximum": 20},
+        "latch": {"type": "boolean"}
+      }
+    },
+    "abstain_below": {"type": "number", "minimum": 0, "maximum": 0.95},
+    "escalate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on_transition", "low_confidence_streak"],
+      "properties": {
+        "on_transition": {"type": "boolean"},
+        "low_confidence_streak": {"type": "integer", "minimum": 1, "maximum": 50}
+      }
+    },
+    "alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "min_duration_s", "cooldown_s"],
+      "properties": {
+        "on": {"type": "string", "maxLength": 32},
+        "min_duration_s": {"type": "number", "minimum": 0, "maximum": 3600},
+        "cooldown_s": {"type": "number", "minimum": 0, "maximum": 86400}
+      }
+    }
+  }
+}

@@ -1,0 +1,280 @@
+{
+ "request": {
+  "cache_prompt": true,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  },
+  "id_slot": 0,
+  "logprobs": true,
+  "max_tokens": 1,
+  "messages": [
+   {
+    "content": "You watch one camera frame and answer one decision task about it. The task is JSON with a state, a question and lettered options. Reply with the letter of the single best option and nothing else.",
+    "role": "system"
+   },
+   {
+    "content": [
+     {
+      "image_url": {
+       "url": "data:image/jpeg;base64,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"
+      },
+      "type": "image_url"
+     }
+    ],
+    "role": "user"
+   },
+   {
+    "content": "{\"state\":\"watching a live camera\",\"question\":\"Which object class best describes the main subject?\",\"options\":[{\"label\":\"A\",\"key\":\"class_0\",\"description\":\"object class number 0\"},{\"label\":\"B\",\"key\":\"class_1\",\"description\":\"object class number 1\"},{\"label\":\"C\",\"key\":\"class_2\",\"description\":\"object class number 2\"},{\"label\":\"D\",\"key\":\"class_3\",\"description\":\"object class number 3\"},{\"label\":\"E\",\"key\":\"class_4\",\"description\":\"object class number 4\"},{\"label\":\"F\",\"key\":\"class_5\",\"description\":\"object class number 5\"},{\"label\":\"G\",\"key\":\"class_6\",\"description\":\"object class number 6\"},{\"label\":\"H\",\"key\":\"class_7\",\"description\":\"object class number 7\"},{\"label\":\"I\",\"key\":\"class_8\",\"description\":\"object class number 8\"},{\"label\":\"J\",\"key\":\"class_9\",\"description\":\"object class number 9\"},{\"label\":\"K\",\"key\":\"class_10\",\"description\":\"object class number 10\"},{\"label\":\"L\",\"key\":\"class_11\",\"description\":\"object class number 11\"},{\"label\":\"M\",\"key\":\"class_12\",\"description\":\"object class number 12\"},{\"label\":\"N\",\"key\":\"class_13\",\"description\":\"object class number 13\"},{\"label\":\"O\",\"key\":\"class_14\",\"description\":\"object class number 14\"},{\"label\":\"P\",\"key\":\"class_15\",\"description\":\"object class number 15\"},{\"label\":\"Q\",\"key\":\"class_16\",\"description\":\"object class number 16\"},{\"label\":\"R\",\"key\":\"class_17\",\"description\":\"object class number 17\"},{\"label\":\"S\",\"key\":\"class_18\",\"description\":\"object class number 18\"},{\"label\":\"T\",\"key\":\"class_19\",\"description\":\"object class number 19\"},{\"label\":\"U\",\"key\":\"class_20\",\"description\":\"object class number 20\"},{\"label\":\"V\",\"key\":\"class_21\",\"description\":\"object class number 21\"},{\"label\":\"W\",\"key\":\"class_22\",\"description\":\"object class number 22\"},{\"label\":\"X\",\"key\":\"class_23\",\"description\":\"object class number 23\"}]}",
+    "role": "user"
+   }
+  ],
+  "temperature": 0,
+  "top_logprobs": 24
+ },
+ "response": {
+  "choices": [
+   {
+    "finish_reason": "length",
+    "index": 0,
+    "logprobs": {
+     "content": [
+      {
+       "bytes": [
+        123,
+        34
+       ],
+       "id": 4754,
+       "logprob": -1.1150283813476562,
+       "token": "{\"",
+       "top_logprobs": [
+        {
+         "bytes": [
+          123,
+          34
+         ],
+         "id": 4754,
+         "logprob": -1.1150283813476562,
+         "token": "{\""
+        },
+        {
+         "bytes": [
+          66
+         ],
+         "id": 33,
+         "logprob": -1.699316143989563,
+         "token": "B"
+        },
+        {
+         "bytes": [
+          65
+         ],
+         "id": 32,
+         "logprob": -1.7505818605422974,
+         "token": "A"
+        },
+        {
+         "bytes": [
+          68
+         ],
+         "id": 35,
+         "logprob": -2.497499704360962,
+         "token": "D"
+        },
+        {
+         "bytes": [
+          67
+         ],
+         "id": 34,
+         "logprob": -2.5442066192626953,
+         "token": "C"
+        },
+        {
+         "bytes": [
+          74
+         ],
+         "id": 41,
+         "logprob": -2.918426513671875,
+         "token": "J"
+        },
+        {
+         "bytes": [
+          123
+         ],
+         "id": 90,
+         "logprob": -3.6457653045654297,
+         "token": "{"
+        },
+        {
+         "bytes": [
+          73
+         ],
+         "id": 40,
+         "logprob": -4.303825378417969,
+         "token": "I"
+        },
+        {
+         "bytes": [
+          71
+         ],
+         "id": 38,
+         "logprob": -4.605764389038086,
+         "token": "G"
+        },
+        {
+         "bytes": [
+          70
+         ],
+         "id": 37,
+         "logprob": -4.712671279907227,
+         "token": "F"
+        },
+        {
+         "bytes": [
+          69
+         ],
+         "id": 36,
+         "logprob": -4.733255386352539,
+         "token": "E"
+        },
+        {
+         "bytes": [
+          72
+         ],
+         "id": 39,
+         "logprob": -5.059337615966797,
+         "token": "H"
+        },
+        {
+         "bytes": [
+          76
+         ],
+         "id": 43,
+         "logprob": -5.148000717163086,
+         "token": "L"
+        },
+        {
+         "bytes": [
+          87
+         ],
+         "id": 54,
+         "logprob": -5.18147087097168,
+         "token": "W"
+        },
+        {
+         "bytes": [
+          84
+         ],
+         "id": 51,
+         "logprob": -5.532264709472656,
+         "token": "T"
+        },
+        {
+         "bytes": [
+          79
+         ],
+         "id": 46,
+         "logprob": -6.146053314208984,
+         "token": "O"
+        },
+        {
+         "bytes": [
+          77
+         ],
+         "id": 44,
+         "logprob": -6.48341178894043,
+         "token": "M"
+        },
+        {
+         "bytes": [
+          83
+         ],
+         "id": 50,
+         "logprob": -6.697826385498047,
+         "token": "S"
+        },
+        {
+         "bytes": [
+          82
+         ],
+         "id": 49,
+         "logprob": -6.744062423706055,
+         "token": "R"
+        },
+        {
+         "bytes": [
+          75
+         ],
+         "id": 42,
+         "logprob": -7.050878524780273,
+         "token": "K"
+        },
+        {
+         "bytes": [
+          123,
+          84
+         ],
+         "id": 73424,
+         "logprob": -7.415121078491211,
+         "token": "{T"
+        },
+        {
+         "bytes": [
+          123,
+          39
+         ],
+         "id": 13215,
+         "logprob": -7.491815567016602,
+         "token": "{'"
+        },
+        {
+         "bytes": [
+          81
+         ],
+         "id": 48,
+         "logprob": -7.530794143676758,
+         "token": "Q"
+        },
+        {
+         "bytes": [
+          78
+         ],
+         "id": 45,
+         "logprob": -7.882768630981445,
+         "token": "N"
+        }
+       ]
+      }
+     ]
+    },
+    "message": {
+     "content": "{\"",
+     "role": "assistant"
+    }
+   }
+  ],
+  "created": 1796751728,
+  "id": "chatcmpl-DnPz66Lgbkq1rRrUE1tmpoI0n8InDQDM",
+  "model": "Qwen3.5-2B-Q4_K_M.gguf",
+  "object": "chat.completion",
+  "system_fingerprint": "b1-1579b02",
+  "timings": {
+   "cache_n": 287,
+   "predicted_ms": 0.001,
+   "predicted_n": 1,
+   "predicted_per_second": 0.0,
+   "predicted_per_token_ms": 0.0,
+   "prompt_ms": 108.132,
+   "prompt_n": 496,
+   "prompt_per_second": 4586.986276032997,
+   "prompt_per_token_ms": 0.21800806451612903
+  },
+  "usage": {
+   "completion_tokens": 1,
+   "prompt_tokens": 783,
+   "prompt_tokens_details": {
+    "cached_tokens": 287
+   },
+   "total_tokens": 784
+  }
+ }
+}

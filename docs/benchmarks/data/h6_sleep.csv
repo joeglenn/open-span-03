@@ -1,0 +1,4 @@
+model,idle_setting_s,sleeping_after_s,gtt_awake_mib,gtt_asleep_mib,gtt_released_mib,rss_awake_mib,rss_asleep_mib,decision_awake_ms,wake_first_decision_ms,next_decision_ms
+qwen3.5-2b,10.0,10.0,18109,15738,2371,402,404,221.8,1048.3,218.1
+qwen3.5-2b,10.0,10.1,18109,15738,2371,454,454,206.1,1025.2,202.9
+qwen3.5-2b,10.0,10.0,18109,15738,2371,489,489,204.2,1020.8,201.9

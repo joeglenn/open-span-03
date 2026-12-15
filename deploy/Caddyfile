@@ -1,0 +1,78 @@
+# Open-Span-03 web front: the single-page app, plus a reverse proxy to the API.
+# Plain HTTP on :8080 inside the container; put a TLS proxy in front for HTTPS and set
+# OPENSPAN03_COOKIE_SECURE=true then.
+{
+	admin off
+	auto_https off
+	persist_config off
+	log {
+		output stdout
+		format json
+	}
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		# The app loads only its own scripts, styles, fonts and images, and talks only
+		# to its own origin (HTTP and WebSocket).
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		# The app captures the webcam and the screen itself (the webcam and screen
+		# sharing sources); everything else stays off.
+		Permissions-Policy "camera=(self), display-capture=(self), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+	}
+
+	@api path /api/* /ws/* /healthz /readyz /metrics
+	# Video uploads stream through with a larger cap: the API enforces
+	# OPENSPAN03_MAX_UPLOAD_BYTES (default 2 GiB of video) while it writes to disk; this
+	# leaves room for the multipart framing. Raise both together.
+	@upload {
+		method POST
+		path /api/v1/uploads
+	}
+	handle @upload {
+		request_body {
+			max_size 2100MiB
+		}
+		reverse_proxy {$OPENSPAN03_API_UPSTREAM:api:8000}
+	}
+	handle @api {
+		# JSON requests are small; the API enforces the same cap (OPENSPAN03_MAX_BODY_BYTES).
+		request_body {
+			max_size 1MiB
+		}
+		# Caddy sets X-Forwarded-For to the address the client connected from and drops
+		# any the client sent; the API trusts this header from the compose network only.
+		reverse_proxy {$OPENSPAN03_API_UPSTREAM:api:8000}
+	}
+
+	# A body over the cap gets the API's problem document, not an empty 413. The upload route
+	# has its own cap (2100 MiB = 2202009600 bytes, a little over the API's 2 GiB for the
+	# multipart framing), so its 413 names that figure, not the 1 MiB of the JSON routes.
+	handle_errors 413 {
+		header Content-Type application/problem+json
+		@upload_too_large {
+			method POST
+			path /api/v1/uploads
+		}
+		respond @upload_too_large `{"type":"urn:openspan03:problem:upload.too_large","title":"Upload too large","status":413,"code":"upload.too_large","detail":"an upload may have at most 2202009600 bytes (2100 MiB)"}` 413
+		respond `{"type":"urn:openspan03:problem:upload.too_large","title":"Upload too large","status":413,"code":"upload.too_large","detail":"the request body may have at most 1048576 bytes"}` 413
+	}
+
+	handle {
+		root * /srv
+		# Hashed build assets never change; everything else is revalidated.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

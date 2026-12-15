@@ -1,0 +1,63 @@
+[project]
+name = "openspan03-mcp"
+version = "1.0.0"
+description = "MCP server for Open-Span-03: let an AI agent add streams, ask questions, wait for answers and read frames. Unofficial: not affiliated with Respan, the maker of Span-03."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp==1.30.0",
+    "httpx==0.29.0",
+    "websockets==17.4",
+    "pillow==13.0.0",
+    "uvicorn>=0.32",
+]
+
+[project.scripts]
+openspan03-mcp = "openspan03_mcp.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openspan03_mcp"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "C4", "ANN", "ASYNC"]
+ignore = ["ANN401", "E501", "N818"]  # E501: the formatter owns line length (long docstrings are tool text)
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN", "S105", "S106", "S104", "PT018", "S603", "S607", "SLF001", "ASYNC"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+files = ["src", "tests"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit"]
+pythonpath = ["src", "."]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

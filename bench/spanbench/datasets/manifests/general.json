@@ -1,0 +1,727 @@
+{
+ "source": "Pexels",
+ "license": "Pexels License (https://www.pexels.com/license/)",
+ "download": "https://www.pexels.com/download/video/{id}/",
+ "clips": [
+  {
+   "clip_id": "gen000",
+   "topic": "looking",
+   "pexels_id": 8788559,
+   "page": "https://www.pexels.com/video/woman-opening-her-laptop-in-a-sofa-8788559/",
+   "title": "Woman Opening Her Laptop In a Sofa",
+   "creator": "Darina Belonogova",
+   "creator_url": "https://www.pexels.com/@darina-belonogova/",
+   "file_url": "https://videos.pexels.com/video-files/8788559/8788559-hd_720_1280_25fps.mp4",
+   "sha256": "f367713e42b792a06a9f86805782081d1efe2a2897f9bee4d47d04d9efd4e5d5",
+   "size": 2080958,
+   "media": {
+    "duration_ms": 13520,
+    "frames": 338,
+    "fps": 25.0,
+    "width": 720,
+    "height": 1280
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is the person looking at the camera?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 845,
+     "truth": "no",
+     "note": "she looks down at the laptop"
+    },
+    {
+     "t_ms": 7605,
+     "truth": "no",
+     "note": "she looks down at the laptop"
+    },
+    {
+     "t_ms": 12675,
+     "truth": "no",
+     "note": "she looks down at the laptop"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen001",
+   "topic": "below_a",
+   "pexels_id": 28712876,
+   "page": "https://www.pexels.com/video/aerial-view-over-lush-green-forests-in-summer-28712876/",
+   "title": "Aerial View Over Lush Green Forests in Summer",
+   "creator": "Sascha Weber",
+   "creator_url": "https://www.pexels.com/@buxteh/",
+   "file_url": "https://videos.pexels.com/video-files/28712876/12458586_1280_720_60fps.mp4",
+   "sha256": "261bf4f3ddbfaaf12f58c94f3c8e8fe04383e8c907488687acc9693e472fe5f1",
+   "size": 49772320,
+   "media": {
+    "duration_ms": 16516,
+    "frames": 990,
+    "fps": 59.942,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "choice",
+    "question": "What is below the camera?",
+    "options": [
+     "forest",
+     "field",
+     "sand",
+     "snow",
+     "water",
+     "city"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 1000,
+     "truth": "forest",
+     "note": "a field is visible at the edge from about 5 s; forest covers most of the frame"
+    },
+    {
+     "t_ms": 5000,
+     "truth": "forest",
+     "note": "a field is visible at the edge from about 5 s; forest covers most of the frame"
+    },
+    {
+     "t_ms": 9000,
+     "truth": "forest",
+     "note": "a field is visible at the edge from about 5 s; forest covers most of the frame"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen002",
+   "topic": "below_b",
+   "pexels_id": 9191789,
+   "page": "https://www.pexels.com/video/aerial-footage-of-a-park-covered-with-snow-9191789/",
+   "title": "Aerial Footage of a Park Covered with Snow",
+   "creator": "Ashish Sharma",
+   "creator_url": "https://www.pexels.com/@ashish-sharma-94106106/",
+   "file_url": "https://videos.pexels.com/video-files/9191789/9191789-hd_1280_720_30fps.mp4",
+   "sha256": "e2a4376f9e4f5b4cb7d4a3bfa6e42d33a8760a028c742b24690fc5effc398f37",
+   "size": 2847534,
+   "media": {
+    "duration_ms": 9276,
+    "frames": 278,
+    "fps": 29.97,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "choice",
+    "question": "What is below the camera?",
+    "options": [
+     "forest",
+     "field",
+     "sand",
+     "snow",
+     "water",
+     "city"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 579,
+     "truth": "snow",
+     "note": "snow-covered park"
+    },
+    {
+     "t_ms": 4058,
+     "truth": "snow",
+     "note": "snow-covered park"
+    },
+    {
+     "t_ms": 8696,
+     "truth": "snow",
+     "note": "snow-covered park"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen003",
+   "topic": "vehicle",
+   "pexels_id": 36330662,
+   "page": "https://www.pexels.com/video/cars-passing-on-suburban-road-in-autumn-36330662/",
+   "title": "Cars Passing on Suburban Road in Autumn",
+   "creator": "SHOX ART",
+   "creator_url": "https://www.pexels.com/@shox/",
+   "file_url": "https://videos.pexels.com/video-files/36330662/15408927_1280_720_24fps.mp4",
+   "sha256": "5d0f1b693cc8848349242edfe00dad1ef09a810f5fa1af446b559372c57c0193",
+   "size": 5820096,
+   "media": {
+    "duration_ms": 22522,
+    "frames": 540,
+    "fps": 23.977,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "choice",
+    "question": "Which vehicle is passing?",
+    "options": [
+     "none",
+     "car",
+     "motorbike",
+     "tricycle",
+     "bus",
+     "truck",
+     "bicycle"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 1407,
+     "truth": "car",
+     "note": "static camera; a silver car passes at the start"
+    },
+    {
+     "t_ms": 4222,
+     "truth": "none",
+     "note": "static camera; a silver car passes at the start"
+    },
+    {
+     "t_ms": 7038,
+     "truth": "none",
+     "note": "static camera; a silver car passes at the start"
+    },
+    {
+     "t_ms": 12668,
+     "truth": "none",
+     "note": "static camera; a silver car passes at the start"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen004",
+   "topic": "holding_food",
+   "pexels_id": 8216949,
+   "page": "https://www.pexels.com/video/a-student-eating-her-sandwich-8216949/",
+   "title": "A Student Eating Her Sandwich",
+   "creator": "Polina Tankilevitch",
+   "creator_url": "https://www.pexels.com/@polina-tankilevitch/",
+   "file_url": "https://videos.pexels.com/video-files/8216949/8216949-hd_720_1280_25fps.mp4",
+   "sha256": "75521a6cf26fec2ca84fb9e475263c438a73e1087896eebe4b02194ecd9fb674",
+   "size": 3450080,
+   "media": {
+    "duration_ms": 9960,
+    "frames": 249,
+    "fps": 25.0,
+    "width": 720,
+    "height": 1280
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is she holding food?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 622,
+     "truth": "yes",
+     "note": "sandwich in her hand"
+    },
+    {
+     "t_ms": 4357,
+     "truth": "yes",
+     "note": "sandwich in her hand"
+    },
+    {
+     "t_ms": 8092,
+     "truth": "yes",
+     "note": "sandwich in her hand"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen005",
+   "topic": "motorbike",
+   "pexels_id": 3723534,
+   "page": "https://www.pexels.com/video/motorcycles-passing-by-3723534/",
+   "title": "Motorcycles Passing By",
+   "creator": "K",
+   "creator_url": "https://www.pexels.com/@kelly/",
+   "file_url": "https://videos.pexels.com/video-files/3723534/3723534-uhd_4096_2160_24fps.mp4",
+   "sha256": "d678d586b9392d0cf430be5c20934425972805e156ded0fa1e7782add8025a2f",
+   "size": 32008710,
+   "media": {
+    "duration_ms": 15125,
+    "frames": 363,
+    "fps": 24.0,
+    "width": 4096,
+    "height": 2160
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is a motorbike in view?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 945,
+     "truth": "yes",
+     "note": "motorbikes on the road, close or in the distance"
+    },
+    {
+     "t_ms": 2835,
+     "truth": "yes",
+     "note": "motorbikes on the road, close or in the distance"
+    },
+    {
+     "t_ms": 14179,
+     "truth": "yes",
+     "note": "motorbikes on the road, close or in the distance"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen006",
+   "topic": "person_snow",
+   "pexels_id": 6615838,
+   "page": "https://www.pexels.com/video/drone-footage-of-a-woman-walking-in-snow-6615838/",
+   "title": "Drone Footage of a Woman Walking in Snow",
+   "creator": "Yan Krukau",
+   "creator_url": "https://www.pexels.com/@yankrukov/",
+   "file_url": "https://videos.pexels.com/video-files/6615838/6615838-hd_1280_720_25fps.mp4",
+   "sha256": "21900ed5cd960f8d43e634099123178be32f3423afcea5aa1758f883bd5700c2",
+   "size": 4755074,
+   "media": {
+    "duration_ms": 13320,
+    "frames": 333,
+    "fps": 25.0,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is there a person?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 832,
+     "truth": "yes",
+     "note": "one small person walking in the snow"
+    },
+    {
+     "t_ms": 5827,
+     "truth": "yes",
+     "note": "one small person walking in the snow"
+    },
+    {
+     "t_ms": 12487,
+     "truth": "yes",
+     "note": "one small person walking in the snow"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen007",
+   "topic": "streetlights",
+   "pexels_id": 36827833,
+   "page": "https://www.pexels.com/video/city-sunset-traffic-timelapse-on-urban-highway-36827833/",
+   "title": "City Sunset Traffic Timelapse on Urban Highway",
+   "creator": "Ivan Chumak",
+   "creator_url": "https://www.pexels.com/@iohichu/",
+   "file_url": "https://videos.pexels.com/video-files/36827833/15603539_1280_720_24fps.mp4",
+   "sha256": "b7a95fc8f3b963c7c744c62b675f2e7a31bdcc25370b669a6fbd7cbcc456e8ae",
+   "size": 16538699,
+   "media": {
+    "duration_ms": 70875,
+    "frames": 1701,
+    "fps": 24.0,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Are the street lights on?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 5080,
+     "truth": "no",
+     "note": "dusk timelapse: lamps off in the first part, lit later"
+    },
+    {
+     "t_ms": 15242,
+     "truth": "no",
+     "note": "dusk timelapse: lamps off in the first part, lit later"
+    },
+    {
+     "t_ms": 55888,
+     "truth": "yes",
+     "note": "dusk timelapse: lamps off in the first part, lit later"
+    },
+    {
+     "t_ms": 66049,
+     "truth": "yes",
+     "note": "dusk timelapse: lamps off in the first part, lit later"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen008",
+   "topic": "howmany_people",
+   "pexels_id": 11024368,
+   "page": "https://www.pexels.com/video/two-people-walking-in-winter-seen-from-above-11024368/",
+   "title": "Two People Walking in Winter Seen From Above",
+   "creator": "Ruvim M",
+   "creator_url": "https://www.pexels.com/@digitech/",
+   "file_url": "https://videos.pexels.com/video-files/11024368/11024368-hd_720_1280_24fps.mp4",
+   "sha256": "3d2c1478226640bfd8354cccfede234b3b6b61badf8e9652a72afaee60a6fd05",
+   "size": 8224122,
+   "media": {
+    "duration_ms": 25275,
+    "frames": 606,
+    "fps": 23.976,
+    "width": 720,
+    "height": 1280
+   },
+   "ask": {
+    "kind": "count",
+    "question": "How many people are there?",
+    "options": []
+   },
+   "moments": [
+    {
+     "t_ms": 1579,
+     "truth": "2",
+     "note": "two people walking together, seen from above"
+    },
+    {
+     "t_ms": 11057,
+     "truth": "2",
+     "note": "two people walking together, seen from above"
+    },
+    {
+     "t_ms": 20535,
+     "truth": "2",
+     "note": "two people walking together, seen from above"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen009",
+   "topic": "hands_keyboard",
+   "pexels_id": 7581246,
+   "page": "https://www.pexels.com/video/woman-typing-on-keyboard-7581246/",
+   "title": "Woman Typing On Keyboard",
+   "creator": "RDNE Stock project",
+   "creator_url": "https://www.pexels.com/@rdne/",
+   "file_url": "https://videos.pexels.com/video-files/7581246/7581246-hd_1280_720_30fps.mp4",
+   "sha256": "71d5da7d79451b93838740a8dfc3c5b885267e3ae067431ae581f0cbbdd4ece6",
+   "size": 2671669,
+   "media": {
+    "duration_ms": 8500,
+    "frames": 255,
+    "fps": 30.0,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Are both hands on the keyboard?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 531,
+     "truth": "yes"
+    },
+    {
+     "t_ms": 3718,
+     "truth": "yes"
+    },
+    {
+     "t_ms": 7968,
+     "truth": "yes"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen010",
+   "topic": "he_eating",
+   "pexels_id": 4731501,
+   "page": "https://www.pexels.com/video/a-man-eating-a-burger-4731501/",
+   "title": "A Man Eating a Burger",
+   "creator": "Artem Podrez",
+   "creator_url": "https://www.pexels.com/@artempodrez/",
+   "file_url": "https://videos.pexels.com/video-files/4731501/4731501-hd_1280_720_30fps.mp4",
+   "sha256": "85f4cf2b5842f552c1697a58e8ea3d054280c21b361bbb5f914fd20246c914c9",
+   "size": 3278403,
+   "media": {
+    "duration_ms": 10833,
+    "frames": 325,
+    "fps": 30.001,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is he eating?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 677,
+     "truth": "yes",
+     "note": "biting or chewing a burger held at his mouth"
+    },
+    {
+     "t_ms": 4739,
+     "truth": "yes",
+     "note": "biting or chewing a burger held at his mouth"
+    },
+    {
+     "t_ms": 8801,
+     "truth": "yes",
+     "note": "biting or chewing a burger held at his mouth"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen011",
+   "topic": "pet_eating",
+   "pexels_id": 6568965,
+   "page": "https://www.pexels.com/video/a-dog-eating-from-a-doggy-bowl-6568965/",
+   "title": "A Dog Eating from a Doggy Bowl",
+   "creator": "cottonbro studio",
+   "creator_url": "https://www.pexels.com/@cottonbro/",
+   "file_url": "https://videos.pexels.com/video-files/6568965/6568965-hd_720_1366_25fps.mp4",
+   "sha256": "a8e3ae317ad99215088ca41e555e561828f6071b43c929d8e6adc27e893eaf73",
+   "size": 9037827,
+   "media": {
+    "duration_ms": 32480,
+    "frames": 812,
+    "fps": 25.0,
+    "width": 720,
+    "height": 1366
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is it eating?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 2030,
+     "truth": "no",
+     "note": "t=2030: only a hand putting down the bowl, no dog in view"
+    },
+    {
+     "t_ms": 6090,
+     "truth": "yes",
+     "note": "t=2030: only a hand putting down the bowl, no dog in view"
+    },
+    {
+     "t_ms": 14210,
+     "truth": "yes",
+     "note": "t=2030: only a hand putting down the bowl, no dog in view"
+    },
+    {
+     "t_ms": 26390,
+     "truth": "yes",
+     "note": "t=2030: only a hand putting down the bowl, no dog in view"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen012",
+   "topic": "crowded",
+   "pexels_id": 27697943,
+   "page": "https://www.pexels.com/video/pedestrians-crossing-the-street-27697943/",
+   "title": "Pedestrians crossing the street",
+   "creator": "Çağrı KANMAZ",
+   "creator_url": "https://www.pexels.com/@cagrikanmaz/",
+   "file_url": "https://videos.pexels.com/video-files/27697943/12208077_720_1280_60fps.mp4",
+   "sha256": "78d2619a802fe9097aec52f4bbd88dc1636acde0282b75673ad3440c1a5a59aa",
+   "size": 11772398,
+   "media": {
+    "duration_ms": 11862,
+    "frames": 711,
+    "fps": 59.939,
+    "width": 720,
+    "height": 1280
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is the street crowded?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 741,
+     "truth": "yes",
+     "note": "dozens of pedestrians"
+    },
+    {
+     "t_ms": 5189,
+     "truth": "yes",
+     "note": "dozens of pedestrians"
+    },
+    {
+     "t_ms": 11120,
+     "truth": "yes",
+     "note": "dozens of pedestrians"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen013",
+   "topic": "camera",
+   "pexels_id": 7823391,
+   "page": "https://www.pexels.com/video/a-man-taking-pictures-using-a-dslr-camera-7823391/",
+   "title": "A Man Taking Pictures Using a DSLR Camera",
+   "creator": "George Pak",
+   "creator_url": "https://www.pexels.com/@george-pak/",
+   "file_url": "https://videos.pexels.com/video-files/7823391/7823391-hd_720_1280_60fps.mp4",
+   "sha256": "4bcc9b9a4e3c8ed678465a9069b93a7984fe917678488524d6e949cdbb2ae224",
+   "size": 4611454,
+   "media": {
+    "duration_ms": 14798,
+    "frames": 887,
+    "fps": 59.941,
+    "width": 720,
+    "height": 1280
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is a camera in view?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 924,
+     "truth": "yes",
+     "note": "he holds a DSLR"
+    },
+    {
+     "t_ms": 6474,
+     "truth": "yes",
+     "note": "he holds a DSLR"
+    },
+    {
+     "t_ms": 13873,
+     "truth": "yes",
+     "note": "he holds a DSLR"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen014",
+   "topic": "animals",
+   "pexels_id": 31965974,
+   "page": "https://www.pexels.com/video/two-fjord-horses-grazing-in-sunny-rural-field-31965974/",
+   "title": "Two Fjord Horses Grazing in Sunny Rural Field",
+   "creator": "Efrem Efre",
+   "creator_url": "https://www.pexels.com/@efrem-efre-2786187/",
+   "file_url": "https://videos.pexels.com/video-files/31965974/13621073_1280_720_25fps.mp4",
+   "sha256": "7da00fd3581ebe391bc9d8829136385a240e4cc982e1dc0ab3bf256632d55414",
+   "size": 4837928,
+   "media": {
+    "duration_ms": 11400,
+    "frames": 285,
+    "fps": 25.0,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "count",
+    "question": "How many animals are there?",
+    "options": []
+   },
+   "moments": [
+    {
+     "t_ms": 712,
+     "truth": "2",
+     "note": "two horses"
+    },
+    {
+     "t_ms": 4987,
+     "truth": "2",
+     "note": "two horses"
+    },
+    {
+     "t_ms": 9262,
+     "truth": "2",
+     "note": "two horses"
+    }
+   ]
+  },
+  {
+   "clip_id": "gen015",
+   "topic": "looking_b",
+   "pexels_id": 7413704,
+   "page": "https://www.pexels.com/video/a-woman-looking-and-smiling-at-the-camera-7413704/",
+   "title": "A Woman Looking and Smiling at the Camera",
+   "creator": "Kampus Production",
+   "creator_url": "https://www.pexels.com/@kampus/",
+   "file_url": "https://videos.pexels.com/video-files/7413704/7413704-hd_1280_720_25fps.mp4",
+   "sha256": "c95bd240a78262601b8ee9208da842227276a2fd069f344f56ebf1c1bbe6c408",
+   "size": 1877299,
+   "media": {
+    "duration_ms": 10200,
+    "frames": 255,
+    "fps": 25.0,
+    "width": 1280,
+    "height": 720
+   },
+   "ask": {
+    "kind": "bool",
+    "question": "Is the person looking at the camera?",
+    "options": [
+     "yes",
+     "no"
+    ]
+   },
+   "moments": [
+    {
+     "t_ms": 1912,
+     "truth": "yes"
+    },
+    {
+     "t_ms": 4462,
+     "truth": "yes"
+    },
+    {
+     "t_ms": 7012,
+     "truth": "yes"
+    }
+   ]
+  }
+ ]
+}

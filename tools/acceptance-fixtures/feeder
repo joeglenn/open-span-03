@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# A looping live feed (RTSP) of a moving scene for `tools/acceptance --live-url`, run on a
+# machine with Docker, NOT inside the project's compose stack: its own two containers and
+# network, all named accept-feed-*, nothing else touched.
+#
+#   feeder up [CLIP]   start the RTSP server and loop CLIP (default: the traffic demo clip)
+#   feeder cut         stop the publisher: the feed disappears (a camera cut)
+#   feeder restore     start the publisher again
+#   feeder down        remove both containers and the network
+#   feeder url         print the address to give to --live-url (host part: use the machine's own)
+#
+# Settings (environment): FEED_PORT (published RTSP port, default 8631), FEED_CLIP_DIR (required: the
+# directory holding the clip; the demo clips are fetched into the data directory's demos/), FEED_FFMPEG_IMAGE (an image with an ffmpeg that has the mpeg4 encoder: the
+# app's own image works), FEED_RTSP_IMAGE (a MediaMTX image). The encoder is the LGPL-safe
+# native mpeg4 one; the loop restarts the publisher after a clip end, so a cut is a stop of
+# the publisher only.
+set -euo pipefail
+
+PORT="${FEED_PORT:-8631}"
+NET=accept-feed-net
+RTSP=accept-feed-rtsp
+PUB=accept-feed-ffmpeg
+RTSP_IMAGE="${FEED_RTSP_IMAGE:-bluenviron/mediamtx:1.22.1}"
+FFMPEG_IMAGE="${FEED_FFMPEG_IMAGE:?set FEED_FFMPEG_IMAGE (an image with ffmpeg, e.g. the app image)}"
+CLIP_DIR="${FEED_CLIP_DIR:?set FEED_CLIP_DIR (the directory with the clip)}"
+
+cmd="${1:-}"
+case "$cmd" in
+  up)
+    clip="${2:-traffic-v1.webm}"
+    docker network inspect "$NET" > /dev/null 2>&1 || docker network create "$NET" > /dev/null
+    docker rm -f "$RTSP" "$PUB" > /dev/null 2>&1 || true
+    docker run -d --name "$RTSP" --network "$NET" --cpus 0.5 --memory 128m \
+      -p "${PORT}:8554" -e MTX_RTMP=no -e MTX_HLS=no -e MTX_WEBRTC=no -e MTX_SRT=no \
+      "$RTSP_IMAGE" > /dev/null
+    sleep 2
+    docker run -d --name "$PUB" --network "$NET" --cpus 1 --memory 256m \
+      -v "${CLIP_DIR}:/clips:ro" --entrypoint sh "$FFMPEG_IMAGE" -c "
+        while true; do
+          ffmpeg -hide_banner -loglevel error -threads 2 -re -stream_loop -1 -i /clips/${clip} \
+            -map 0:v:0 -an -vf scale=640:-2,fps=10 -c:v mpeg4 -q:v 5 -g 20 \
+            -f rtsp -rtsp_transport tcp rtsp://${RTSP}:8554/cam
+          sleep 1
+        done" > /dev/null
+    echo "feed started on port ${PORT}"
+    ;;
+  cut) docker stop "$PUB" > /dev/null; echo "feed cut" ;;
+  restore) docker start "$PUB" > /dev/null; echo "feed restored" ;;
+  down)
+    docker rm -f "$PUB" "$RTSP" > /dev/null 2>&1 || true
+    docker network rm "$NET" > /dev/null 2>&1 || true
+    echo "feed removed"
+    ;;
+  url) echo "rtsp://<this machine>:${PORT}/cam" ;;
+  *) echo "usage: feeder up [CLIP] | cut | restore | down | url" >&2; exit 2 ;;
+esac

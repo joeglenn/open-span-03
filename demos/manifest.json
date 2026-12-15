@@ -1,0 +1,1572 @@
+{
+  "version": 1,
+  "max_total_bytes": 300000000,
+  "templates": [
+    {
+      "id": "wildlife",
+      "name": "Wildlife camera trap",
+      "category": "wildlife",
+      "description": "Garden camera traps: which animal, how many, and whether a person walks past. 27 trigger photos (9 sequences, mostly daylight), each held 1.5 s.",
+      "cadence_preset": "balanced",
+      "asks": [
+        {
+          "question": "Which animal is in view?",
+          "spec": {
+            "kind": "choice",
+            "probe": "Which animal is in this camera-trap image?",
+            "options": [
+              {
+                "label": "A",
+                "key": "coyote",
+                "description": "A coyote."
+              },
+              {
+                "label": "B",
+                "key": "deer",
+                "description": "A deer."
+              },
+              {
+                "label": "C",
+                "key": "raccoon",
+                "description": "A raccoon."
+              },
+              {
+                "label": "D",
+                "key": "rabbit",
+                "description": "A rabbit."
+              },
+              {
+                "label": "E",
+                "key": "squirrel",
+                "description": "A squirrel."
+              },
+              {
+                "label": "F",
+                "key": "bobcat",
+                "description": "A bobcat."
+              },
+              {
+                "label": "G",
+                "key": "dog",
+                "description": "A dog."
+              },
+              {
+                "label": "H",
+                "key": "bird",
+                "description": "A bird."
+              },
+              {
+                "label": "I",
+                "key": "none",
+                "description": "No animal in view."
+              },
+              {
+                "label": "J",
+                "key": "something_else",
+                "description": "Something not listed above."
+              },
+              {
+                "label": "K",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "animal",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "majority",
+              "window": 3,
+              "min_votes": 2
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "localize": {
+              "detect_hz": null,
+              "heatmap": true,
+              "small": true,
+              "count_source": null
+            }
+          },
+          "expect": {
+            "measured": true,
+            "cell": "wildlife choice",
+            "accuracy": {
+              "qwen3.5-2b": 61.0,
+              "decision-4b@it512": 68.6,
+              "decision-4b@it256": 63.8
+            },
+            "n": 105,
+            "note": "Same photos as the eval set. Night (infrared) photos: 42.9 % / 53.1 % / 49.0 % (n 49); small animals: 21.7 % (n 23) at all three."
+          }
+        },
+        {
+          "question": "How many animals are visible?",
+          "spec": {
+            "kind": "count",
+            "probe": "How many animals are visible? People do not count.",
+            "options": [
+              {
+                "label": "A",
+                "key": "0",
+                "description": "None."
+              },
+              {
+                "label": "B",
+                "key": "1",
+                "description": "1."
+              },
+              {
+                "label": "C",
+                "key": "2",
+                "description": "2."
+              },
+              {
+                "label": "D",
+                "key": "3",
+                "description": "3."
+              },
+              {
+                "label": "E",
+                "key": "4",
+                "description": "4."
+              },
+              {
+                "label": "F",
+                "key": "5",
+                "description": "5."
+              },
+              {
+                "label": "G",
+                "key": "6",
+                "description": "6."
+              },
+              {
+                "label": "H",
+                "key": "7",
+                "description": "7."
+              },
+              {
+                "label": "I",
+                "key": "8",
+                "description": "8."
+              },
+              {
+                "label": "J",
+                "key": "9",
+                "description": "9."
+              },
+              {
+                "label": "K",
+                "key": "10",
+                "description": "10."
+              },
+              {
+                "label": "L",
+                "key": "11_plus",
+                "description": "More than 10."
+              },
+              {
+                "label": "M",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "animal",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "median",
+              "window": 3
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "wildlife count",
+            "accuracy": {
+              "qwen3.5-2b": 69.5,
+              "decision-4b@it512": 79.0,
+              "decision-4b@it256": 75.2
+            },
+            "n": 105,
+            "note": "Exact count against MegaDetector boxes; night photos 61.2 % / 63.3 % / 59.2 %."
+          }
+        },
+        {
+          "question": "Is a person visible?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is a person visible?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "person",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.5,
+              "exit_p": 0.1,
+              "enter_beats": 1,
+              "exit_beats": 3,
+              "latch": false,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "wildlife yes/no",
+            "accuracy": {
+              "qwen3.5-2b": 100.0,
+              "decision-4b@it512": 100.0,
+              "decision-4b@it256": 100.0
+            },
+            "n": 105,
+            "note": "Only one person appears in the whole data set; 12 of the 105 labels are yes."
+          }
+        },
+        {
+          "question": "Has a deer visited?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is a deer in view?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "deer",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.7,
+              "exit_p": 0.1,
+              "enter_beats": 2,
+              "exit_beats": 3,
+              "latch": true,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "latch": {
+              "on": "yes",
+              "after": null
+            },
+            "notes": "Latched: set when a deer is seen and kept until the run is reset."
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured as a yes/no ask; the species choice cell above is the closest measurement."
+          }
+        }
+      ],
+      "clip": {
+        "file": "wildlife-v1.mp4",
+        "origin": "download",
+        "video": {
+          "codec": "mpeg4",
+          "width": 1280,
+          "height": 720,
+          "duration_s": 40.6
+        },
+        "build": {
+          "kind": "stills",
+          "hold_s": 1.5,
+          "width": 1280,
+          "height": 720
+        },
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0833.JPG",
+            "sha256": "cd2e1bcfb3309ff676232ee18bd71c5bbdf7e3a238d1ffa3b7b74350c957609c",
+            "size": 1228411
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0834.JPG",
+            "sha256": "2af224330189ba6ef3beb46d111e9c1422af10dd86a990431e282ae5cbf7317e",
+            "size": 1460744
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.07.23/location-03/empty/100MEDIA_DSCF0835.JPG",
+            "sha256": "b572dc3d6df83ffa7822f78419cbe36bad693935fbd97d8dbeba3d3ebd4cd199",
+            "size": 1548841
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0205.JPG",
+            "sha256": "b735c09915b26f52520cfadc7d50a372c57389a51a5cf293fcc37d54ee24e573",
+            "size": 2780376
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0206.JPG",
+            "sha256": "5d77f04bbe6a4f0f7692fe4c3403c125e54bcad8cf0d4c323e24464dd07a6a64",
+            "size": 2792190
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0207.JPG",
+            "sha256": "4c9c36ba397de7c6e85ee162d8c875fa2f879fd940c5586f1b93e0557b60ebf9",
+            "size": 2795984
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.01.10/location-03/dog/DSCF0141.JPG",
+            "sha256": "0719374504238d0929561929001b36ba2b7f38bd3b8ff0fb7c6dae4807df3610",
+            "size": 2591674
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.01.10/location-03/dog/DSCF0142.JPG",
+            "sha256": "73fdd005bac61cc47ff62483a591a54bc456b02174575b16cb89418b2fce0f1c",
+            "size": 2890900
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.01.10/location-03/dog/DSCF0143.JPG",
+            "sha256": "f248b2dc65f69a3e97cba6b1d5bb3f92ebf4f1994268153cb499285056718219",
+            "size": 2930824
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0329.JPG",
+            "sha256": "f7cb093bad93ea50a4b525a8b7f2ee5ce44f8b6a33e6d78c928e39770d112c0b",
+            "size": 2227704
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0330.JPG",
+            "sha256": "acb19a355cd9e8986915363ed14976cdf6c7098f3419675c589f7405144a1dba",
+            "size": 2490333
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/dan/100MEDIA_DSCF0331.JPG",
+            "sha256": "d299e1d9c1db4b20f7b5dc273b1af51889abc0dd0e351c67d65fa716e0821cf3",
+            "size": 2536770
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0177.JPG",
+            "sha256": "789274157a08f3d238ce19950d245475f590cac689516170322c46be0d4ff5c7",
+            "size": 3158542
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0178.JPG",
+            "sha256": "b249654ec7aa492f59250051bc776f213ae30b2b217b11856bca6043465e4748",
+            "size": 3157524
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/deer/DSCF0179.JPG",
+            "sha256": "df813f45623f6720993da000ec97ca5ece29a543d75dd26ea2187f5f3258f9fa",
+            "size": 3158975
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2023.11.04/location-04/chicken/09180151.JPG",
+            "sha256": "24aafdf7c038d3e85190fb74874cacf8e4cda5776b13d84e2cf976cd0218c261",
+            "size": 2987030
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2023.11.04/location-04/chicken/09180152.JPG",
+            "sha256": "7d5f8d12371719a5572658901ee2251eaddd437256b384316d14094b5b9a6ea6",
+            "size": 2990487
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2023.11.04/location-04/chicken/09180153.JPG",
+            "sha256": "f4bbee78723eb450cee167e504a9aa9b6ef7e14b073f8cf70e7c67d45cc1af17",
+            "size": 2991272
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0706.JPG",
+            "sha256": "a95bf5ac9042f44a936ff4a5c2da38cd8164c5eb0a7b48746feae2c8800307a6",
+            "size": 807945
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0707.JPG",
+            "sha256": "988e7c0eb7adf64989c09132d89889acf7656df3334eadd55ab6553f84f79b89",
+            "size": 851582
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/coyote/101MEDIA_DSCF0708.JPG",
+            "sha256": "4f4b7e9595dffdeae3face04ce9f31131a40300e472c8348f9c283d9cf899813",
+            "size": 909721
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0961.JPG",
+            "sha256": "006a7f8c4cee554395bb575182c930b3f2f8b023227ee4f4656493ed5eeed07c",
+            "size": 1067385
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0962.JPG",
+            "sha256": "a7551f5ae3c6b85b70f7c6b8cef256b7033fc6d456878122c190aaf4be3cd122",
+            "size": 1202331
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2021.10.30/location-03/rabbit/100MEDIA_DSCF0963.JPG",
+            "sha256": "9d955b91d8c05975a74ae8eaefde4444a781f95908a249e0db11e521f63264b2",
+            "size": 1258961
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/empty/DSCF0017.JPG",
+            "sha256": "2253fe19d569ec265ae82cbc881694b8c632b49d2bb8a610b1b5008bbfd7e2aa",
+            "size": 3304981
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/empty/DSCF0018.JPG",
+            "sha256": "16e20844cfa6237aea799339ac0e4991b4be5928cdeafb1782bb20d9fbddb51c",
+            "size": 3303996
+          },
+          {
+            "url": "https://storage.googleapis.com/public-datasets-lila/seattleish-camera-traps/camera_trap_images/2024.10.21/location-05/empty/DSCF0019.JPG",
+            "sha256": "ba5f27d395a562adf05077fadda79fb0d798901c0572a503a3bcffd3c2f6f9a4",
+            "size": 3301506
+          }
+        ],
+        "sources": [
+          {
+            "title": "Seattle(ish) Camera Traps, 27 photos of 9 trigger sequences (16:9 cameras)",
+            "page_url": "https://lila.science/datasets/seattleish-camera-traps/",
+            "author": "Dan Morris (LILA BC)",
+            "license": "CDLA-Permissive-1.0",
+            "license_url": "https://cdla.io/permissive-1-0/",
+            "license_quote": "This data set is released under the Community Data License Agreement (permissive variant).",
+            "checked": "2026-12-09",
+            "changes": "Photos scaled to 1280x720, each held 1.5 s, encoded as MPEG-4 part 2 (mpeg4 -q:v 3, 5 fps) with the app's LGPL ffmpeg."
+          }
+        ]
+      }
+    },
+    {
+      "id": "security",
+      "name": "Entrance camera",
+      "category": "security",
+      "description": "A ceiling camera over a school entrance and stairway (staged by actors for a public research data set). The hall is empty, then someone comes in and walks up the stairs.",
+      "cadence_preset": "responsive",
+      "asks": [
+        {
+          "question": "Is anyone in the entrance hall?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is a person visible in this frame?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "person",
+            "cadence_hz": 2.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.5,
+              "exit_p": 0.1,
+              "enter_beats": 1,
+              "exit_beats": 3,
+              "latch": false,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": {
+              "on": "yes",
+              "min_duration_s": 1.0,
+              "cooldown_s": 60.0
+            }
+          },
+          "expect": {
+            "measured": true,
+            "cell": "general yes/no",
+            "accuracy": {
+              "qwen3.5-2b": 94.3,
+              "decision-4b@it512": 97.1,
+              "decision-4b@it256": 97.1
+            },
+            "n": 35,
+            "note": "Person presence was measured on stock clips and camera-trap photos (wildlife yes/no 100 %), not on indoor ceiling cameras; people here are small and seen from above."
+          }
+        },
+        {
+          "question": "How many people are in view?",
+          "spec": {
+            "kind": "count",
+            "probe": "How many people are visible in this frame?",
+            "options": [
+              {
+                "label": "A",
+                "key": "0",
+                "description": "None."
+              },
+              {
+                "label": "B",
+                "key": "1",
+                "description": "1."
+              },
+              {
+                "label": "C",
+                "key": "2",
+                "description": "2."
+              },
+              {
+                "label": "D",
+                "key": "3",
+                "description": "3."
+              },
+              {
+                "label": "E",
+                "key": "4",
+                "description": "4."
+              },
+              {
+                "label": "F",
+                "key": "5",
+                "description": "5."
+              },
+              {
+                "label": "G",
+                "key": "6",
+                "description": "6."
+              },
+              {
+                "label": "H",
+                "key": "7",
+                "description": "7."
+              },
+              {
+                "label": "I",
+                "key": "8",
+                "description": "8."
+              },
+              {
+                "label": "J",
+                "key": "9",
+                "description": "9."
+              },
+              {
+                "label": "K",
+                "key": "10",
+                "description": "10."
+              },
+              {
+                "label": "L",
+                "key": "11_plus",
+                "description": "More than 10."
+              },
+              {
+                "label": "M",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "person",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "median",
+              "window": 5
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "general count",
+            "accuracy": {
+              "qwen3.5-2b": 100.0,
+              "decision-4b@it512": 100.0,
+              "decision-4b@it256": 100.0
+            },
+            "n": 6,
+            "note": "Only 6 labels, 0-2 people each; counts of groups were not measured."
+          }
+        },
+        {
+          "question": "Has someone come in through the doors?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is someone at the entrance doors or walking in through them?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "person",
+            "cadence_hz": 2.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.7,
+              "exit_p": 0.1,
+              "enter_beats": 2,
+              "exit_beats": 3,
+              "latch": true,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "latch": {
+              "on": "yes",
+              "after": null
+            },
+            "notes": "Latched: set the first time someone is at the doors and kept until the run is reset."
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured."
+          }
+        }
+      ],
+      "clip": {
+        "file": "security-v1.mp4",
+        "origin": "download",
+        "video": {
+          "codec": "h264",
+          "width": 1920,
+          "height": 1072,
+          "duration_s": 90.0
+        },
+        "build": {
+          "kind": "trim",
+          "start_s": 20.0,
+          "duration_s": 90.0
+        },
+        "parts": [
+          {
+            "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/16/2018-03-07.16-50-01.16-55-01.school.G420.r13.avi",
+            "range_start": 0,
+            "size": 30000000,
+            "sha256": "39d6ebca50d81f5138fa346b7abdf3cf514843997e2d4811c1185dae021325e9"
+          }
+        ],
+        "sources": [
+          {
+            "title": "MEVA KF1, camera G420 (school entrance), 2018-03-07 16:50:01",
+            "page_url": "https://mevadata.org/",
+            "author": "Kitware Inc. and IARPA (MEVA data set)",
+            "license": "CC-BY-4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "license_quote": "All MEVA data is available for use under a CC BY-4.0 license",
+            "checked": "2026-12-09",
+            "changes": "Only the first 30,000,000 bytes of the 5-minute AVI are downloaded (HTTP range); 20 s to 110 s is copied into MP4 without re-encoding (stream copy, no audio)."
+          }
+        ]
+      }
+    },
+    {
+      "id": "robot",
+      "name": "Robot arm",
+      "category": "robot",
+      "description": "A Franka arm in a lab is told to put the marker in the cup: where the marker is, whether the gripper is closed, and when the task is done.",
+      "cadence_preset": "responsive",
+      "asks": [
+        {
+          "question": "Where is the marker?",
+          "spec": {
+            "kind": "choice",
+            "probe": "Where is the marker?",
+            "options": [
+              {
+                "label": "A",
+                "key": "in_container",
+                "description": "In the cup."
+              },
+              {
+                "label": "B",
+                "key": "in_gripper",
+                "description": "Held by the robot's gripper."
+              },
+              {
+                "label": "C",
+                "key": "elsewhere",
+                "description": "Anywhere else."
+              },
+              {
+                "label": "D",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "marker",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "majority",
+              "window": 3,
+              "min_votes": 2
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "localize": {
+              "detect_hz": null,
+              "heatmap": true,
+              "small": true,
+              "count_source": null
+            }
+          },
+          "expect": {
+            "measured": true,
+            "cell": "robot choice",
+            "accuracy": {
+              "qwen3.5-2b": 62.5,
+              "decision-4b@it512": 79.2,
+              "decision-4b@it256": 64.6
+            },
+            "n": 48,
+            "note": "Measured with the same three options on 16 DROID episodes, this one among them."
+          }
+        },
+        {
+          "question": "Is the robot's gripper closed?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is the robot's gripper closed?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "robot gripper",
+            "cadence_hz": 2.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.5,
+              "exit_p": 0.1,
+              "enter_beats": 1,
+              "exit_beats": 3,
+              "latch": false,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "robot yes/no",
+            "accuracy": {
+              "qwen3.5-2b": 66.2,
+              "decision-4b@it512": 71.6,
+              "decision-4b@it256": 77.0
+            },
+            "n": 74,
+            "note": "The cell mixes gripper questions (42 labels) and 'is X in Y' questions."
+          }
+        },
+        {
+          "question": "Has the marker been put in the cup?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is the marker in the cup?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "marker",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.7,
+              "exit_p": 0.1,
+              "enter_beats": 2,
+              "exit_beats": 3,
+              "latch": true,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "latch": {
+              "on": "yes",
+              "after": null
+            },
+            "notes": "Latched: set once the marker is seen in the cup."
+          },
+          "expect": {
+            "measured": true,
+            "cell": "robot yes/no",
+            "accuracy": {
+              "qwen3.5-2b": 66.2,
+              "decision-4b@it512": 71.6,
+              "decision-4b@it256": 77.0
+            },
+            "n": 74,
+            "note": "Same cell as above; the latch itself was not measured."
+          }
+        },
+        {
+          "question": "Is the robot arm moving?",
+          "spec": {
+            "kind": "window",
+            "probe": "Looking at these frames from the last 4 s, is the robot arm moving?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "robot arm",
+            "cadence_hz": 0.5,
+            "context": "strip",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.7,
+              "exit_p": 0.4,
+              "enter_beats": 2,
+              "exit_beats": 2,
+              "latch": false,
+              "exit_s": null,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "window_s": 4.0
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured: the eval set has no window (several-frame) asks."
+          }
+        }
+      ],
+      "clip": {
+        "file": "robot-v1.mp4",
+        "origin": "download",
+        "video": {
+          "codec": "h264",
+          "width": 1280,
+          "height": 720,
+          "duration_s": 24.1
+        },
+        "build": {
+          "kind": "remux",
+          "itsscale": 4.0
+        },
+        "parts": [
+          {
+            "url": "https://storage.googleapis.com/gresearch/robotics/droid_raw/1.0.1/IRIS/success/2023-04-13/Thu_Apr_13_15:10:13_2023/recordings/MP4/23404442.mp4",
+            "size": 13438731,
+            "sha256": "be5ac1b863d7cc4690eb3b7751124c012823ed9ea44c00a9208b7dec0a860fc1"
+          }
+        ],
+        "sources": [
+          {
+            "title": "DROID 1.0.1 raw, episode IRIS+7dfa2da3+2023-04-13-15h-10m-13s, exterior camera 1",
+            "page_url": "https://droid-dataset.github.io/",
+            "author": "Khazatsky et al., DROID: A Large-Scale In-The-Wild Robot Manipulation Dataset (2024)",
+            "license": "CC-BY-4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "license_quote": "We open-source the full DROID dataset under CC-BY 4.0 license (arXiv:2403.12945, section 1)",
+            "checked": "2026-12-09",
+            "changes": "Timestamps multiplied by 4 (the raw file is stamped 60 fps but holds one frame per 15 Hz control step), copied into MP4 without re-encoding."
+          }
+        ]
+      }
+    },
+    {
+      "id": "traffic",
+      "name": "Street traffic",
+      "category": "traffic",
+      "description": "A bus stop on a city street closed to cars: buses, cyclists and people walking past.",
+      "cadence_preset": "balanced",
+      "asks": [
+        {
+          "question": "Which vehicle is passing?",
+          "spec": {
+            "kind": "choice",
+            "probe": "Which vehicle is passing?",
+            "options": [
+              {
+                "label": "A",
+                "key": "bus",
+                "description": "A bus."
+              },
+              {
+                "label": "B",
+                "key": "car",
+                "description": "A car."
+              },
+              {
+                "label": "C",
+                "key": "van",
+                "description": "A van."
+              },
+              {
+                "label": "D",
+                "key": "truck",
+                "description": "A truck."
+              },
+              {
+                "label": "E",
+                "key": "bicycle",
+                "description": "A bicycle."
+              },
+              {
+                "label": "F",
+                "key": "motorcycle",
+                "description": "A motorcycle."
+              },
+              {
+                "label": "G",
+                "key": "none",
+                "description": "No vehicle in view."
+              },
+              {
+                "label": "H",
+                "key": "something_else",
+                "description": "Something not listed above."
+              },
+              {
+                "label": "I",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "vehicle",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "majority",
+              "window": 3,
+              "min_votes": 2
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "general choice",
+            "accuracy": {
+              "qwen3.5-2b": 70.0,
+              "decision-4b@it512": 100.0,
+              "decision-4b@it256": 100.0
+            },
+            "n": 10,
+            "note": "Only 10 labels (4 of them 'which vehicle is passing'); treat as a rough guide."
+          }
+        },
+        {
+          "question": "Is a bus in view?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is a bus in view?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "bus",
+            "cadence_hz": 2.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.5,
+              "exit_p": 0.1,
+              "enter_beats": 1,
+              "exit_beats": 3,
+              "latch": false,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "general yes/no",
+            "accuracy": {
+              "qwen3.5-2b": 94.3,
+              "decision-4b@it512": 97.1,
+              "decision-4b@it256": 97.1
+            },
+            "n": 35,
+            "note": "Everyday yes/no questions on stock clips (one was 'Is a motorbike in view?')."
+          }
+        },
+        {
+          "question": "How many people are in view?",
+          "spec": {
+            "kind": "count",
+            "probe": "How many people are visible in this frame?",
+            "options": [
+              {
+                "label": "A",
+                "key": "0",
+                "description": "None."
+              },
+              {
+                "label": "B",
+                "key": "1",
+                "description": "1."
+              },
+              {
+                "label": "C",
+                "key": "2",
+                "description": "2."
+              },
+              {
+                "label": "D",
+                "key": "3",
+                "description": "3."
+              },
+              {
+                "label": "E",
+                "key": "4",
+                "description": "4."
+              },
+              {
+                "label": "F",
+                "key": "5",
+                "description": "5."
+              },
+              {
+                "label": "G",
+                "key": "6",
+                "description": "6."
+              },
+              {
+                "label": "H",
+                "key": "7",
+                "description": "7."
+              },
+              {
+                "label": "I",
+                "key": "8",
+                "description": "8."
+              },
+              {
+                "label": "J",
+                "key": "9",
+                "description": "9."
+              },
+              {
+                "label": "K",
+                "key": "10",
+                "description": "10."
+              },
+              {
+                "label": "L",
+                "key": "11_plus",
+                "description": "More than 10."
+              },
+              {
+                "label": "M",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "person",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "median",
+              "window": 5
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": true,
+            "cell": "general count",
+            "accuracy": {
+              "qwen3.5-2b": 100.0,
+              "decision-4b@it512": 100.0,
+              "decision-4b@it256": 100.0
+            },
+            "n": 6,
+            "note": "Only 6 labels with 0-2 people; busier scenes were not measured."
+          }
+        }
+      ],
+      "clip": {
+        "file": "traffic-v1.webm",
+        "origin": "download",
+        "video": {
+          "codec": "vp9",
+          "width": 1920,
+          "height": 1080,
+          "duration_s": 54.2
+        },
+        "build": {
+          "kind": "copy"
+        },
+        "parts": [
+          {
+            "url": "https://upload.wikimedia.org/wikipedia/commons/d/d5/Traffic_on_Slovenska_street.webm",
+            "size": 37289529,
+            "sha256": "ae8f684c170da8e0ac10f00b62705d51c121a80a05414008c6726491ecd63db5"
+          }
+        ],
+        "sources": [
+          {
+            "title": "Traffic on Slovenska street (Ljubljana, 2019)",
+            "page_url": "https://commons.wikimedia.org/wiki/File:Traffic_on_Slovenska_street.webm",
+            "author": "Sounds of Changes",
+            "license": "CC-BY-3.0",
+            "license_url": "https://creativecommons.org/licenses/by/3.0/",
+            "license_quote": "This file is licensed under the Creative Commons Attribution 3.0 Unported license. Attribution: Sounds of Changes",
+            "checked": "2026-12-09",
+            "changes": "None: used as downloaded (VP9 WebM with an Opus audio track the app ignores)."
+          }
+        ]
+      }
+    },
+    {
+      "id": "screen",
+      "name": "Screen recording",
+      "category": "screen",
+      "description": "A scripted session in TaskBoard, the small open-source web app in this repository: pages, the new-task dialog, settings and dark mode.",
+      "cadence_preset": "balanced",
+      "asks": [
+        {
+          "question": "Which page is open?",
+          "spec": {
+            "kind": "choice",
+            "probe": "Which page of the TaskBoard app is open?",
+            "options": [
+              {
+                "label": "A",
+                "key": "inbox",
+                "description": "The Inbox page with the task list."
+              },
+              {
+                "label": "B",
+                "key": "projects",
+                "description": "The Projects page with project cards."
+              },
+              {
+                "label": "C",
+                "key": "settings",
+                "description": "The Settings page with switches."
+              },
+              {
+                "label": "D",
+                "key": "something_else",
+                "description": "Something not listed above."
+              },
+              {
+                "label": "E",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": null,
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "majority",
+              "window": 3,
+              "min_votes": 2
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured: there is no labelled screen recording set."
+          }
+        },
+        {
+          "question": "Is the new-task dialog open?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is a 'New task' dialog open in front of the page?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "dialog",
+            "cadence_hz": 2.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.5,
+              "exit_p": 0.1,
+              "enter_beats": 1,
+              "exit_beats": 3,
+              "latch": false,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured."
+          }
+        },
+        {
+          "question": "Has dark mode been turned on?",
+          "spec": {
+            "kind": "bool",
+            "probe": "Is the app shown in dark mode, with a dark page background?",
+            "options": [
+              {
+                "label": "A",
+                "key": "yes",
+                "description": "Yes."
+              },
+              {
+                "label": "B",
+                "key": "no",
+                "description": "No."
+              },
+              {
+                "label": "C",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "page background",
+            "cadence_hz": 1.0,
+            "context": "frame",
+            "aggregate": {
+              "type": "hysteresis",
+              "enter_p": 0.7,
+              "exit_p": 0.1,
+              "enter_beats": 2,
+              "exit_beats": 3,
+              "latch": true,
+              "exit_s": 4.5,
+              "stale_s": 10.0,
+              "sensitivity": "responsive"
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null,
+            "latch": {
+              "on": "yes",
+              "after": null
+            },
+            "notes": "Latched: set once the page turns dark."
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured."
+          }
+        },
+        {
+          "question": "How many tasks are in the list?",
+          "spec": {
+            "kind": "count",
+            "probe": "How many task rows are in the list?",
+            "options": [
+              {
+                "label": "A",
+                "key": "0",
+                "description": "None."
+              },
+              {
+                "label": "B",
+                "key": "1",
+                "description": "1."
+              },
+              {
+                "label": "C",
+                "key": "2",
+                "description": "2."
+              },
+              {
+                "label": "D",
+                "key": "3",
+                "description": "3."
+              },
+              {
+                "label": "E",
+                "key": "4",
+                "description": "4."
+              },
+              {
+                "label": "F",
+                "key": "5",
+                "description": "5."
+              },
+              {
+                "label": "G",
+                "key": "6",
+                "description": "6."
+              },
+              {
+                "label": "H",
+                "key": "7",
+                "description": "7."
+              },
+              {
+                "label": "I",
+                "key": "8",
+                "description": "8."
+              },
+              {
+                "label": "J",
+                "key": "9",
+                "description": "9."
+              },
+              {
+                "label": "K",
+                "key": "10",
+                "description": "10."
+              },
+              {
+                "label": "L",
+                "key": "11_plus",
+                "description": "More than 10."
+              },
+              {
+                "label": "M",
+                "key": "abstain",
+                "description": "The frame does not show enough to tell."
+              }
+            ],
+            "target": "task row",
+            "cadence_hz": 0.5,
+            "context": "frame",
+            "aggregate": {
+              "type": "median",
+              "window": 3
+            },
+            "abstain_below": 0.55,
+            "escalate": {
+              "on_transition": true,
+              "low_confidence_streak": 5
+            },
+            "alert": null
+          },
+          "expect": {
+            "measured": false,
+            "cell": null,
+            "accuracy": {},
+            "n": null,
+            "note": "Not measured."
+          }
+        }
+      ],
+      "clip": {
+        "file": "screen-v1.webm",
+        "origin": "generated",
+        "video": {
+          "codec": "vp8",
+          "width": 1280,
+          "height": 720,
+          "duration_s": 31.6
+        },
+        "generate": "demos/record-screen <clips dir>",
+        "parts": [],
+        "sources": [
+          {
+            "title": "TaskBoard session, seed 7002, recorded with Playwright (Chromium)",
+            "page_url": "bench/spanbench/datasets/screen_app/",
+            "author": "Open-Span-03 contributors",
+            "license": "Apache-2.0",
+            "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+            "license_quote": "Generated from this repository's own app and recorder (Apache-2.0).",
+            "checked": "2026-12-09",
+            "changes": "None: Playwright's VP8 WebM is used as recorded."
+          }
+        ]
+      }
+    }
+  ]
+}

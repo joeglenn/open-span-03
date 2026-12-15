@@ -1,0 +1,73 @@
+# The images a CI job needs, built on one buildx builder whose layers live in the Actions
+# cache (uv sync, pnpm install, apt, the FFmpeg stage). The cache is read by every run but
+# written only by runs that are not pull requests (cache-to is empty for them), so a pull
+# request cannot add layers that main would restore. The ./x commands that follow
+# build on the same builder, so they reuse these layers. Every job of ci.yml uses this,
+# so each job restores what it needs and the jobs can run in parallel.
+name: Build the CI images
+description: FFmpeg stage, then the dev, API and web images that are asked for.
+inputs:
+  dev:
+    description: build the dev image (osp03-ci-dev)
+    default: "false"
+  api:
+    description: build the API image (osp03-ci-api)
+    default: "false"
+  web:
+    description: build the web image (osp03-ci-web)
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+    # The FFmpeg stage (deploy/ffmpeg/build.sh) is the same in the dev and the API
+    # Dockerfile; it gets its own cache scope so a change elsewhere never rebuilds it.
+    - name: Build FFmpeg (LGPL, from source)
+      if: inputs.dev == 'true' || inputs.api == 'true'
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      with:
+        context: .
+        file: backend/Dockerfile
+        target: ffmpeg
+        outputs: type=cacheonly
+        cache-from: type=gha,scope=ffmpeg
+        cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=ffmpeg,mode=max' || '' }}
+
+    - name: Build the dev image (uv sync)
+      if: inputs.dev == 'true'
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      with:
+        context: .
+        file: deploy/dev.Dockerfile
+        target: dev
+        tags: osp03-ci-dev:latest
+        load: true
+        cache-from: |
+          type=gha,scope=ffmpeg
+          type=gha,scope=dev
+        cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=dev,mode=max' || '' }}
+
+    - name: Build the API image
+      if: inputs.api == 'true'
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      with:
+        context: .
+        file: backend/Dockerfile
+        tags: osp03-ci-api:latest
+        load: true
+        cache-from: |
+          type=gha,scope=ffmpeg
+          type=gha,scope=api
+        cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=api,mode=max' || '' }}
+
+    - name: Build the web image
+      if: inputs.web == 'true'
+      uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      with:
+        context: .
+        file: frontend/Dockerfile
+        tags: osp03-ci-web:latest
+        load: true
+        cache-from: type=gha,scope=web
+        cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=web,mode=max' || '' }}

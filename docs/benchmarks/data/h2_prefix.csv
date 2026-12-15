@@ -1,0 +1,15 @@
+model,case,layout,asks,first_prompt_n,first_ms,later_prompt_n,later_cache_n,later_ms,beat_ms
+qwen3.5-2b,asks,inline,2,303.0,197,308.0,46.0,194,390
+qwen3.5-2b,asks,inline,4,303.0,202,308.0,46.0,197,793
+qwen3.5-2b,asks,inline,8,303.0,203,306.0,46.0,195,1576
+qwen3.5-2b,asks,split,2,308.0,215,72.0,287.0,56,270
+qwen3.5-2b,asks,split,4,308.0,215,72.0,287.0,55,386
+qwen3.5-2b,asks,split,8,308.0,217,70.0,287.0,56,595
+qwen3.5-2b,asks,textfirst,2,303.0,196,308.0,46.0,196,392
+qwen3.5-2b,asks,textfirst,4,303.0,196,308.0,46.0,197,796
+qwen3.5-2b,asks,textfirst,8,303.0,196,306.0,46.0,198,1594
+qwen3.5-2b,same_system_same_image,split,2,,,72.0,287.0,55,
+qwen3.5-2b,system_prompt_changed,split,2,,,362.0,0.0,241,
+qwen3.5-2b,same_pixels_other_bytes,split,2,,,313.0,46.0,219,
+qwen3.5-2b,back_to_previous_frame_after_other,split,2,,,72.0,287.0,62,
+qwen3.5-2b,same_frame_after_slot_erase,split,2,,,70.0,287.0,53,

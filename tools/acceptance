@@ -1,0 +1,1928 @@
+#!/usr/bin/env python3
+"""Acceptance run for a REAL Open-Span-03 install: real models, real footage, the whole chain.
+
+    tools/acceptance --url http://app:8600 --token-file ~/.openspan03-token
+    tools/acceptance --url ... --token-file ... --only sanity,file --json result.json
+    tools/acceptance --clean --url ... --token-file ...      # remove leftovers named accept-*
+
+The test stack replaces the model servers with tidy fakes, so it cannot tell whether an
+install works. This script is run after an install or an upgrade against the real thing
+(docs/acceptance.md). It needs only Python 3.11+ and the standard library, runs from any
+machine that can reach the app, and cleans up after itself on every exit path: everything
+it creates is named `accept-...` and is removed again (use `--keep` to look at it).
+
+Every check prints what it did, what it expected and what it saw, in plain words, and the
+exit status is 0 only when every check passed. A check that cannot run because an option
+is missing (no live feed, no admin password, no node address) says "not checked", which is
+not a pass: the summary lists it and `--strict` makes it a failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import hashlib
+import hmac
+import http.server
+import itertools
+import json
+import os
+import re
+import secrets
+import shlex
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "acceptance-fixtures"
+PREFIX = "accept-"
+RUN_TAG = secrets.token_hex(2)
+
+# --- the clip whose content is known ---------------------------------------------------------
+# backend/tests/fixtures/camera_trap_heron.webm: five photos of a great blue heron from the
+# Seattle(ish) Camera Traps set (LILA BC, CDLA-Permissive-1.0), each held one second, 5 s
+# in all. The truth (a heron in every photo, one animal, its box per photo) is in
+# tools/acceptance-fixtures/heron-truth.json, copied from bench/labels/wildlife.jsonl (clip
+# wl015: species from the dataset tag, count and boxes from MegaDetector v1000-redwood with
+# confidence >= 0.5, kept only where they agree with the tag).
+CLIP = ROOT / "backend" / "tests" / "fixtures" / "camera_trap_heron.webm"
+# The same five photos played six times in a row (ffmpeg -stream_loop 5 -c copy): 30 s, so that
+# the localization (one call every second or so) has time to produce rows during a batch run.
+LOOP = FIXTURES / "heron-loop.webm"
+# A still scene for the note rate check (the first heron photo held for 100 s) and the five photos
+# as JPEG frames, which the script serves as its own MJPEG camera when no --live-url is given.
+STILL = FIXTURES / "still-100s.webm"
+STILL_S = 100.0
+FRAMES = FIXTURES / "heron-frames.mjpg"
+LOOP_S = 30.0
+TRUTH_FILE = FIXTURES / "heron-truth.json"
+MIN_PHOTOS_LOCATED = 3  # of the five photos, in a 30 s file run (see check_boxes)
+EVENT_TOLERANCE_MS = 2500  # the heron is there from the first frame; photo hold 1 s + beat + debounce
+IOU_MIN = 0.3
+BIRD_WORDS = ("heron", "bird", "crane", "stork", "egret", "waterfowl")
+MEMORY_WORDS = (*BIRD_WORDS, "animal")
+
+# Named tuples of exceptions, not `except A, B:`: this file must also run on Python 3.11 to 3.13
+# (it promises 3.11+; a stock Ubuntu 24.04 has 3.12), where that newer spelling is a syntax error.
+_BAD_PICTURE = (ValueError, zlib.error)
+_BAD_HEADER = (KeyError, ValueError, UnicodeError)
+
+
+# --- reporting ---------------------------------------------------------------------------------
+
+
+@dataclass
+class Finding:
+    did: str
+    expected: str
+    saw: str
+    status: str  # passed | failed | not_checked
+
+
+@dataclass
+class CheckResult:
+    name: str
+    title: str
+    findings: list[Finding] = field(default_factory=list)
+    error: str | None = None
+    seconds: float = 0.0
+
+    @property
+    def status(self) -> str:
+        if self.error or any(f.status == "failed" for f in self.findings):
+            return "failed"
+        if not self.findings or all(f.status == "not_checked" for f in self.findings):
+            return "not_checked"
+        return "passed"
+
+
+class Ctx:
+    """What a check uses: the API, a record of what it created (so it can be removed), and
+    the way to report a finding."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.base = args.url.rstrip("/")
+        self.token = Path(args.token_file).expanduser().read_text().strip()
+        self.result: CheckResult | None = None
+        self.created: list[tuple[str, str]] = []  # (kind, id) in creation order
+        self.lock = threading.Lock()
+        self.verbose = args.verbose
+        self.started = datetime.now(UTC)
+        self.since = parse_since(args.since) if args.since else self.started
+        self.feed: SelfFeed | None = None
+
+    def live_url(self) -> tuple[str, bool]:
+        """The live source to use, and whether the caller gave it (`--live-url`, a moving scene) or
+        it is the script's built-in MJPEG camera (the five heron photos, one change a second)."""
+        if self.args.live_url:
+            return self.args.live_url, True
+        return self.feed_for_mcp(), False
+
+    def feed_for_mcp(self) -> str:
+        """The script's own camera, even when a --live-url was given: the MCP pass does not depend
+        on the caller's feed."""
+        if self.feed is None:
+            host = self.args.receiver_host or my_address_towards(self.base)
+            self.feed = SelfFeed(host)
+            self.feed.start()
+        return self.feed.url
+
+    def feed_cut(self) -> bool:
+        if self.args.cut_cmd and self.args.restore_cmd:
+            subprocess.run(self.args.cut_cmd, shell=True, check=True, timeout=60)  # noqa: S602
+            return True
+        if self.feed is not None and not self.args.live_url:
+            self.feed.cut()
+            return True
+        return False
+
+    def feed_restore(self) -> None:
+        if self.args.cut_cmd and self.args.restore_cmd:
+            subprocess.run(self.args.restore_cmd, shell=True, check=False, timeout=120)  # noqa: S602
+        elif self.feed is not None:
+            self.feed.restore()
+
+    def close(self) -> None:
+        if self.feed is not None:
+            self.feed.stop()
+            self.feed = None
+
+    # reporting -------------------------------------------------------------------------------
+    def say(self, text: str) -> None:
+        print(f"    {text}", flush=True)
+
+    def expect(self, ok: bool, did: str, expected: str, saw: str, *, not_checked: bool = False) -> bool:
+        status = "not_checked" if not_checked else ("passed" if ok else "failed")
+        assert self.result is not None
+        self.result.findings.append(Finding(did, expected, saw, status))
+        mark = {"passed": "PASS", "failed": "FAIL", "not_checked": "SKIP"}[status]
+        print(f"  [{mark}] {did}\n         expected: {expected}\n         saw:      {saw}", flush=True)
+        return ok
+
+    def warn(self, ok: bool, did: str, expected: str, saw: str, advice: str) -> None:
+        """A finding that never fails the run: it passes, or it is a WARNING with advice."""
+        status = "passed" if ok else "warning"
+        assert self.result is not None
+        self.result.findings.append(Finding(did, expected, saw, status))
+        if ok:
+            print(f"  [PASS] {did}\n         expected: {expected}\n         saw:      {saw}", flush=True)
+        else:
+            print(
+                f"  [WARN] {did}\n         expected: {expected}\n         saw:      {saw}\n"
+                f"         advice:   {advice}",
+                flush=True,
+            )
+
+    def skip(self, did: str, why: str) -> None:
+        self.expect(False, did, "this needs an option that was not given", why, not_checked=True)
+
+    # http ------------------------------------------------------------------------------------
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        *,
+        headers: dict[str, str] | None = None,
+        raw: bool = False,
+        timeout: float = 60.0,
+        token: str | None = None,
+        ok_status: tuple[int, ...] = (),
+    ) -> Any:
+        url = path if path.startswith("http") else self.base + path
+        data = None
+        hdrs = {"Authorization": f"Bearer {token or self.token}"}
+        if isinstance(body, bytes):
+            data = body
+        elif body is not None:
+            data = json.dumps(body).encode()
+            hdrs["Content-Type"] = "application/json"
+        hdrs.update(headers or {})
+        req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = resp.read()
+                if raw:
+                    return resp.status, dict(resp.headers), payload
+                return json.loads(payload) if payload else None
+        except urllib.error.HTTPError as err:
+            payload = err.read()
+            if err.code in ok_status:
+                return err.code, dict(err.headers), payload
+            raise ApiError(err.code, payload.decode("utf-8", "replace")[:400], method, path) from None
+
+    def api(self, method: str, path: str, body: Any = None, **kw: Any) -> Any:
+        return self.request(method, "/api/v1" + path, body, **kw)
+
+    def upload(self, name: str, content: bytes) -> dict[str, Any]:
+        boundary = "----accept" + secrets.token_hex(8)
+        head = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode()
+        body = head + content + f"\r\n--{boundary}--\r\n".encode()
+        out = self.api(
+            "POST", "/uploads", body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        )
+        assert isinstance(out, dict)
+        return out
+
+    # bookkeeping -----------------------------------------------------------------------------
+    def track(self, kind: str, ident: str) -> None:
+        with self.lock:
+            self.created.append((kind, ident))
+
+    def name(self, what: str) -> str:
+        return f"{PREFIX}{what}-{RUN_TAG}"
+
+    def cleanup(self) -> list[str]:
+        """Remove what this run created, newest first. Returns what could not be removed."""
+        left: list[str] = []
+        with self.lock:
+            items = list(reversed(self.created))
+            self.created.clear()
+        for kind, ident in items:
+            try:
+                remove_one(self, kind, ident)
+            except Exception as err:
+                left.append(f"{kind} {ident}: {err}")
+        return left
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, body: str, method: str, path: str) -> None:
+        super().__init__(f"{method} {path} answered {status}: {body}")
+        self.status = status
+        self.body = body
+
+
+def remove_one(ctx: Ctx, kind: str, ident: str) -> None:
+    if kind == "stream":
+        try:
+            st = ctx.api("GET", f"/streams/{ident}")
+        except ApiError as err:
+            if err.status == 404:
+                return
+            raise
+        if st.get("kind") in ("rtsp", "http"):
+            try:
+                ctx.api("PATCH", f"/streams/{ident}/monitor", {"enabled": False})
+            except ApiError:
+                pass
+        with contextlib.suppress(ApiError):  # not running
+            ctx.api("POST", f"/streams/{ident}/stop")
+        for _ in range(40):
+            try:
+                ctx.api("DELETE", f"/streams/{ident}")
+                return
+            except ApiError as err:
+                if err.status == 404:
+                    return
+                if err.status != 409:
+                    raise
+                time.sleep(0.5)
+        raise RuntimeError("still running after 20 s")
+    if kind == "webhook":
+        try:
+            ctx.api("DELETE", f"/webhooks/{ident}")
+        except ApiError as err:
+            if err.status != 404:
+                raise
+    elif kind == "token":
+        if ctx.args.password_file:
+            admin = admin_session(ctx)
+            admin("DELETE", f"/tokens/{ident}")
+    else:
+        raise RuntimeError(f"unknown kind {kind}")
+
+
+def admin_session(ctx: Ctx) -> Callable[..., Any]:
+    """A function that calls the API with the admin session (needed only for tokens)."""
+    import http.cookiejar
+
+    password = Path(ctx.args.password_file).expanduser().read_text().strip()
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    origin = ctx.base
+
+    def call(method: str, path: str, body: Any = None) -> Any:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            ctx.base + "/api/v1" + path,
+            data=data,
+            method=method,
+            headers={"Content-Type": "application/json", "Origin": origin},
+        )
+        try:
+            with opener.open(req, timeout=30) as resp:
+                payload = resp.read()
+                return json.loads(payload) if payload else None
+        except urllib.error.HTTPError as err:
+            raise ApiError(err.code, err.read().decode("utf-8", "replace")[:300], method, path) from None
+
+    call("POST", "/auth/login", {"password": password})
+    return call
+
+
+def wait_until(fn: Callable[[], Any], timeout: float, interval: float = 1.0) -> Any:
+    end = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < end:
+        last = fn()
+        if last:
+            return last
+        time.sleep(interval)
+    return last
+
+
+def looks_like_path(model: str | None) -> bool:
+    if not model:
+        return True
+    return bool(
+        re.match(r"^(/|\\|[A-Za-z]:[\\/]|~|\./|\.\./)", model)
+        or model.lower().endswith((".gguf", ".bin", ".safetensors"))
+    )
+
+
+def iou(a: list[float], b: list[float]) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def load_truth() -> dict[str, Any]:
+    return json.loads(TRUTH_FILE.read_text())
+
+
+def need_clip(ctx: Ctx, loop: bool = False) -> bytes | None:
+    clip = LOOP if loop else (Path(ctx.args.clip) if ctx.args.clip else CLIP)
+    if not clip.is_file():
+        ctx.expect(False, "find the known clip", f"{clip} exists in the checkout", "it does not exist")
+        return None
+    return clip.read_bytes()
+
+
+def run_stats(ctx: Ctx, stream_id: str) -> dict[str, Any]:
+    out = ctx.api("GET", f"/streams/{stream_id}/status")
+    assert isinstance(out, dict)
+    return out
+
+
+def rows_of(ctx: Ctx, run_id: str, ask_id: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    cursor = None
+    while True:
+        q = f"/runs/{run_id}/decisions/rows?ask_id={ask_id}&limit=1000" + (
+            f"&cursor={cursor}" if cursor else ""
+        )
+        page = ctx.api("GET", q)
+        out += page["items"]
+        cursor = page.get("next_cursor")
+        if not cursor:
+            return out
+
+
+def make_file_stream(ctx: Ctx, what: str, content: bytes) -> dict[str, Any]:
+    up = ctx.upload(f"{ctx.name(what)}.webm", content)
+    st = ctx.api("POST", "/streams", {"name": ctx.name(what), "kind": "file", "upload_id": up["id"]})
+    ctx.track("stream", st["id"])
+    return st
+
+
+def add_ask(ctx: Ctx, stream_id: str, question: str, **extra: Any) -> dict[str, Any]:
+    out = ctx.api("POST", f"/streams/{stream_id}/asks", {"question": question, **extra})
+    assert isinstance(out, dict)
+    return out
+
+
+def run_file_to_end(ctx: Ctx, stream_id: str, timeout: float = 240.0) -> dict[str, Any] | None:
+    """Start a fresh batch run (all asks present from its first beat) and wait for its end."""
+    first = run_stats(ctx, stream_id)
+    # the run made when the first ask arrived has only some asks: let it end, then start a new one
+    wait_until(lambda: run_stats(ctx, stream_id)["state"] in ("stopped", "failed", "idle"), 90, 1.0)
+    st = ctx.api("POST", f"/streams/{stream_id}/start", {"mode": "batch"})
+    run_id = st["run_id"]
+    if run_id == first.get("run_id"):
+        ctx.say("note: the start answered the same run id as before")
+
+    def done() -> dict[str, Any] | None:
+        s = run_stats(ctx, stream_id)
+        return s if s["run_id"] == run_id and s["state"] in ("stopped", "failed") else None
+
+    return wait_until(done, timeout, 1.0)
+
+
+# --- check 1: install sanity ---------------------------------------------------------------------
+
+
+def check_sanity(ctx: Ctx) -> None:
+    status, _, body = ctx.request("GET", "/readyz", raw=True, token="", ok_status=(503,))
+    ready = json.loads(body)
+    ctx.expect(
+        status == 200 and ready.get("status") == "ready",
+        "ask /readyz (no sign-in needed)",
+        "200 with status ready",
+        f"{status} {json.dumps(ready.get('checks', ready))}",
+    )
+    sysst = ctx.api("GET", "/system/status")
+    ctx.expect(
+        bool(sysst.get("version")),
+        "read the version from /system/status",
+        "a version string",
+        str(sysst.get("version")),
+    )
+    if ctx.args.expect_version:
+        ctx.expect(
+            sysst.get("version") == ctx.args.expect_version,
+            "compare the version with --expect-version",
+            ctx.args.expect_version,
+            str(sysst.get("version")),
+        )
+    for ep in sysst.get("endpoints", []):
+        name = ep["name"]
+        if not ep.get("configured"):
+            ctx.expect(
+                name not in ("fast",),
+                f"model endpoint '{name}' is set up",
+                "configured (only the fast one is required)",
+                "not configured",
+            )
+            continue
+        ctx.expect(
+            ep.get("state") == "ready" and ep.get("breaker") == "closed",
+            f"endpoint '{name}' answers",
+            "state ready, circuit breaker closed",
+            f"state {ep.get('state')}, breaker {ep.get('breaker')}, detail {ep.get('detail')}",
+        )
+        model = ep.get("model")
+        ctx.warn(
+            not looks_like_path(model),
+            f"endpoint '{name}' reports a model NAME, not a file path",
+            "a name such as qwen3.5-9b",
+            f"{model!r}",
+            "start the model server with --alias NAME so that its id is a name; the app works with a path, but the name is what Settings > Models and the notes show",
+        )
+    perception = next((e for e in sysst.get("endpoints", []) if e["name"] == "perception"), None)
+    ctx.expect(
+        bool(perception and perception.get("configured") and perception.get("state") == "ready"),
+        "the perception service (heatmaps, boxes) answers",
+        "configured and ready",
+        f"{perception and (perception.get('state'), perception.get('detail'))}",
+    )
+    mv = sysst.get("memory_vectors")
+    healthy = bool(mv) and mv.get("state") in ("idle", "working") and not mv.get("last_error")
+    ctx.expect(
+        healthy,
+        "memory vectors (the notes' text vectors) are healthy",
+        "state idle or working, no error",
+        json.dumps(mv),
+    )
+    st = sysst.get("storage") or {}
+    ctx.expect(
+        st.get("level") == "ok" and not st.get("writes_failing"),
+        "frame storage is fine",
+        "level ok, writes not failing",
+        f"level {st.get('level')}, free {st.get('free_percent')}%, writes_failing {st.get('writes_failing')}",
+    )
+    hd = sysst.get("high_detail") or {}
+    ctx.expect(
+        not hd.get("configured") or (hd.get("reachable") and hd.get("state") in ("ready", "sleeping")),
+        "the High detail server is either not set up or reachable (asleep is normal)",
+        "not configured, or reachable",
+        json.dumps({k: hd.get(k) for k in ("configured", "state", "reachable", "sleeping", "model")}),
+    )
+    ctx.warn(
+        not hd.get("configured") or not looks_like_path(hd.get("model")),
+        "the High detail server reports a model name, not a path",
+        "a name",
+        f"{hd.get('model')!r}",
+        "start the model server with --alias NAME so that its id is a name; the app works with a path, but the name is what Settings > Models and the notes show",
+    )
+    # what the app cannot see about the database revision
+    ctx.expect(
+        False,
+        "database migration revision is at head",
+        "an API field that says so",
+        "the API does not expose it (tools/openspan03-backup restore drill checks it on a copy)",
+        not_checked=True,
+    )
+    for spec in ctx.args.node_url:
+        name, _, url = spec.partition("=")
+        key = Path(ctx.args.node_key_file).expanduser().read_text().strip() if ctx.args.node_key_file else ""
+        try:
+            if name == "perception":
+                req = urllib.request.Request(
+                    url.rstrip("/") + "/health", headers={"Authorization": f"Bearer {key}"}
+                )
+                got = json.load(urllib.request.urlopen(req, timeout=15))
+                ctx.expect(
+                    bool(got),
+                    f"ask the node's '{name}' service directly (/health)",
+                    "it answers and lists its detectors",
+                    json.dumps(got)[:200],
+                )
+            else:
+                req = urllib.request.Request(
+                    url.rstrip("/") + "/v1/models", headers={"Authorization": f"Bearer {key}"}
+                )
+                got = json.load(urllib.request.urlopen(req, timeout=15))
+                ids = [m.get("id") for m in got.get("data", [])]
+                ctx.expect(
+                    bool(ids),
+                    f"ask the node's '{name}' server directly (/v1/models)",
+                    "it lists a model",
+                    f"{ids}",
+                )
+                ctx.warn(
+                    not any(looks_like_path(i) for i in ids),
+                    f"the '{name}' server's model ids are names, not file paths",
+                    "names",
+                    f"{ids}",
+                    "start the model server with --alias NAME so that its id is a name; the app works with a path, but the name is what Settings > Models and the notes show",
+                )
+        except (urllib.error.URLError, OSError, ValueError) as err:
+            ctx.expect(
+                False, f"ask the node's '{name}' server directly", "an answer", f"{type(err).__name__}: {err}"
+            )
+    if not ctx.args.node_url:
+        ctx.skip("ask the model servers directly", "--node-url name=url was not given")
+
+
+# --- check 2: a file run on real footage ------------------------------------------------------------
+
+
+def check_file(ctx: Ctx) -> None:
+    truth = load_truth()
+    content = need_clip(ctx, loop=True)
+    if content is None:
+        return
+    st = make_file_stream(ctx, "file", content)
+    sid = st["id"]
+    bird = add_ask(ctx, sid, "Is there a bird in view?")
+    count = add_ask(ctx, sid, "How many birds are in view?")
+    ctx.say(f"asks understood as: {bird['preview']!r} and {count['preview']!r}")
+    final = run_file_to_end(ctx, sid)
+    if not ctx.expect(
+        final is not None and final["state"] == "stopped",
+        "run the 30 s heron clip (five photos, six times) to its end (batch)",
+        "the run stops by itself with state stopped",
+        f"{final and (final['state'], final.get('reason_code'))}",
+    ):
+        return
+    assert final is not None
+    run_id = final["run_id"]
+    brows = rows_of(ctx, run_id, bird["id"])
+    crows = rows_of(ctx, run_id, count["id"])
+    yes = sum(1 for r in brows if r["answer"] == "yes")
+    ctx.expect(
+        bool(brows) and yes / len(brows) >= 0.6,
+        "the yes/no question 'Is there a bird in view?' (truth: yes in every photo)",
+        "yes in at least 60% of the readings",
+        f"{yes} of {len(brows)} readings said yes; answers {dict(Counter(r['answer'] for r in brows))}",
+    )
+    modal = Counter(r["answer"] for r in crows if r["answer"] is not None).most_common(1)
+    ctx.expect(
+        bool(modal) and modal[0][0] == str(truth["count"]),
+        f"the count question 'How many birds are in view?' (truth: {truth['count']})",
+        f"the most common reading is {truth['count']}",
+        f"readings {dict(Counter(r['answer'] for r in crows))}",
+    )
+    dur_s = LOOP_S
+    for label, ask, rows in (("yes/no", bird, brows), ("count", count, crows)):
+        hz = float(ask["spec"].get("cadence_hz") or 1.0)
+        ts = sorted(r["t_ms"] for r in rows)
+        gaps = [b - a for a, b in itertools.pairwise(ts)]
+        worst = max(gaps, default=0)
+        ctx.expect(
+            len(rows) >= 0.8 * dur_s * hz and worst <= 2000 / hz + 400,
+            f"a decision row exists for every due beat of the {label} question (asked {hz:g} times a second)",
+            f"at least {0.8 * dur_s * hz:.0f} rows in {dur_s:g} s and no gap over {2000 / hz + 400:.0f} ms",
+            f"{len(rows)} rows, largest gap {worst} ms; run beats {final['stats'].get('beats')}",
+        )
+    events = ctx.api("GET", f"/runs/{run_id}/events?ask_id={bird['id']}")
+    changes = [e for e in events if e["kind"] == "state_change" and e.get("to_value") == "yes"]
+    first = min((e["start_ms"] for e in changes), default=None)
+    ctx.expect(
+        first is not None and first <= EVENT_TOLERANCE_MS,
+        "an event was raised when the heron is in view (it is there from the first photo)",
+        f"a state change to yes at media time 0 to {EVENT_TOLERANCE_MS} ms (tolerance: a held photo, a beat and the debounce)",  # noqa: E501
+        f"first change to yes at {first} ms; {len(changes)} such changes",
+    )
+    frame_ok = False
+    saw = "no event with a frame"
+    for e in changes:
+        if e.get("frame_url"):
+            status, hdr, body = ctx.request("GET", e["frame_url"], raw=True)
+            frame_ok = status == 200 and body[:3] == b"\xff\xd8\xff" and len(body) > 1000
+            saw = f"GET {e['frame_url'][:40]}... -> {status}, {hdr.get('Content-Type')}, {len(body)} bytes"
+            break
+    ctx.expect(frame_ok, "the frame kept for the event is served", "a JPEG of more than 1 kB", saw)
+    status, hdr, body = ctx.request(
+        "GET", f"/api/v1/runs/{run_id}/frame?t_ms=2000", raw=True, ok_status=(404,)
+    )
+    ctx.expect(
+        status == 200 and body[:3] == b"\xff\xd8\xff",
+        "a kept frame near t=2 s is served by the run",
+        "200 and a JPEG",
+        f"{status}, {len(body)} bytes",
+    )
+    check_boxes(ctx, run_id, bird["id"], truth, "yes/no question 'Is there a bird in view?'")
+    check_count_boxes(ctx, run_id, count["id"], truth)
+
+
+def check_boxes(ctx: Ctx, run_id: str, ask_id: str, truth: dict[str, Any], what: str) -> None:
+    def fetch() -> list[dict[str, Any]]:
+        out = ctx.api("GET", f"/runs/{run_id}/localizations?ask_id={ask_id}&limit=100")
+        return list(out["items"])
+
+    items = wait_until(fetch, 40, 2.0) or []
+    if ctx.verbose and items:
+        ctx.say(
+            "first localization row (grid left out): "
+            + json.dumps({k: v for k, v in items[0].items() if k != "grid"})[:500]
+        )
+    ctx.expect(
+        len(items) >= 3,
+        f"boxes and heatmap rows exist for the {what}, which locates the bird",
+        "at least 3 localization rows in 30 s (they are written a few seconds after a beat; some beats get none)",  # noqa: E501
+        f"{len(items)} rows",
+    )
+    if not items:
+        return
+    inside = True
+    with_box = hits = 0
+    heat_hits = heat_rows = dark_rows = 0
+    photo_heat: dict[int, tuple[int, int]] = {}  # photo -> (lit rows, dark rows)
+    photo_rows: set[int] = set()
+    notes: list[str] = []
+    for it in items:
+        tms = it["t_ms"]
+        photo = min(
+            len(truth["frames"]) - 1, (tms % (truth["hold_ms"] * len(truth["frames"]))) // truth["hold_ms"]
+        )
+        tbox = truth["frames"][photo]["box"]
+        photo_rows.add(photo)
+        found = list(it.get("boxes") or []) + [
+            t.get("box") if isinstance(t, dict) else t for t in it.get("tracks") or []
+        ]
+        for b in found:
+            box = b.get("box") if isinstance(b, dict) else b
+            if not box:
+                continue
+            x0, y0, x1, y1 = (float(v) for v in box[:4])
+            if max(x0, y0, x1, y1) > 1.5:  # pixel coordinates
+                x0, x1, y0, y1 = x0 / it["w"], x1 / it["w"], y0 / it["h"], y1 / it["h"]
+            if not (-0.01 <= x0 < x1 <= 1.01 and -0.01 <= y0 < y1 <= 1.01):
+                inside = False
+                notes.append(f"box {box} at {tms} ms is outside the frame")
+            with_box += 1
+            best = iou([x0, y0, x1, y1], tbox)
+            hits += best >= IOU_MIN
+        grid = it.get("grid")
+        if grid:
+            rows = _grid_rows(grid, it)
+            if rows and rows[2] is None:
+                dark_rows += 1  # shown as "the bird is not here"; not a peak anywhere
+                n_lit, n_dark = photo_heat.get(photo, (0, 0))
+                photo_heat[photo] = (n_lit, n_dark + 1)
+            elif rows and rows[2] is not None:
+                n_lit, n_dark = photo_heat.get(photo, (0, 0))
+                photo_heat[photo] = (n_lit + 1, n_dark)
+                gh, gw, peak = rows
+                heat_rows += 1
+                px, py = (peak[1] + 0.5) / gw, (peak[0] + 0.5) / gh
+                m = 0.05
+                heat_hits += tbox[0] - m <= px <= tbox[2] + m and tbox[1] - m <= py <= tbox[3] + m
+    ctx.expect(
+        inside and with_box > 0,
+        "every box lies inside the frame",
+        "all coordinates between 0 and 1 (or inside w x h)",
+        f"{with_box} boxes; {'; '.join(notes[:3]) or 'all inside'}",
+    )
+    ctx.expect(
+        with_box > 0 and hits / with_box >= 0.5,
+        f"the boxes are ON the heron (truth boxes from bench/labels/wildlife.jsonl, overlap >= {IOU_MIN})",
+        "at least half of the boxes overlap the truth box of that photo",
+        f"{hits} of {with_box} boxes overlap enough",
+    )
+    lit = heat_rows
+    total = lit + dark_rows
+    if total:
+        ctx.expect(
+            lit == 0 or heat_hits == lit,
+            "the heatmap's hottest cell is on the heron (truth box widened by 5% of the frame), counted over "
+            "the heatmaps that show something",
+            "every lit heatmap peaks on the heron: a lit grid off the heron is a wrong picture",
+            f"{heat_hits} of {lit} lit heatmaps",
+        )
+        may_be_dark = set(truth.get("heatmap_may_be_dark", {}).get("bird", []))
+        wrong = sorted(p for p, (n_lit, n_dark) in photo_heat.items() if n_lit == 0 and p not in may_be_dark)
+        judged = set(photo_heat) - may_be_dark  # photos with rows that must be lit
+        ctx.expect(
+            not wrong and (lit > 0 or not judged),
+            "the heatmap is lit (not shown dark) for a heron that is in every photo, judged per photo: "
+            "a photo that reads clearly over the cutoff must be lit",
+            "every photo that has rows and is not one of the photos known "
+            f"to read at or under the dark cutoff ({sorted(may_be_dark)}, heron-truth.json) has a lit heatmap "
+            "(when only those photos got rows, one lit heatmap among them is asked for instead). "
+            "The service shows an all-zero grid when its highest probability is under the model's dark "
+            "threshold (0.99 for TIPSv2 B/14). Which photos get a row depends on timing, so the check "
+            "counts photos, not rows",
+            f"{lit} of {total} heatmap rows are lit, {dark_rows} dark; per photo (lit rows, dark rows) "
+            f"{dict(sorted(photo_heat.items()))}; photos dark that should be lit: {wrong}",
+        )
+    ctx.expect(
+        len(photo_rows) >= MIN_PHOTOS_LOCATED,
+        "localization rows exist for most of the five photos, not only for the photos that happen to meet "
+        "a free worker",
+        f"rows for at least {MIN_PHOTOS_LOCATED} of the {len(truth['frames'])} photos. The localizer keeps "
+        "only the newest frame while it works (a file run is faster than the detector), so a photo can be "
+        "skipped; two photos in five were all that got rows before a frame that replaced a changed one "
+        "took over its change",
+        f"rows for photos {sorted(photo_rows)}",
+    )
+
+
+def check_count_boxes(ctx: Ctx, run_id: str, ask_id: str, truth: dict[str, Any]) -> None:
+    items = ctx.api("GET", f"/runs/{run_id}/localizations?ask_id={ask_id}&limit=100")["items"]
+    counts = Counter(i.get("count") for i in items)
+    with_box = sum(1 for i in items if i.get("boxes") or i.get("tracks"))
+    ctx.expect(
+        bool(items) and counts.most_common(1)[0][0] == truth["count"],
+        "the localization rows of the count question carry the same count as the readings",
+        f"the most common stored count is {truth['count']}",
+        f"stored counts {dict(counts)}",
+    )
+    ctx.expect(
+        with_box >= len(items) / 3,
+        "the count question shows a box for what it counts (count 1 means one box to draw)",
+        "boxes in at least a third of its localization rows. The photos change every second, a hard cut "
+        "no tracker follows: a new track is shown once it matches again within 1.5 s, so the rows right "
+        "after a cut have the count and no box. Seen on the real install: 0 of 11 rows (bbdbe42, before "
+        "count asks sent the singular phrase), 7 of 13, 7 of 17, 5 to 6 of 12 (1d6a2b1)",
+        f"{with_box} of {len(items)} rows have a box",
+    )
+
+
+def _grid_rows(grid: Any, item: dict[str, Any]) -> tuple[int, int, tuple[int, int] | None] | None:
+    """Height, width and (row, col) of the hottest cell of a REST grid (zlib + base64, one
+    byte per cell, row-major, `w` x `h` beside it). The peak is None for a dark grid: the service
+    shows an all-zero grid when its highest probability is under the model's dark threshold ("the
+    target is not here"), and the hottest cell of such a grid is cell 0, the top left corner."""
+    try:
+        raw = zlib.decompress(base64.b64decode(grid))
+    except _BAD_PICTURE:
+        return None
+    w, h = int(item["w"]), int(item["h"])
+    if len(raw) != w * h or not raw:
+        return None
+    top = max(range(len(raw)), key=lambda i: raw[i])
+    if raw[top] == 0:
+        return h, w, None
+    return h, w, (top // w, top % w)
+
+
+# --- check 3: a live run ------------------------------------------------------------------------------
+
+
+def check_live(ctx: Ctx) -> None:
+    url, given = ctx.live_url()
+    if given:
+        ctx.say(f"live source: {url} (given by --live-url)")
+        questions = (
+            ("Is there a car in view?", 1.0),
+            ("How many cars are in view?", 1.0),
+            ("Is it daytime or night?", 0.5),
+        )
+    else:
+        ctx.say(f"live source: {url} (the script's own MJPEG camera: five heron photos, one change a second)")
+        questions = (
+            ("Is there a bird in view?", 1.0),
+            ("How many birds are in view?", 1.0),
+            ("Is it daytime or night?", 0.5),
+        )
+    name = ctx.name("live")
+    st = ctx.api(
+        "POST",
+        "/streams",
+        {"name": name, "kind": "rtsp" if url.startswith("rtsp") else "http", "uri": url},
+    )
+    sid = st["id"]
+    ctx.track("stream", sid)
+    asks = []
+    for question, hz in questions:
+        comp = ctx.api("POST", "/asks/compile", {"question": question})
+        spec = comp["spec"]
+        spec["cadence_hz"] = hz
+        asks.append(add_ask(ctx, sid, question, spec=spec))
+    demand = 2.5
+    ctx.say("asks: " + "; ".join(a["preview"] for a in asks))
+    ctx.api("PATCH", f"/streams/{sid}/monitor", {"enabled": True})
+    s = wait_until(
+        lambda: (
+            lambda x: (
+                x
+                if x["state"] in ("running", "degraded") and x.get("stats", {}).get("beats", 0) > 0
+                else None
+            )
+        )(run_stats(ctx, sid)),
+        90,
+        2.0,
+    )
+    ctx.expect(
+        bool(s),
+        "start the live stream (monitor on)",
+        "running within 90 s and the first beat done",
+        f"{s and (s['state'], s.get('reason_code'))} {'' if s else run_stats(ctx, sid).get('detail')}",
+    )
+    if not s:
+        return
+    # ten samples over about 40 s
+    samples: list[dict[str, Any]] = []
+    cap_samples: list[dict[str, Any]] = []
+    for _ in range(20):
+        time.sleep(2.0)
+        samples.append(run_stats(ctx, sid))
+        sysst = ctx.api("GET", "/system/status")
+        mine = next((x for x in sysst["capacity"]["streams"] if x["stream_id"] == sid), None)
+        if mine:
+            cap_samples.append(mine)
+    first, last = samples[0], samples[-1]
+    d_beats = last["stats"].get("beats", 0) - first["stats"].get("beats", 0)
+    d_t = 2.0 * (len(samples) - 1)
+    beats_per_s = d_beats / d_t
+    others = [
+        x
+        for x in ctx.api("GET", "/system/status")["capacity"]["streams"]
+        if x["stream_id"] != sid and x["state"] == "running"
+    ]
+    ctx.say(
+        f"over {d_t:.0f} s: {d_beats} beats = {beats_per_s:.2f} beats/s (GPU shared with {len(others)} other running stream(s): "  # noqa: E501
+        "a rough rate, not a measurement)"
+    )
+    limits = Counter(c["limited_by"] for c in cap_samples)
+    ctx.say(
+        f"limited_by during the run: {dict(limits)}; answers_hz {[c['answers_hz'] for c in cap_samples][-5:]}; source_hz {[c['source_hz'] for c in cap_samples][-3:]}"  # noqa: E501
+    )
+    explain_rate(ctx, sid, last, asks)
+    # expectation: one image per beat serves every due ask, so beats follow the fastest ask (1/s)
+    # when the scene moves; below 60% of that something holds the stream back and limited_by must say what
+    expected_beats = max(a.get("spec", {}).get("cadence_hz", 1.0) for a in asks)
+    slow = beats_per_s < 0.6 * expected_beats
+    reason = limits.most_common(1)[0][0] if limits else "none"
+    if given:
+        ctx.expect(
+            not slow or reason in ("model", "source"),
+            f"readings arrive at about the asked rate (fastest ask {expected_beats}/s; all asks together {demand}/s) on a moving scene",  # noqa: E501
+            f"at least {0.6 * expected_beats:.2f} beats/s, or else limited_by names model or source",
+            f"{beats_per_s:.2f} beats/s; limited_by mostly '{reason}'",
+        )
+    else:
+        ctx.expect(
+            False,
+            "readings arrive at about the asked rate on a moving scene",
+            "a moving scene: give --live-url (a looping clip of traffic, docs/acceptance.md)",
+            f"the script's own camera changes once a second, so the rate is not judged ({beats_per_s:.2f} beats/s seen)",  # noqa: E501
+            not_checked=True,
+        )
+    truthful = True
+    why = []
+    for c in cap_samples:
+        if c["limited_by"] == "scene" and c["carried_hz"] <= 0 and c["answers_hz"] < 0.5 * c["demand_hz"]:
+            truthful = False
+            why.append(f"scene with no carried readings ({c})")
+        if c["limited_by"] == "cadence" and c["answers_hz"] < 0.6 * c["demand_hz"]:
+            truthful = False
+            why.append("cadence while answers_hz is far under demand_hz")
+        if c["limited_by"] == "source" and c["source_hz"] >= 4.5:
+            truthful = False
+            why.append("source while the source delivers nearly 5 frames a second")
+    ctx.expect(
+        truthful,
+        "limited_by tells the truth (scene needs carried readings, source needs a slow source, cadence needs readings near the demand)",  # noqa: E501
+        "no sample contradicts its own numbers",
+        "; ".join(why[:2]) or "consistent in all samples",
+    )
+    answers = ctx.api("GET", f"/streams/{sid}/answers")
+    cur = [a for a in answers["answers"] if a["status"] == "current"]
+    ctx.expect(
+        len(cur) >= 2,
+        "the answers are current (a reading not older than a few seconds)",
+        "at least 2 of 3 asks are current",
+        f"{[(a['question'][:18], a['status'], a['value']) for a in answers['answers']]}",
+    )
+    run_id = s["run_id"]
+    if ctx.feed_cut():
+        try:
+            deg = wait_until(
+                lambda: (
+                    lambda x: (
+                        x
+                        if x["state"] == "degraded"
+                        and x.get("reason_code")
+                        in ("stalled", "unreachable", "ended", "interrupted", "bad_stream")
+                        else None
+                    )
+                )(run_stats(ctx, sid)),
+                90,
+                2.0,
+            )
+            ctx.expect(
+                bool(deg),
+                "cut the feed",
+                "the stream shows degraded with a cause (stalled, unreachable) within 90 s",
+                f"{deg and (deg['state'], deg['reason_code'], deg['detail'])}"
+                if deg
+                else f"{run_stats(ctx, sid)['state']}, {run_stats(ctx, sid).get('reason_code')}",
+            )
+        finally:
+            ctx.feed_restore()
+        rec = wait_until(
+            lambda: (
+                lambda x: x if x["state"] == "running" and x.get("stats", {}).get("beats", 0) > 0 else None
+            )(run_stats(ctx, sid)),
+            150,
+            3.0,
+        )
+        ctx.expect(
+            bool(rec),
+            "give the feed back",
+            "the stream recovers by itself to running within 150 s, no action from us",
+            f"{rec and (rec['state'], rec['run_id'] == run_id)} "
+            + ("" if rec else str(run_stats(ctx, sid).get("reason_code"))),
+        )
+    else:
+        ctx.skip("cut the feed and give it back", "--cut-cmd and --restore-cmd were not given")
+    ctx.api("PATCH", f"/streams/{sid}/monitor", {"enabled": False})
+    stopped = wait_until(
+        lambda: (lambda x: x if x["state"] in ("stopped", "idle") else None)(run_stats(ctx, sid)), 30, 1.0
+    )
+    ctx.expect(
+        bool(stopped),
+        "stop the stream (monitor off)",
+        "state stopped within 30 s",
+        f"{stopped and stopped['state']}",
+    )
+
+
+def explain_rate(ctx: Ctx, sid: str, status: dict[str, Any], asks: list[dict[str, Any]]) -> None:
+    """Facts about what held the beat rate down: per-beat model time from the stored rows
+    (latency of the first request of a beat, which carries the image, and of the later ones),
+    and what the localization did meanwhile. Rough numbers on a shared GPU, not a measurement."""
+    run_id = status["run_id"]
+    per_beat: dict[int, list[float]] = {}
+    for a in asks:
+        for r in rows_of(ctx, run_id, a["id"])[-60:]:
+            if r.get("latency_ms") is not None and not r.get("carried"):
+                per_beat.setdefault(r["t_ms"], []).append(float(r["latency_ms"]))
+    if per_beat:
+        firsts = [max(v) for v in per_beat.values()]
+        sums = [sum(v) for v in per_beat.values()]
+        ctx.say(
+            f"model time per beat (rows of the last minute, {len(per_beat)} beats): the slowest request of a beat "  # noqa: E501
+            f"median {statistics.median(firsts):.0f} ms, all requests of a beat added up median {statistics.median(sums):.0f} ms "  # noqa: E501
+            f"(so at most {1000 / max(1.0, statistics.median(sums)):.1f} beats/s if requests ran one after the other)"  # noqa: E501
+        )
+    st = status["stats"]
+    ctx.say(
+        "counters: "
+        + ", ".join(
+            f"{k} {st.get(k)}"
+            for k in (
+                "beats",
+                "evaluated_beats",
+                "requests",
+                "later_asks",
+                "dropped_beats",
+                "failed_beats",
+                "loc_submitted",
+                "loc_processed",
+                "loc_detect_calls",
+                "loc_heatmap_calls",
+                "loc_second_calls",
+                "loc_failures",
+            )
+        )
+    )
+
+
+# --- check 4: alerts end to end -------------------------------------------------------------------------
+
+
+def parse_since(text: str) -> datetime:
+    """`--since`: an ISO time (2026-12-11T06:00:00Z); without a zone it is UTC."""
+    when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+class SelfFeed:
+    """The script's own camera: the five heron photos as an MJPEG stream over HTTP, five frames a
+    second, a new photo every second. Used when no `--live-url` is given, so that the live run and
+    the MCP pass need no second program; `cut()` makes the feed vanish and `restore()` brings it
+    back. The app must reach this machine (the same condition as the webhook receiver)."""
+
+    def __init__(self, host: str, port: int = 0) -> None:
+        photos = FRAMES.read_bytes().split(b"\xff\xd9\xff\xd8")
+        self.photos = [
+            (b"" if i == 0 else b"\xff\xd8") + p + (b"" if i == len(photos) - 1 else b"\xff\xd9")
+            for i, p in enumerate(photos)
+        ]
+        self.cut_flag = threading.Event()
+        self.stopping = threading.Event()
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if outer.cut_flag.is_set():
+                    self.send_error(503, "feed cut")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                n = 0
+                try:
+                    while not outer.cut_flag.is_set() and not outer.stopping.is_set():
+                        jpeg = outer.photos[(n // 5) % len(outer.photos)]
+                        self.wfile.write(
+                            b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(jpeg)
+                            + jpeg
+                            + b"\r\n"
+                        )
+                        self.wfile.flush()
+                        n += 1
+                        time.sleep(0.2)
+                except OSError:
+                    pass  # the app closed the connection
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler)  # noqa: S104
+        self.server.daemon_threads = True
+        self.host = host
+        self.thread = threading.Thread(target=self.server.serve_forever, name="acceptance-feed", daemon=True)
+
+    @property
+    def url(self) -> str:
+        return f"http://{self.host}:{self.server.server_address[1]}/cam.mjpg"
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def cut(self) -> None:
+        self.cut_flag.set()
+
+    def restore(self) -> None:
+        self.cut_flag.clear()
+
+    def stop(self) -> None:
+        self.stopping.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class Receiver:
+    def __init__(self, host: str, port: int) -> None:
+        self.got: list[tuple[dict[str, str], bytes]] = []
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n)
+                outer.got.append(({k.lower(): v for k, v in self.headers.items()}, body))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *a: Any) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        self.port = self.server.server_address[1]
+        self.host = host
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, name="acceptance-receiver", daemon=True
+        )
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def my_address_towards(url: str) -> str:
+    host = urllib.parse.urlparse(url).hostname or "localhost"
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((host, 9))
+        return str(s.getsockname()[0])
+    finally:
+        s.close()
+
+
+def verify_signature(secret: str, header: str, body: bytes, window_s: int = 300) -> bool:
+    try:
+        parts = dict(p.split("=", 1) for p in header.split(",") if "=" in p)
+        t, got = int(parts["t"]), parts["v1"].encode("ascii")
+    except _BAD_HEADER:
+        return False
+    if abs(time.time() - t) > window_s:
+        return False
+    mac = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest().encode()
+    return hmac.compare_digest(mac, got)
+
+
+def check_alerts(ctx: Ctx) -> None:
+    content = need_clip(ctx)
+    if content is None:
+        return
+    host = ctx.args.receiver_host or my_address_towards(ctx.base)
+    rx = Receiver(host, ctx.args.receiver_port)
+    rx.start()
+    try:
+        url = f"http://{host}:{rx.port}/hook"
+        try:
+            wh = ctx.api("POST", "/webhooks", {"name": ctx.name("hook"), "url": url, "events": ["alert"]})
+        except ApiError as err:
+            ctx.expect(
+                False,
+                f"register the receiver {url} as a webhook",
+                "accepted (LAN addresses are allowed; loopback only with OPENSPAN03_ALLOW_LOOPBACK_WEBHOOKS)",
+                f"refused: {err.body[:200]}",
+            )
+            return
+        ctx.track("webhook", wh["id"])
+        secret = wh["secret"]
+        test = ctx.api("POST", f"/webhooks/{wh['id']}/test")
+        ctx.expect(
+            bool(test.get("ok")),
+            "press the webhook's test button (a signed test request from the app to this machine)",
+            "ok: the app can reach the receiver (a private address needs no setting; loopback is refused)",
+            json.dumps(test),
+        )
+        if not test.get("ok"):
+            return
+        n_test = len(rx.got)
+        ctx.expect(
+            n_test >= 1
+            and verify_signature(secret, rx.got[0][0].get("x-openspan03-signature", ""), rx.got[0][1]),
+            "check the signature of the test request",
+            "HMAC-SHA256 over '<t>.<body>' with the webhook secret matches X-OpenSpan03-Signature",
+            f"{n_test} requests; header {rx.got[0][0].get('x-openspan03-signature', '')[:30] if rx.got else '-'}...",  # noqa: E501
+        )
+        st = make_file_stream(ctx, "alert", content)
+        sid = st["id"]
+        ask = add_ask(ctx, sid, "Is there a bird in view?", alert={"on": "yes", "cooldown_s": 30})
+        # the first run (one ask) is enough: the alert is raised by its state change
+        final = wait_until(
+            lambda: (lambda x: x if x["state"] in ("stopped", "failed") else None)(run_stats(ctx, sid)),
+            120,
+            1.0,
+        )
+        ctx.expect(
+            bool(final) and final["state"] == "stopped",
+            "run the clip with an alert rule on 'yes'",
+            "the run ends by itself",
+            f"{final and final['state']}",
+        )
+        if not final:
+            return
+        run_id = final["run_id"]
+        evs = ctx.api("GET", f"/runs/{run_id}/events?ask_id={ask['id']}")
+        alerts = [e for e in evs if e["kind"] == "alert"]
+        ctx.expect(
+            len(alerts) == 1 and alerts[0]["start_ms"] <= EVENT_TOLERANCE_MS,
+            "the alert fires once, at the known event (the heron is there from the start)",
+            f"exactly one alert event, at media time 0 to {EVENT_TOLERANCE_MS} ms",
+            f"{len(alerts)} alerts at {[a['start_ms'] for a in alerts]} ms",
+        )
+        got = (
+            wait_until(
+                lambda: [g for g in rx.got[n_test:] if g[0].get("x-openspan03-event") == "alert"], 40, 1.0
+            )
+            or []
+        )
+        ctx.expect(
+            len(got) == 1,
+            "the receiver got the alert",
+            "exactly one request with X-OpenSpan03-Event: alert",
+            f"{len(got)} alert requests",
+        )
+        if got:
+            hdr, body = got[0]
+            ctx.expect(
+                verify_signature(secret, hdr.get("x-openspan03-signature", ""), body),
+                "verify the alert's signature with the documented header",
+                "valid",
+                "valid"
+                if verify_signature(secret, hdr.get("x-openspan03-signature", ""), body)
+                else "does not verify",
+            )
+            payload = json.loads(body)
+            ctx.expect(
+                payload.get("type") == "alert"
+                and payload.get("run_id") == run_id
+                and not payload.get("delayed"),
+                "the payload names this run and is not flagged delayed",
+                "type alert, this run id, no 'delayed'",
+                f"type {payload.get('type')}, run match {payload.get('run_id') == run_id}, delayed {payload.get('delayed')}",  # noqa: E501
+            )
+        dl = wait_until(
+            lambda: (
+                lambda d: (
+                    d
+                    if d["items"]
+                    and all(i["status"] != "pending" for i in d["items"] if i.get("event") == "alert")
+                    else None
+                )
+            )(ctx.api("GET", f"/webhooks/{wh['id']}/deliveries?limit=50")),
+            40,
+            1.0,
+        ) or {"items": []}
+        alert_rows = [i for i in dl["items"] if i.get("event") == "alert"]
+        ctx.expect(
+            len(alert_rows) == 1 and alert_rows[0]["status"] == "delivered" and len(got) == len(alert_rows),
+            "'delivered' in the outbox means the receiver really got it",
+            "one alert row, status delivered, and the receiver holds one matching request",
+            f"outbox {[(i['status'], i['attempts']) for i in alert_rows]}; receiver {len(got)}",
+        )
+    finally:
+        rx.stop()
+
+
+# --- check 5: memory -----------------------------------------------------------------------------------
+
+
+def check_memory(ctx: Ctx) -> None:
+    content = need_clip(ctx, loop=True)
+    if content is None:
+        return
+    st = make_file_stream(ctx, "memory", content)
+    sid = st["id"]
+    add_ask(ctx, sid, "Is there a bird in view?")
+    final = wait_until(
+        lambda: (lambda x: x if x["state"] in ("stopped", "failed") else None)(run_stats(ctx, sid)), 180, 1.0
+    )
+    if not final:
+        ctx.expect(False, "run the clip for the memory check", "the run ends", "it did not end")
+        return
+    notes: list[dict[str, Any]] = []
+
+    def find() -> list[dict[str, Any]]:
+        out = ctx.api("GET", f"/memory/search?q=heron+bird&stream_id={sid}&limit=50")
+        notes[:] = [i["note"] for i in out["items"]]
+        return notes
+
+    wait_until(find, 90, 3.0)
+    ctx.expect(
+        bool(notes),
+        "after the file run, a note exists for the stream",
+        "at least one note (the deep model writes it a few seconds after the first event)",
+        f"{len(notes)} notes found by text search",
+    )
+    if not notes:
+        return
+    text = " ".join(n["text"] for n in notes).lower()
+    ctx.expect(
+        any(w in text for w in MEMORY_WORDS),
+        "the note says what the clip shows (a heron, a bird)",
+        f"one of {', '.join(MEMORY_WORDS)} in the text",
+        notes[0]["text"][:160],
+    )
+    vec = None
+    for _ in range(20):
+        out = ctx.api("GET", f"/memory/search?q=heron&stream_id={sid}&limit=10")
+        hit = next((i for i in out["items"] if i["note"]["id"] == notes[0]["id"]), None)
+        if hit and "vector" in hit.get("ranks", {}):
+            vec = hit
+            break
+        time.sleep(3)
+    ctx.expect(
+        vec is not None,
+        "the note has a text vector (it is found through the vector index)",
+        "a hit with a vector rank",
+        f"{vec and vec['ranks']}" if vec else "no vector rank within 60 s",
+    )
+    out = ctx.api("GET", f"/memory/search?q=a+large+wading+bird+standing+near+water&stream_id={sid}&limit=10")
+    found = any(i["note"]["id"] in {n["id"] for n in notes} for i in out["items"])
+    ctx.expect(
+        out.get("method") == "semantic" and found,
+        "search by meaning with a paraphrase ('a large wading bird standing near water')",
+        "method semantic and the note among the hits",
+        f"method {out.get('method')}, found {found}, {len(out['items'])} hits, note {out.get('note')}",
+    )
+    word = next((w for w in MEMORY_WORDS if w in text), "bird")
+    out = ctx.api("GET", f"/memory/search?q={word}&stream_id={sid}&limit=10")
+    ctx.expect(
+        any("text" in i.get("ranks", {}) for i in out["items"]),
+        f"search by words ('{word}')",
+        "a hit ranked by text",
+        f"{[i.get('ranks') for i in out['items'][:3]]}",
+    )
+    check_still_scene(ctx)
+    check_note_rate(ctx)
+
+
+NOTE_WORDS = ("the", "view", "scene", "bird", "heron", "grass", "night", "day", "city", "people", "road")
+
+
+def notes_of_stream(ctx: Ctx, stream_id: str) -> list[dict[str, Any]]:
+    """The scene notes (level 0) of a stream, oldest first: the search wants words, so ask with
+    several common ones and merge by id."""
+    seen: dict[str, dict[str, Any]] = {}
+    for q in NOTE_WORDS:
+        out = ctx.api("GET", f"/memory/search?q={q}&stream_id={stream_id}&level=0&limit=50")
+        for it in out["items"]:
+            seen[it["note"]["id"]] = it["note"]
+    return sorted(seen.values(), key=lambda n: n["wall_start"])
+
+
+def _same_run_pairs(notes: list[dict[str, Any]]) -> list[tuple[float, float, dict[str, Any], dict[str, Any]]]:
+    out = []
+    for a, b in itertools.pairwise(notes):
+        if a["run_id"] == b["run_id"]:
+            out.append((_ts(b["wall_start"]) - _ts(a["wall_start"]), _similar(a["text"], b["text"]), a, b))
+    return out
+
+
+def _minute_pairs(notes: list[dict[str, Any]]) -> int:
+    return sum(1 for gap, sim, _, _ in _same_run_pairs(notes) if 45 <= gap <= 90 and sim >= 0.7)
+
+
+def check_still_scene(ctx: Ctx) -> None:
+    """The open question of the notes: does a camera that never moves get a 'nothing changed' note
+    a minute into every run? Own stream, 100 s of one photo played as a file run, two asks (one
+    that is true of the photo and one that settles later, as on a real still camera: the second
+    ask's first answer once counted as a change)."""
+    if not STILL.is_file():
+        ctx.expect(False, "find the still clip", f"{STILL} exists in the checkout", "it does not exist")
+        return
+    st = make_file_stream(ctx, "still", STILL.read_bytes())
+    sid = st["id"]
+    for question in ("Is there a bird in view?", "Is it night-time?"):
+        spec = ctx.api("POST", "/asks/compile", {"question": question})["spec"]
+        spec["cadence_hz"] = 1.0
+        spec["target"] = None  # no boxes needed here: the run is faster without them
+        add_ask(ctx, sid, question, spec=spec)
+    final = run_file_to_end(ctx, sid, timeout=300)
+    if not ctx.expect(
+        final is not None and final["state"] == "stopped",
+        f"run {STILL_S:.0f} s of one unchanging photo as a file run",
+        "the run stops by itself",
+        f"{final and (final['state'], final.get('reason_code'))}",
+    ):
+        return
+    assert final is not None
+    run_id = final["run_id"]
+    notes: list[dict[str, Any]] = []
+
+    def mine() -> list[dict[str, Any]]:
+        notes[:] = [n for n in notes_of_stream(ctx, sid) if n["run_id"] == run_id]
+        return notes
+
+    wait_until(mine, 60, 4.0)
+    time.sleep(25)  # a note in flight when the run ended is finished after it
+    mine()
+    kinds = Counter(n.get("trigger") for n in notes)
+    ctx.say(f"notes of the still run: {dict(kinds)}; texts: {[n['text'][:50] for n in notes]}")
+    ctx.expect(
+        bool(notes),
+        "the still run got a note (the first answer is an event)",
+        "at least one note",
+        f"{len(notes)} notes",
+    )
+    ctx.expect(
+        kinds.get("periodic", 0) == 0 and len(notes) <= 2,
+        "an unchanging scene is not described again a minute later",
+        f"no 'periodic' note in {STILL_S:.0f} s of one photo (the heartbeat is 15 minutes), at most 2 notes",
+        f"{dict(kinds)} in {len(notes)} notes",
+    )
+    texts = [" ".join(n["text"].casefold().split()).rstrip(".!? ") for n in notes]
+    ctx.expect(
+        len(texts) == len(set(texts)),
+        "no two notes of one run say exactly the same",
+        "every stored note has its own text (a repeat extends the earlier note)",
+        f"{len(texts)} notes, {len(set(texts))} different texts",
+    )
+
+
+def check_note_rate(ctx: Ctx) -> None:
+    """The notes of the install's camera streams. Only runs that started after the script began
+    (`--since`) are judged: the history of an install holds pairs from before a fix and would fail
+    this forever. Older runs are reported as information."""
+    streams = ctx.api("GET", "/streams")
+    live = [s for s in streams if s["kind"] in ("rtsp", "http") and not s["name"].startswith(PREFIX)]
+    judged_runs = 0
+    for s in live:
+        notes = notes_of_stream(ctx, s["id"])
+        runs = {r["id"]: r for r in ctx.api("GET", f"/streams/{s['id']}/runs")}
+        new = [n for n in notes if n["run_id"] in runs and parse_since(runs[n["run_id"]]["started_at"]) >= ctx.since]
+        old = [n for n in notes if n not in new]
+        old_pairs = _minute_pairs(old)
+        ctx.say(
+            f"stream '{s['name']}': {len(notes)} notes; before {ctx.since:%Y-%m-%d %H:%M:%S} UTC (information "
+            f"only): {len(old)} notes, {old_pairs} pair(s) a minute apart with similar text"
+        )
+        if not new:
+            continue
+        judged_runs += len({n["run_id"] for n in new})
+        ctx.expect(
+            _minute_pairs(new) == 0,
+            f"stream '{s['name']}': no near-identical notes a minute apart inside a run that started during this check",  # noqa: E501
+            "no such pair",
+            f"{_minute_pairs(new)} pairs in {len(new)} new notes",
+        )
+    if not judged_runs:
+        ctx.say(
+            "no run of the install's cameras started since the check began, so none was judged "
+            "(the own still-scene run above is the judgement; start a camera and use --since to judge a camera)"
+        )
+
+
+def _ts(s: str) -> float:
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def _similar(a: str, b: str) -> float:
+    wa, wb = set(re.findall(r"\w+", a.lower())), set(re.findall(r"\w+", b.lower()))
+    return len(wa & wb) / len(wa | wb) if wa | wb else 1.0
+
+
+# --- check 6: High detail and the MCP path -------------------------------------------------------------
+
+
+class McpSession:
+    """A minimal MCP client over stdio (JSON lines), so that the installed `openspan03-mcp` is
+    driven exactly as an agent would drive it."""
+
+    def __init__(self, cmd: list[str]) -> None:
+        self.proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        self.n = 0
+        self.rpc(
+            "initialize",
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "acceptance", "version": "1"},
+            },
+        )
+        self.notify("notifications/initialized")
+
+    def _send(self, msg: dict[str, Any]) -> None:
+        assert self.proc.stdin is not None
+        self.proc.stdin.write(json.dumps(msg) + "\n")
+        self.proc.stdin.flush()
+
+    def notify(self, method: str) -> None:
+        self._send({"jsonrpc": "2.0", "method": method})
+
+    def rpc(self, method: str, params: dict[str, Any], timeout: float = 120.0) -> Any:
+        self.n += 1
+        self._send({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params})
+        assert self.proc.stdout is not None
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("the MCP server closed its output")
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("id") == self.n:
+                if "error" in msg:
+                    raise RuntimeError(f"MCP error: {msg['error']}")
+                return msg["result"]
+        raise TimeoutError(method)
+
+    def tool(
+        self, name: str, args: dict[str, Any], timeout: float = 120.0
+    ) -> tuple[bool, Any, list[dict[str, Any]]]:
+        res = self.rpc("tools/call", {"name": name, "arguments": args}, timeout)
+        content = res.get("content", [])
+        data: Any = None
+        for c in content:
+            if c.get("type") == "text":
+                try:
+                    data = json.loads(c["text"])
+                except ValueError:
+                    data = c["text"]
+                break
+        return bool(res.get("isError")), data, content
+
+    def close(self) -> None:
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.close()
+            self.proc.wait(timeout=5)
+        except Exception:
+            self.proc.kill()
+
+
+def check_detail(ctx: Ctx) -> None:
+    sysst = ctx.api("GET", "/system/status")
+    hd = sysst.get("high_detail") or {}
+    if not hd.get("configured"):
+        ctx.expect(
+            False,
+            "High detail",
+            "a High detail server is set up",
+            "not configured on this install",
+            not_checked=True,
+        )
+        return
+    content = need_clip(ctx)
+    if content is None:
+        return
+    st = make_file_stream(ctx, "detail", content)
+    sid = st["id"]
+    add_ask(ctx, sid, "Is there a bird in view?")
+    wait_until(lambda: run_stats(ctx, sid)["state"] in ("stopped", "failed", "idle"), 90, 1.0)
+    set_hi = ctx.api("PATCH", f"/streams/{sid}", {"detail": "high"})
+    ctx.expect(
+        set_hi.get("detail") == "high" and set_hi.get("detail_in_effect") == "high",
+        "set the stream to High detail",
+        "detail high and detail_in_effect high",
+        f"detail {set_hi.get('detail')}, in effect {set_hi.get('detail_in_effect')}",
+    )
+    ctx.api("POST", f"/streams/{sid}/start", {"mode": "batch"})
+    final = wait_until(
+        lambda: (lambda x: x if x["state"] in ("stopped", "failed") else None)(run_stats(ctx, sid)), 240, 1.0
+    )
+    run = ctx.api("GET", f"/runs/{final['run_id']}") if final else {}
+    stats = (run or {}).get("stats", {})
+    ctx.expect(
+        stats.get("high_detail_requests", 0) > 0,
+        "readings of the High detail run come from the High detail server",
+        "the run's counter high_detail_requests is above 0",
+        f"high_detail_requests {stats.get('high_detail_requests')}, high_detail_fallbacks {stats.get('high_detail_fallbacks')}, models {run.get('models')}",  # noqa: E501
+    )
+    set_std = ctx.api("PATCH", f"/streams/{sid}", {"detail": "standard"})
+    ctx.expect(
+        set_std.get("detail") == "standard" and set_std.get("detail_in_effect") == "standard",
+        "set the stream back to standard",
+        "detail standard, in effect standard",
+        f"{set_std.get('detail')}, {set_std.get('detail_in_effect')}",
+    )
+
+
+def check_mcp(ctx: Ctx) -> None:
+    exe = ctx.args.mcp_command
+    if not exe:
+        ctx.skip("drive the installed openspan03-mcp over stdio", "openspan03-mcp was not found (--mcp-command)")
+        return
+    base = [*shlex.split(exe), "--url", ctx.base, "--token-file", str(Path(ctx.args.token_file).expanduser())]
+    mcp = McpSession(base)
+    try:
+        tools = {t["name"] for t in mcp.rpc("tools/list", {})["tools"]}
+        need = {
+            "list_public_cams",
+            "add_stream",
+            "ask",
+            "start_watching",
+            "wait_for",
+            "get_frame",
+            "search_memory",
+            "stop_watching",
+            "set_detail",
+        }
+        ctx.expect(
+            need <= tools,
+            "list the tools the installed openspan03-mcp offers",
+            "all of: " + ", ".join(sorted(need)),
+            f"missing: {sorted(need - tools) or 'none'}",
+        )
+        err, cams, _ = mcp.tool("list_public_cams", {"limit": 3})
+        ctx.expect(
+            not err and bool(cams.get("cams")),
+            "list public cams through MCP",
+            "at least one cam",
+            f"{cams.get('returned') if isinstance(cams, dict) else cams}",
+        )
+        name = ctx.name("mcp")
+        feed_url = ctx.feed_for_mcp()
+        err, added, _ = mcp.tool("add_stream", {"url": feed_url, "name": name})
+        if err:
+            ctx.expect(False, "add a stream through MCP", "a stream is added", f"{str(added)[:240]}")
+            return
+        sid = added["stream_id"]
+        ctx.track("stream", sid)
+        err, ask, _ = mcp.tool("ask", {"stream_id": sid, "question": "Is there a bird in view?"})
+        ctx.expect(
+            not err and ask.get("saved"),
+            "ask a question through MCP",
+            "saved",
+            f"{ask if err else ask.get('summary')}",
+        )
+        err, started, _ = mcp.tool("start_watching", {"stream_id": sid})
+        ctx.expect(
+            not err and started.get("watching"), "start watching through MCP", "watching true", f"{started}"
+        )
+        ask_id = ask.get("ask_id") if isinstance(ask, dict) else None
+        err, waited, _ = mcp.tool(
+            "wait_for", {"stream_id": sid, "ask_id": ask_id, "until": "change", "timeout_s": 90}, timeout=150
+        )
+        ctx.expect(
+            not err,
+            "wait_for the first answer to change",
+            "returns within 90 s",
+            f"{json.dumps(waited)[:240]}",
+        )
+        err, _, content = mcp.tool("get_frame", {"stream_id": sid, "ask_id": ask_id, "overlay": "both"})
+        kinds = [c.get("type") for c in content]
+        ctx.expect(
+            not err and "image" in kinds,
+            "get_frame with the boxes and heatmap drawn on it",
+            "an image comes back",
+            f"content types {kinds}" + ("" if not err else f"; {content[0].get('text', '')[:150]}"),
+        )
+        err, mem, _ = mcp.tool("search_memory", {"query": "bird"})
+        ctx.expect(not err, "search_memory", "an answer (hits or none)", f"{json.dumps(mem)[:160]}")
+        err, stopped, _ = mcp.tool("stop_watching", {"stream_id": sid})
+        ctx.expect(
+            not err and stopped.get("watching") is False,
+            "stop watching through MCP",
+            "watching false",
+            f"{stopped}",
+        )
+    finally:
+        mcp.close()
+    # --read-only: the writing tools must not exist
+    ro = McpSession([*base, "--read-only"])
+    try:
+        tools = {t["name"] for t in ro.rpc("tools/list", {})["tools"]}
+        writes = {"add_stream", "ask", "start_watching", "stop_watching", "set_detail", "remove_ask"}
+        ctx.expect(
+            not (writes & tools) and "get_answers" in tools,
+            "start openspan03-mcp with --read-only",
+            "no writing tool is offered",
+            f"writing tools offered: {sorted(writes & tools) or 'none'}",
+        )
+    finally:
+        ro.close()
+    if ctx.args.password_file:
+        admin = admin_session(ctx)
+        tok = admin("POST", "/tokens", {"name": ctx.name("read"), "expires_in_days": 1, "scope": "read"})
+        ctx.track("token", tok["id"])
+        tf = Path(os.environ.get("TMPDIR", "/tmp")) / f"{PREFIX}{RUN_TAG}.tok"
+        tf.write_text(tok["token"])
+        tf.chmod(0o600)
+        try:
+            try:
+                ctx.api(
+                    "POST",
+                    "/streams",
+                    {"name": ctx.name("denied"), "kind": "rtsp", "uri": "rtsp://127.0.0.1:1/x"},
+                    token=tok["token"],
+                )
+                refused = "accepted"
+            except ApiError as err:
+                refused = f"{err.status} {json.loads(err.body).get('code') if err.body.startswith('{') else err.body[:60]}"  # noqa: E501
+            ctx.expect(
+                refused.startswith("403"), "write with a read-scoped token", "403 token.read_only", refused
+            )
+            cmd = [*shlex.split(exe), "--url", ctx.base, "--token-file", str(tf)]
+            rt = McpSession(cmd)
+            try:
+                tools = {t["name"] for t in rt.rpc("tools/list", {})["tools"]}
+                ctx.expect(
+                    "add_stream" not in tools,
+                    "openspan03-mcp with a read-scoped token",
+                    "writing tools are not offered",
+                    f"offered: {sorted(tools & {'add_stream', 'ask'}) or 'none'}",
+                )
+            finally:
+                rt.close()
+        finally:
+            tf.unlink(missing_ok=True)
+    else:
+        ctx.skip(
+            "a read-scoped token refuses writes",
+            "--password-file (the admin password) was not given: tokens can only be made by a signed-in admin",  # noqa: E501
+        )
+
+
+# --- driver --------------------------------------------------------------------------------------------
+
+CHECKS: list[tuple[str, str, Callable[[Ctx], None]]] = [
+    ("sanity", "1. Install sanity", check_sanity),
+    ("file", "2. A file run on real footage", check_file),
+    ("live", "3. A live run", check_live),
+    ("alerts", "4. Alerts end to end", check_alerts),
+    ("memory", "5. Memory", check_memory),
+    ("detail", "6a. High detail", check_detail),
+    ("mcp", "6b. The MCP path", check_mcp),
+]
+
+
+def sweep(ctx: Ctx) -> list[str]:
+    """Remove leftovers of earlier runs: every stream and webhook named accept-*."""
+    left: list[str] = []
+    for s in ctx.api("GET", "/streams"):
+        if s["name"].startswith(PREFIX):
+            try:
+                remove_one(ctx, "stream", s["id"])
+                print(f"  removed stream {s['name']}")
+            except Exception as err:
+                left.append(f"stream {s['name']}: {err}")
+    for w in ctx.api("GET", "/webhooks"):
+        if w["name"].startswith(PREFIX):
+            ctx.api("DELETE", f"/webhooks/{w['id']}")
+            print(f"  removed webhook {w['name']}")
+    return left
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--url", required=True, help="address of the app, e.g. http://host:8600")
+    p.add_argument("--token-file", required=True, help="file with an API token (write scope)")
+    p.add_argument("--only", help="comma-separated checks: " + ",".join(c[0] for c in CHECKS))
+    p.add_argument("--keep", action="store_true", help="leave what the checks created (named accept-*)")
+    p.add_argument("--json", dest="json_out", help="write the result to this file")
+    p.add_argument("--clean", action="store_true", help="only remove leftovers named accept-* and exit")
+    p.add_argument("--strict", action="store_true", help="every item that could not be checked counts as a failure")
+    p.add_argument(
+        "--allow-skips",
+        action="store_true",
+        help="a whole check that was skipped does not make the run NOT COMPLETE (exit status stays 0)",
+    )
+    p.add_argument(
+        "--since",
+        help="judge the notes of camera runs started after this time (ISO, UTC; default: when this script began)",
+    )
+    p.add_argument("--verbose", "-v", action="store_true")
+    p.add_argument("--clip", help="the heron clip (default: backend/tests/fixtures/camera_trap_heron.webm)")
+    p.add_argument(
+        "--node-url",
+        action="append",
+        default=[],
+        metavar="NAME=URL",
+        help="ask a model server directly (fast, deep, embed, perception); repeatable",
+    )
+    p.add_argument("--node-key-file", help="the inference node's key file")
+    p.add_argument(
+        "--live-url", help="a looping live feed of a moving scene (rtsp:// or http(s)://) the APP can reach"
+    )
+    p.add_argument("--cut-cmd", help="shell command that cuts the live feed")
+    p.add_argument("--restore-cmd", help="shell command that gives the live feed back")
+    p.add_argument(
+        "--receiver-host", help="address the app uses to reach this machine (default: found from the route)"
+    )
+    p.add_argument("--receiver-port", type=int, default=0)
+    p.add_argument("--password-file", help="the admin password (only for the read-scoped token check)")
+    import shutil
+
+    p.add_argument(
+        "--mcp-command",
+        default=shutil.which("openspan03-mcp"),
+        help="the installed openspan03-mcp (default: found on PATH)",
+    )
+    p.add_argument("--expect-version")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse(argv)
+    ctx = Ctx(args)
+
+    def on_signal(signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGHUP, on_signal)
+    if args.clean:
+        left = sweep(ctx)
+        print("left:", left or "nothing")
+        return 1 if left else 0
+    wanted = args.only.split(",") if args.only else [c[0] for c in CHECKS]
+    unknown = set(wanted) - {c[0] for c in CHECKS}
+    if unknown:
+        print(f"unknown check: {sorted(unknown)}", file=sys.stderr)
+        return 2
+    results: list[CheckResult] = []
+    left: list[str] = []
+    started = time.time()
+    try:
+        print(f"acceptance run {RUN_TAG} against {ctx.base}")
+        if not args.since:  # the install's own clock: this machine's may differ
+            ctx.since = parse_since(ctx.api("GET", "/system/status")["server_time"])
+        leftovers = sweep(ctx)
+        if leftovers:
+            print("could not remove leftovers of an earlier run:", leftovers)
+        for key, title, fn in CHECKS:
+            if key not in wanted:
+                continue
+            res = CheckResult(key, title)
+            ctx.result = res
+            print(f"\n== {title}", flush=True)
+            t0 = time.time()
+            try:
+                fn(ctx)
+            except KeyboardInterrupt:
+                raise
+            except Exception as err:
+                res.error = f"{type(err).__name__}: {err}"
+                print(f"  [FAIL] the check stopped: {res.error}")
+            res.seconds = time.time() - t0
+            results.append(res)
+            if not args.keep:
+                left += ctx.cleanup()
+    except KeyboardInterrupt as err:
+        print(f"\ninterrupted ({err}); cleaning up", flush=True)
+    finally:
+        if not args.keep:
+            left += ctx.cleanup()
+        ctx.close()
+    print("\n== Summary")
+    failed = False
+    skipped_checks = [r for r in results if r.status == "not_checked"]
+    items_not_checked = 0
+    for r in results:
+        n = Counter(f.status for f in r.findings)
+        items_not_checked += n["not_checked"]
+        print(
+            f"  {r.status.upper():12} {r.title}  ({n['passed']} passed, {n['failed']} failed, {n['not_checked']} not checked; {r.seconds:.0f} s)"  # noqa: E501
+        )
+        failed |= r.status == "failed"
+        failed |= args.strict and n["not_checked"] > 0
+    not_complete = bool(skipped_checks) and not args.allow_skips
+    ran_all = {r.name for r in results} == {c[0] for c in CHECKS}
+    if not_complete:
+        print(
+            "  NOT COMPLETE: these checks did not run at all: "
+            + ", ".join(r.title for r in skipped_checks)
+            + " (exit status 1; --allow-skips accepts it)"
+        )
+    elif skipped_checks:
+        print("  skipped checks accepted by --allow-skips: " + ", ".join(r.title for r in skipped_checks))
+    if not ran_all:
+        print(f"  PARTIAL RUN: only {', '.join(r.name for r in results)} ran (--only); the rest was not looked at")
+    if items_not_checked:
+        print(f"  {items_not_checked} item(s) inside the checks were not checked (SKIP lines above)")
+    warnings = sum(1 for r in results for f in r.findings if f.status == "warning")
+    if warnings:
+        print(f"  {warnings} WARNING(s) (WARN lines above): they do not fail the run")
+    if args.keep:
+        print("  kept (--keep): streams and webhooks named accept-* remain; remove with --clean")
+    print(
+        "  cleanup:",
+        "everything removed" if not left and not args.keep else (left or "nothing created removed (--keep)"),
+    )
+    if args.json_out:
+        Path(args.json_out).write_text(
+            json.dumps(
+                {
+                    "url": ctx.base,
+                    "started": started,
+                    "passed": not failed and not left and not not_complete,
+                    "complete": not skipped_checks and ran_all,
+                    "left_behind": left,
+                    "checks": [
+                        {
+                            "name": r.name,
+                            "title": r.title,
+                            "status": r.status,
+                            "error": r.error,
+                            "seconds": r.seconds,
+                            "findings": [vars(f) for f in r.findings],
+                        }
+                        for r in results
+                    ],
+                },
+                indent=2,
+            )
+        )
+    return 1 if failed or left or not results or not_complete else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

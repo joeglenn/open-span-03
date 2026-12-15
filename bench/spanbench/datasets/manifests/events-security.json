@@ -1,0 +1,1108 @@
+{
+ "source": "UCF-Crime (Sultani, Chen, Shah, CVPR 2018)",
+ "license": "UCF-Crime terms: research use; not redistributed",
+ "url_template": "https://www.dropbox.com/scl/fo/2aczdnx37hxvcfdo4rq4q/{key}/{name}?rlkey=5bg7mxxbq46t7aujfch46dlvz&dl=1",
+ "zip_keys": {
+  "Anomaly-Videos-Part-1.zip": "ACSm_o3uoOKYRyTX_D4gAlc",
+  "Anomaly-Videos-Part-2.zip": "ABYl45nk5Wd0ecKkP7VfnmI",
+  "Anomaly-Videos-Part-3.zip": "AFb9SoyBX4rJ-XrdqZDVA_I",
+  "Anomaly-Videos-Part-4.zip": "AAmA_Jr2it3xfS0o1J-WF1Q",
+  "Testing_Normal_Videos.zip": "AHTTsM4LmY3lQdqO9mMBjFw"
+ },
+ "annotation": {
+  "name": "Temporal_Anomaly_Annotation_for_Testing_Videos.txt",
+  "key": "AGD10QS6Tf7zSJPnti9UfCQ",
+  "sha256": "3b9542413f2ed9e94f73bf0488c151b3d7d595a8d2ad30f524e9243a2ae2a17c"
+ },
+ "selection": "UCF-Crime test videos not in manifests/security.json. Anomaly: smallest file first, at most 3 per class, files up to 40 MB. Normal: ordered by sha256 of the file name, files up to 40 MB, until about 25 min (estimated from file size).",
+ "videos": [
+  {
+   "clip_id": "sece000",
+   "video": "RoadAccidents021_x264.mp4",
+   "class": "RoadAccidents",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/RoadAccidents/RoadAccidents021_x264.mp4",
+   "size": 914178,
+   "crc32": 2191718540,
+   "sha256": "4a082bece78c225e290e031cc27a6fde9c071a3c134ea46ae9df83a505b24305",
+   "media": {
+    "duration_ms": 5167,
+    "frames": 155,
+    "fps": 29.998,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece001",
+   "video": "Shooting037_x264.mp4",
+   "class": "Shooting",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Shooting/Shooting037_x264.mp4",
+   "size": 978276,
+   "crc32": 1639827718,
+   "sha256": "d57f37799e8aad3a50e9c91bba88c212f40a2192e33062d2afeba731aa714cd5",
+   "media": {
+    "duration_ms": 10167,
+    "frames": 305,
+    "fps": 29.999,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece002",
+   "video": "RoadAccidents128_x264.mp4",
+   "class": "RoadAccidents",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/RoadAccidents/RoadAccidents128_x264.mp4",
+   "size": 1579132,
+   "crc32": 1292893146,
+   "sha256": "eaf7114f10106ed89a7f944bdec49281fb3649f3ada7d5d3e57c141caa708c99",
+   "media": {
+    "duration_ms": 18833,
+    "frames": 565,
+    "fps": 30.001,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece003",
+   "video": "RoadAccidents017_x264.mp4",
+   "class": "RoadAccidents",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/RoadAccidents/RoadAccidents017_x264.mp4",
+   "size": 1680716,
+   "crc32": 341069519,
+   "sha256": "b36e5f36aa284e68342e8f78f2db18adbf7559d08c2684bfd37d24379cb20208",
+   "media": {
+    "duration_ms": 8100,
+    "frames": 243,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece004",
+   "video": "Burglary018_x264.mp4",
+   "class": "Burglary",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Burglary/Burglary018_x264.mp4",
+   "size": 2604756,
+   "crc32": 3210232927,
+   "sha256": "cdf07b586be23ca765217fe362b889698aa786eee53cd38e133f3b8a167bf8bf",
+   "media": {
+    "duration_ms": 37500,
+    "frames": 1125,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece005",
+   "video": "Shoplifting017_x264.mp4",
+   "class": "Shoplifting",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Shoplifting/Shoplifting017_x264.mp4",
+   "size": 3549517,
+   "crc32": 1773117010,
+   "sha256": "078c78d774bd15636a0cced866e18251bfc58d45f7268850e487d4708bad9b79",
+   "media": {
+    "duration_ms": 15233,
+    "frames": 457,
+    "fps": 30.001,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece006",
+   "video": "Shoplifting031_x264.mp4",
+   "class": "Shoplifting",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Shoplifting/Shoplifting031_x264.mp4",
+   "size": 3581720,
+   "crc32": 375825918,
+   "sha256": "c43bb358cd6b04f9134c5cb00c2375f1a9f2b362ece231adb3afc179c5667e86",
+   "media": {
+    "duration_ms": 14900,
+    "frames": 447,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece007",
+   "video": "Explosion025_x264.mp4",
+   "class": "Explosion",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Explosion/Explosion025_x264.mp4",
+   "size": 4472093,
+   "crc32": 846109528,
+   "sha256": "702fed46e7a07a099254e8f01d55b43d2c8c93dd5dec2640b68d4a5646193a12",
+   "media": {
+    "duration_ms": 16833,
+    "frames": 505,
+    "fps": 30.001,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece008",
+   "video": "Fighting018_x264.mp4",
+   "class": "Fighting",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Fighting/Fighting018_x264.mp4",
+   "size": 5519077,
+   "crc32": 1453657855,
+   "sha256": "a135cc99b9b7d1f314375cc5e29b6a38aa1131544bf0d9ca133a95644668abf6",
+   "media": {
+    "duration_ms": 46300,
+    "frames": 1389,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece009",
+   "video": "Robbery106_x264.mp4",
+   "class": "Robbery",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Robbery/Robbery106_x264.mp4",
+   "size": 5561962,
+   "crc32": 128369275,
+   "sha256": "1a3f50b4e048d130e2d00d8af51e7a474cef8cad46d9f80a96a493bcf57fc894",
+   "media": {
+    "duration_ms": 39900,
+    "frames": 1197,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece010",
+   "video": "Shooting013_x264.mp4",
+   "class": "Shooting",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Shooting/Shooting013_x264.mp4",
+   "size": 5761054,
+   "crc32": 2278030122,
+   "sha256": "8e72ea1983d1bc4ee1551a8afa1e279f77e8d268cc7eea80d3ca8ce6729c32e0",
+   "media": {
+    "duration_ms": 35767,
+    "frames": 1073,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece011",
+   "video": "Shooting002_x264.mp4",
+   "class": "Shooting",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Shooting/Shooting002_x264.mp4",
+   "size": 6021373,
+   "crc32": 726181369,
+   "sha256": "c52e397eb5eeba26935f33f2f6ac07b4c545abb5abf9114c02166b8f253b6e4f",
+   "media": {
+    "duration_ms": 40200,
+    "frames": 1206,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece012",
+   "video": "Arson009_x264.mp4",
+   "class": "Arson",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Arson/Arson009_x264.mp4",
+   "size": 6215181,
+   "crc32": 1953537942,
+   "sha256": "bc6309b5ff7e5527570d36c48f0fde3d53ad7ebf980c525d8fa79258c4654249",
+   "media": {
+    "duration_ms": 24767,
+    "frames": 743,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece013",
+   "video": "Explosion027_x264.mp4",
+   "class": "Explosion",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Explosion/Explosion027_x264.mp4",
+   "size": 6769094,
+   "crc32": 1210935153,
+   "sha256": "2d18e88f0645d29db05bc53755fe4ca247ea9eab889726d2c5ebef4b5335b2b2",
+   "media": {
+    "duration_ms": 25867,
+    "frames": 776,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece014",
+   "video": "Arson018_x264.mp4",
+   "class": "Arson",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Arson/Arson018_x264.mp4",
+   "size": 6789214,
+   "crc32": 606710271,
+   "sha256": "4b0d8265aaaa0166c492d328648dd8ffb549398bfeeb977d104da162b9b82bb2",
+   "media": {
+    "duration_ms": 28067,
+    "frames": 842,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece015",
+   "video": "Explosion029_x264.mp4",
+   "class": "Explosion",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Explosion/Explosion029_x264.mp4",
+   "size": 6866873,
+   "crc32": 802748015,
+   "sha256": "61ea0ff0293cbc53a9921d145ff08ff3814892544469d2a886783be3548e3834",
+   "media": {
+    "duration_ms": 80333,
+    "frames": 2410,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece016",
+   "video": "Shoplifting033_x264.mp4",
+   "class": "Shoplifting",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Shoplifting/Shoplifting033_x264.mp4",
+   "size": 7365027,
+   "crc32": 2771110619,
+   "sha256": "d686f807c4bc0622fb89fdae881d6cb21292bca9ae49fa15fdfa4bb1198c260b",
+   "media": {
+    "duration_ms": 29967,
+    "frames": 899,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece017",
+   "video": "Vandalism017_x264.mp4",
+   "class": "Vandalism",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Vandalism/Vandalism017_x264.mp4",
+   "size": 8141627,
+   "crc32": 1751951040,
+   "sha256": "160e2274f7424c18009c3f80935be8f5a4309c4f64a73d8b89daacfb4959f8db",
+   "media": {
+    "duration_ms": 33700,
+    "frames": 1011,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece018",
+   "video": "Abuse028_x264.mp4",
+   "class": "Abuse",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Abuse/Abuse028_x264.mp4",
+   "size": 8899758,
+   "crc32": 2090960240,
+   "sha256": "e2c8ce829a76c29611e2abf1913b6d3975a747022774bd59563288576c442f9d",
+   "media": {
+    "duration_ms": 47067,
+    "frames": 1412,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece019",
+   "video": "Robbery050_x264.mp4",
+   "class": "Robbery",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Robbery/Robbery050_x264.mp4",
+   "size": 10144165,
+   "crc32": 3281970078,
+   "sha256": "9f4bce177f474846190d163e9b8cfe9cce41fb7a82f2c177edc1fa2f12667596",
+   "media": {
+    "duration_ms": 56700,
+    "frames": 1701,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece020",
+   "video": "Burglary021_x264.mp4",
+   "class": "Burglary",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Burglary/Burglary021_x264.mp4",
+   "size": 10374119,
+   "crc32": 1132043706,
+   "sha256": "c38034a8b3917a891e40ca4905b8318cc92f8572105c839c54f65797883d0391",
+   "media": {
+    "duration_ms": 51233,
+    "frames": 1537,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece021",
+   "video": "Burglary033_x264.mp4",
+   "class": "Burglary",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Burglary/Burglary033_x264.mp4",
+   "size": 12338930,
+   "crc32": 1717513967,
+   "sha256": "8f318e5a5553e72864f6d3734da1d2d2735de5017b38bbf52b5a07fa60dca11b",
+   "media": {
+    "duration_ms": 41967,
+    "frames": 1259,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece022",
+   "video": "Arson016_x264.mp4",
+   "class": "Arson",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Arson/Arson016_x264.mp4",
+   "size": 12385206,
+   "crc32": 3948472980,
+   "sha256": "63262341f42e81e79044d40fdf38d4d37ace7e8f3dc7892e917b7fcce3a892c7",
+   "media": {
+    "duration_ms": 59833,
+    "frames": 1795,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece023",
+   "video": "Vandalism036_x264.mp4",
+   "class": "Vandalism",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Vandalism/Vandalism036_x264.mp4",
+   "size": 12571255,
+   "crc32": 4098426221,
+   "sha256": "14825c3bf6642b09e8c7e55b319bd800a352361399991275865fc79b563d8cd4",
+   "media": {
+    "duration_ms": 48100,
+    "frames": 1443,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece024",
+   "video": "Stealing062_x264.mp4",
+   "class": "Stealing",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Stealing/Stealing062_x264.mp4",
+   "size": 12586142,
+   "crc32": 108464787,
+   "sha256": "8dc872537de232c651597b90db2ee40455a59ac056e1b7ca3236a9c4ca27bb48",
+   "media": {
+    "duration_ms": 52000,
+    "frames": 1560,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece025",
+   "video": "Abuse030_x264.mp4",
+   "class": "Abuse",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Abuse/Abuse030_x264.mp4",
+   "size": 13147762,
+   "crc32": 2895720297,
+   "sha256": "4f4175f2dfddb84f2033aee27479f5278faed7fce66d8bab05828db7bd68f964",
+   "media": {
+    "duration_ms": 51467,
+    "frames": 1544,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece026",
+   "video": "Vandalism015_x264.mp4",
+   "class": "Vandalism",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Vandalism/Vandalism015_x264.mp4",
+   "size": 14779363,
+   "crc32": 3432654249,
+   "sha256": "19ecf2e410182f56dd55e41defd8267fa720a096eca85c9d2e0da8501b649d5d",
+   "media": {
+    "duration_ms": 99400,
+    "frames": 2982,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece027",
+   "video": "Robbery137_x264.mp4",
+   "class": "Robbery",
+   "zip": "Anomaly-Videos-Part-3.zip",
+   "member": "Anomaly-Videos-Part-3/Robbery/Robbery137_x264.mp4",
+   "size": 18967764,
+   "crc32": 934555926,
+   "sha256": "b98bfb093a30cb9f00ffa7288e92598a22b2cc47a30ed1831eeae5ab1fa8062e",
+   "media": {
+    "duration_ms": 73100,
+    "frames": 2193,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece028",
+   "video": "Arrest007_x264.mp4",
+   "class": "Arrest",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Arrest/Arrest007_x264.mp4",
+   "size": 19652645,
+   "crc32": 749873943,
+   "sha256": "d8ad44315a5e9ad3ae498b86d400c68d70484d9c612652dad3042b692e3c264e",
+   "media": {
+    "duration_ms": 104800,
+    "frames": 3144,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece029",
+   "video": "Arrest024_x264.mp4",
+   "class": "Arrest",
+   "zip": "Anomaly-Videos-Part-1.zip",
+   "member": "Anomaly-Videos-Part-1/Arrest/Arrest024_x264.mp4",
+   "size": 21325478,
+   "crc32": 2127560280,
+   "sha256": "5e894b2b97e5483df993bad3cdda5fa4d2fd5a54eae7a030f6531f3a81d6535c",
+   "media": {
+    "duration_ms": 120967,
+    "frames": 3629,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece030",
+   "video": "Fighting047_x264.mp4",
+   "class": "Fighting",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Fighting/Fighting047_x264.mp4",
+   "size": 26575252,
+   "crc32": 394973110,
+   "sha256": "47878448207828dd1e08359df09e44e93294656331dc622ffc027f7511f2139c",
+   "media": {
+    "duration_ms": 148633,
+    "frames": 4459,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece031",
+   "video": "Fighting003_x264.mp4",
+   "class": "Fighting",
+   "zip": "Anomaly-Videos-Part-2.zip",
+   "member": "Anomaly-Videos-Part-2/Fighting/Fighting003_x264.mp4",
+   "size": 28076150,
+   "crc32": 420723462,
+   "sha256": "7685eae43e2d5f080dea79c530a4f461ab8ff9aa538729011a22bdcc2d488612",
+   "media": {
+    "duration_ms": 103400,
+    "frames": 3102,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece032",
+   "video": "Stealing019_x264.mp4",
+   "class": "Stealing",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Stealing/Stealing019_x264.mp4",
+   "size": 29010147,
+   "crc32": 1965825256,
+   "sha256": "038de854166fe171d9a0e3f065466b8f3ade18ecf61976420f46753ced8fb8d8",
+   "media": {
+    "duration_ms": 163700,
+    "frames": 4911,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece033",
+   "video": "Stealing058_x264.mp4",
+   "class": "Stealing",
+   "zip": "Anomaly-Videos-Part-4.zip",
+   "member": "Anomaly-Videos-Part-4/Stealing/Stealing058_x264.mp4",
+   "size": 38940278,
+   "crc32": 1523223913,
+   "sha256": "47b30faa6305e795925844b4f122c5ac03318cecda8ee6cd658e19ab24935684",
+   "media": {
+    "duration_ms": 166367,
+    "frames": 4991,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece034",
+   "video": "Normal_Videos_014_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_014_x264.mp4",
+   "size": 11648625,
+   "crc32": 3981545166,
+   "sha256": "80eda1813b428cbe738973af0b93b9a15004125f4aac34f36a3b179cf8c95b96",
+   "media": {
+    "duration_ms": 49967,
+    "frames": 1499,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece035",
+   "video": "Normal_Videos_873_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_873_x264.mp4",
+   "size": 10079483,
+   "crc32": 574323358,
+   "sha256": "2bf7944ec7ef38b31fd155fb0f8aba8903ef0bc7dbfd53a95c5622fa2a4b4889",
+   "media": {
+    "duration_ms": 59967,
+    "frames": 1799,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece036",
+   "video": "Normal_Videos_913_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_913_x264.mp4",
+   "size": 6633239,
+   "crc32": 2999625992,
+   "sha256": "76198916a05fef26503941b6aa694d00fcf87d3bed55aaccd9271c07375c5793",
+   "media": {
+    "duration_ms": 20300,
+    "frames": 609,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece037",
+   "video": "Normal_Videos_883_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_883_x264.mp4",
+   "size": 2681588,
+   "crc32": 3726741147,
+   "sha256": "20ac022d8b7487cfedbc4b07ec9651eb59e920f929b2c1f1f6775a76e7fec416",
+   "media": {
+    "duration_ms": 10867,
+    "frames": 326,
+    "fps": 29.999,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece038",
+   "video": "Normal_Videos_417_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_417_x264.mp4",
+   "size": 8937420,
+   "crc32": 2459500193,
+   "sha256": "d260dddeb12aa2f5a92bf4ba34fa44e4158b755e1ad196700d7b44ab227f6368",
+   "media": {
+    "duration_ms": 35900,
+    "frames": 1077,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece039",
+   "video": "Normal_Videos_015_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_015_x264.mp4",
+   "size": 2895415,
+   "crc32": 107235721,
+   "sha256": "69e5edb4b88a6f6db47b34b4d42df99b91a9bb35824a57e068c0426c06643b99",
+   "media": {
+    "duration_ms": 16000,
+    "frames": 480,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece040",
+   "video": "Normal_Videos_317_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_317_x264.mp4",
+   "size": 8176693,
+   "crc32": 2610514259,
+   "sha256": "6553a5dccbf2ef2463b6c52e4cf5b331869ef101789deae096592aaf76af5315",
+   "media": {
+    "duration_ms": 30967,
+    "frames": 929,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece041",
+   "video": "Normal_Videos_606_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_606_x264.mp4",
+   "size": 8522117,
+   "crc32": 1273940475,
+   "sha256": "9175645e216cd0ab4fe23578324053566a6ab8718f98a77b4bb87d5c232c1596",
+   "media": {
+    "duration_ms": 41100,
+    "frames": 1233,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece042",
+   "video": "Normal_Videos_478_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_478_x264.mp4",
+   "size": 37461209,
+   "crc32": 2485318317,
+   "sha256": "b1ebcd5a79dee78cf18d3175ff7901010bc991e28a4a5501784e2d76c717884d",
+   "media": {
+    "duration_ms": 150067,
+    "frames": 4502,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece043",
+   "video": "Normal_Videos_603_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_603_x264.mp4",
+   "size": 27878386,
+   "crc32": 1282477601,
+   "sha256": "d04890007014b11f27dd6a8f5c39300d65a94bc05c5a5822dca9c065fb36d2c5",
+   "media": {
+    "duration_ms": 109233,
+    "frames": 3277,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece044",
+   "video": "Normal_Videos_656_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_656_x264.mp4",
+   "size": 11775783,
+   "crc32": 3278122748,
+   "sha256": "0413cad9f3cf371a83231a28e875cc874181392077e48b7a7b1836307c56a6b8",
+   "media": {
+    "duration_ms": 60500,
+    "frames": 1815,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece045",
+   "video": "Normal_Videos_877_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_877_x264.mp4",
+   "size": 35365565,
+   "crc32": 1620754367,
+   "sha256": "135444b75c78a97b7ab795800de43ada177a75e9de5d4a2461c55b1d793e3352",
+   "media": {
+    "duration_ms": 334167,
+    "frames": 10025,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece046",
+   "video": "Normal_Videos_911_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_911_x264.mp4",
+   "size": 6280603,
+   "crc32": 1495269602,
+   "sha256": "a4b43e7339389e91b7fa5d9908e4e6a26d1cfaaec6d10b4aea1a8733c58df1de",
+   "media": {
+    "duration_ms": 25867,
+    "frames": 776,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece047",
+   "video": "Normal_Videos_360_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_360_x264.mp4",
+   "size": 8067853,
+   "crc32": 2471573003,
+   "sha256": "526997e3ce3a58a2d75db0954ca62063fe7ff13b7c3cee49273f372714671c72",
+   "media": {
+    "duration_ms": 32800,
+    "frames": 984,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece048",
+   "video": "Normal_Videos_828_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_828_x264.mp4",
+   "size": 7684429,
+   "crc32": 2213478058,
+   "sha256": "c0b79e890556d96415e2fac47b66e4cd58c75d96fe9b3e859224c9d068bab3a5",
+   "media": {
+    "duration_ms": 31000,
+    "frames": 930,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece049",
+   "video": "Normal_Videos_150_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_150_x264.mp4",
+   "size": 7315607,
+   "crc32": 2693339685,
+   "sha256": "9241161d31599a70264edc2dff747030a3a25d4b7a296a7809e1cad28d026aa4",
+   "media": {
+    "duration_ms": 28800,
+    "frames": 864,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece050",
+   "video": "Normal_Videos_904_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_904_x264.mp4",
+   "size": 5179003,
+   "crc32": 1107622213,
+   "sha256": "de3381183c2ecf643b40bc16354d747c3a64f10080761047711c0ba863c03abd",
+   "media": {
+    "duration_ms": 30267,
+    "frames": 908,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece051",
+   "video": "Normal_Videos_780_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_780_x264.mp4",
+   "size": 15786591,
+   "crc32": 3104546986,
+   "sha256": "7845de9759dcad9979f6fdb1a9d25ef2411a172419322f257bc89091c82488f5",
+   "media": {
+    "duration_ms": 67367,
+    "frames": 2021,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece052",
+   "video": "Normal_Videos_879_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_879_x264.mp4",
+   "size": 7191052,
+   "crc32": 1182733710,
+   "sha256": "6efddd4ecbba279283bac0520d5be0994ed56cc9ff3b1578817dc16bdc4d67bd",
+   "media": {
+    "duration_ms": 38100,
+    "frames": 1143,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece053",
+   "video": "Normal_Videos_936_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_936_x264.mp4",
+   "size": 9998888,
+   "crc32": 114529966,
+   "sha256": "9655db1270be2e0add48e627caeb2cc1767b7ca13c2ef84baf9e7898a9f7e8a9",
+   "media": {
+    "duration_ms": 38333,
+    "frames": 1150,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece054",
+   "video": "Normal_Videos_910_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_910_x264.mp4",
+   "size": 4910679,
+   "crc32": 3944386130,
+   "sha256": "26f2416bbf9aa1a97d47ec18f0ad9d33cf585fe13a2bdd89496d0fe6e01fe66c",
+   "media": {
+    "duration_ms": 18900,
+    "frames": 567,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece055",
+   "video": "Normal_Videos_870_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_870_x264.mp4",
+   "size": 4772144,
+   "crc32": 689516732,
+   "sha256": "d394ef76fb4163f45367da39ee316a1d341c6a67f860fbec92e7ebb8b4c7f061",
+   "media": {
+    "duration_ms": 20033,
+    "frames": 601,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece056",
+   "video": "Normal_Videos_891_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_891_x264.mp4",
+   "size": 14335311,
+   "crc32": 7878081,
+   "sha256": "386ffd849c01a0604427a63b4e1d21227a6e86722c06d5cd063b02de08e4b020",
+   "media": {
+    "duration_ms": 60000,
+    "frames": 1800,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece057",
+   "video": "Normal_Videos_899_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_899_x264.mp4",
+   "size": 11148019,
+   "crc32": 403796990,
+   "sha256": "0fa083a993a860cfdf7669360bcc442509c444a11a92fe8cf31cbf86a2a0301d",
+   "media": {
+    "duration_ms": 46000,
+    "frames": 1380,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece058",
+   "video": "Normal_Videos_056_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_056_x264.mp4",
+   "size": 13075096,
+   "crc32": 925566805,
+   "sha256": "b68acc1f0dc7b21d8bb4806596df7c6e01f83081374b621d55b9a567908733a1",
+   "media": {
+    "duration_ms": 52400,
+    "frames": 1572,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece059",
+   "video": "Normal_Videos_912_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_912_x264.mp4",
+   "size": 6497668,
+   "crc32": 1255115943,
+   "sha256": "20dfc08ffb127c44fa0027abe1a480aa796b7582479bdf4e70790f88dc35122a",
+   "media": {
+    "duration_ms": 24867,
+    "frames": 746,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece060",
+   "video": "Normal_Videos_931_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_931_x264.mp4",
+   "size": 14601569,
+   "crc32": 1035792930,
+   "sha256": "2b13963b49fe8ea01e1f7eb713c3736ce96bb8278a209831a2553ee66c26b6ae",
+   "media": {
+    "duration_ms": 58833,
+    "frames": 1765,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece061",
+   "video": "Normal_Videos_059_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_059_x264.mp4",
+   "size": 15104735,
+   "crc32": 1971519228,
+   "sha256": "c05d5889656e4659f3619e982d495e0d1472b9609d37e488d47493962483b6ba",
+   "media": {
+    "duration_ms": 61167,
+    "frames": 1835,
+    "fps": 30.0,
+    "width": 319,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece062",
+   "video": "Normal_Videos_831_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_831_x264.mp4",
+   "size": 3456936,
+   "crc32": 3288219140,
+   "sha256": "85cc3f4149e7185e7d18d5028d7fb13f23ffa80f8663faf0f3268926c0767809",
+   "media": {
+    "duration_ms": 14933,
+    "frames": 448,
+    "fps": 30.001,
+    "width": 318,
+    "height": 240
+   }
+  },
+  {
+   "clip_id": "sece063",
+   "video": "Normal_Videos_070_x264.mp4",
+   "class": "Normal",
+   "zip": "Testing_Normal_Videos.zip",
+   "member": "Testing_Normal_Videos_Anomaly/Normal_Videos_070_x264.mp4",
+   "size": 7306717,
+   "crc32": 3487495391,
+   "sha256": "9558e23a33789accdcc23d14dc711045163f579509a120f21bd139100aa0fe8b",
+   "media": {
+    "duration_ms": 33100,
+    "frames": 993,
+    "fps": 30.0,
+    "width": 320,
+    "height": 240
+   }
+  }
+ ]
+}

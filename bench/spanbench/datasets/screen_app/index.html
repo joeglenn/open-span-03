@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TaskBoard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="sync" class="sync-black"></div>
+<div id="app">
+  <aside id="sidebar">
+    <h1>TaskBoard</h1>
+    <nav>
+      <button class="nav" data-view="inbox" id="nav-inbox">Inbox</button>
+      <button class="nav" data-view="projects" id="nav-projects">Projects</button>
+      <button class="nav" data-view="settings" id="nav-settings">Settings</button>
+    </nav>
+  </aside>
+  <main>
+    <header id="toolbar">
+      <input id="search" type="search" placeholder="Search tasks">
+      <button id="btn-new" class="primary">New task</button>
+    </header>
+    <section id="view-inbox" class="view">
+      <h2>Inbox</h2>
+      <ul id="tasks"></ul>
+    </section>
+    <section id="view-projects" class="view hidden">
+      <h2>Projects</h2>
+      <div class="cards">
+        <button class="card" id="proj-garden">Garden</button>
+        <button class="card" id="proj-house">House</button>
+        <button class="card" id="proj-work">Work</button>
+      </div>
+      <p id="proj-detail">Pick a project.</p>
+    </section>
+    <section id="view-settings" class="view hidden">
+      <h2>Settings</h2>
+      <label class="toggle"><input type="checkbox" id="set-dark"> Dark mode</label>
+      <label class="toggle"><input type="checkbox" id="set-notify" checked> Notifications</label>
+      <label class="toggle"><input type="checkbox" id="set-compact"> Compact list</label>
+      <button id="btn-reset" class="danger">Reset all tasks</button>
+    </section>
+  </main>
+</div>
+<div id="modal" class="hidden">
+  <div class="dialog">
+    <h3>New task</h3>
+    <input id="task-title" placeholder="Title">
+    <select id="task-priority">
+      <option value="low">Low</option>
+      <option value="normal" selected>Normal</option>
+      <option value="high">High</option>
+    </select>
+    <div class="row">
+      <button id="btn-cancel">Cancel</button>
+      <button id="btn-save" class="primary">Save</button>
+    </div>
+  </div>
+</div>
+<footer id="status">clicks: <span id="click-count">0</span></footer>
+<script src="app.js"></script>
+</body>
+</html>

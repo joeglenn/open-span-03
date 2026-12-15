@@ -1,0 +1,115 @@
+/*
+ * Open-Span-03 design tokens. A calm control room: dark first, a matching light theme,
+ * answers are the loudest thing on screen. docs/design/design-system.md explains them.
+ *
+ * Every colour is a CSS variable so the theme switches without a rebuild; index.css
+ * exposes them to Tailwind (bg-surface-1, text-muted, text-yes-fg, ...).
+ * Theme: <html data-theme="dark|light">. Dark is the default.
+ */
+
+:root {
+  /* Type: self-hosted Inter (UI) and JetBrains Mono (timecodes, values). */
+  --os-font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --os-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  /* 4 px grid: every space is a multiple of --os-space (Tailwind's p-1 = 4 px). */
+  --os-space: 4px;
+
+  /* Two radii: controls 8, panels 12. */
+  --os-radius-control: 8px;
+  --os-radius-panel: 12px;
+
+  /* The video stage stays dark in both themes (letterboxing, text over video). */
+  --os-stage: #05070a;
+  --os-stage-text: #e6e9ee;
+  --os-stage-muted: #9aa3af;
+  --os-stage-scrim: rgb(11 13 16 / 0.78);
+  --os-stage-accent: #4fd1c5;
+
+  /* Motion: short and ease-out; switched off under prefers-reduced-motion. */
+  --os-duration-fast: 120ms;
+  --os-duration-base: 160ms;
+  --os-duration-slow: 200ms;
+  --os-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces, from the page back to raised controls. Borders over shadows. */
+  --os-surface-0: #0b0d10;
+  --os-surface-1: #12151a;
+  --os-surface-2: #171b21;
+  --os-border: #232831;
+  --os-border-strong: #687282; /* input outlines: 3:1 against surface-2 */
+
+  --os-text: #e6e9ee;
+  --os-text-muted: #9aa3af;
+
+  /* One accent. */
+  --os-accent: #4fd1c5;
+  --os-accent-hover: #74ddd3;
+  --os-accent-contrast: #0b0d10; /* text on an accent fill */
+  --os-accent-soft: rgb(79 209 197 / 0.12);
+  --os-focus: #4fd1c5;
+
+  /* Answers. The base colour fills ribbon cells, chip borders and glyphs;
+   * -fg is the text-safe variant (WCAG AA on surface-1); -soft is the chip fill. */
+  --os-yes: #34d399;
+  --os-yes-fg: #34d399;
+  --os-yes-soft: rgb(52 211 153 / 0.12);
+  --os-no: #64748b;
+  --os-no-fg: #a3afc0;
+  --os-no-soft: rgb(100 116 139 / 0.18);
+  --os-unsure: #f59e0b;
+  --os-unsure-fg: #f5a623;
+  --os-unsure-soft: rgb(245 158 11 / 0.12);
+  --os-alert: #f43f5e;
+  --os-alert-fg: #fb7185;
+  --os-alert-soft: rgb(244 63 94 / 0.12);
+
+  --os-overlay: rgb(0 0 0 / 0.6);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --os-surface-0: #f4f6f8;
+  --os-surface-1: #ffffff;
+  --os-surface-2: #eceff3;
+  --os-border: #d9dee5;
+  --os-border-strong: #7b8594;
+
+  --os-text: #0f1419;
+  --os-text-muted: #545e6c;
+
+  --os-accent: #0f766e;
+  --os-accent-hover: #0d5f59;
+  --os-accent-contrast: #ffffff;
+  --os-accent-soft: rgb(15 118 110 / 0.1);
+  --os-focus: #0f766e;
+
+  --os-yes: #34d399;
+  --os-yes-fg: #047857;
+  --os-yes-soft: rgb(52 211 153 / 0.16);
+  --os-no: #64748b;
+  --os-no-fg: #475569;
+  --os-no-soft: rgb(100 116 139 / 0.14);
+  --os-unsure: #f59e0b;
+  --os-unsure-fg: #a35207;
+  --os-unsure-soft: rgb(245 158 11 / 0.16);
+  --os-alert: #f43f5e;
+  --os-alert-fg: #be123c;
+  --os-alert-soft: rgb(244 63 94 / 0.12);
+
+  --os-overlay: rgb(15 20 25 / 0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --os-duration-fast: 0ms;
+    --os-duration-base: 0ms;
+    --os-duration-slow: 0ms;
+  }
+}

@@ -1,0 +1,431 @@
+{
+ "source": "DROID 1.0.1 raw (Khazatsky et al., 2024)",
+ "license": "CC-BY-4.0",
+ "base": "https://storage.googleapis.com/gresearch/",
+ "annotations": {
+  "name": "robotics/droid_raw/1.0.1/aggregated-annotations-030724.json",
+  "size": 12088718,
+  "md5": "918e0a5d6017a446fd44fd100894f7b0"
+ },
+ "episodes": [
+  {
+   "clip_id": "rb000",
+   "uuid": "GuptaLab+553d1bd5+2023-04-30-19h-10m-15s",
+   "lab": "GuptaLab",
+   "instruction": "Put the pen in the mug",
+   "obj": "pen",
+   "container": "mug",
+   "trajectory_length": 159,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-30/Sun_Apr_30_19:10:15_2023/metadata_GuptaLab+553d1bd5+2023-04-30-19h-10m-15s.json",
+     "size": 1796,
+     "md5": "f5dce92ad55afd82fc15af0241c1c909"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-30/Sun_Apr_30_19:10:15_2023/trajectory.h5",
+     "size": 1053513,
+     "md5": "6df459f9ea2be7526a1f65912f7ca01d"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-30/Sun_Apr_30_19:10:15_2023/recordings/MP4/22246076.mp4",
+     "size": 3929067,
+     "md5": "a570320b97a12f15d5cbcfd048e6d4a8"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb001",
+   "uuid": "GuptaLab+553d1bd5+2023-04-20-14h-22m-58s",
+   "lab": "GuptaLab",
+   "instruction": "Put the green marker inside the yellow bowl",
+   "obj": "green marker",
+   "container": "yellow bowl",
+   "trajectory_length": 192,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-20/Thu_Apr_20_14:22:58_2023/metadata_GuptaLab+553d1bd5+2023-04-20-14h-22m-58s.json",
+     "size": 1802,
+     "md5": "beca49c71479fc6ec7dee9a406aa4747"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-20/Thu_Apr_20_14:22:58_2023/trajectory.h5",
+     "size": 1292272,
+     "md5": "2411bb2e71d941b34023fefd4dceea17"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/GuptaLab/success/2023-04-20/Thu_Apr_20_14:22:58_2023/recordings/MP4/22246076.mp4",
+     "size": 4379955,
+     "md5": "2c11c199d882265fffd5c4be8bc3a0a9"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb002",
+   "uuid": "ILIAD+7ae1bcff+2023-05-31-17h-43m-16s",
+   "lab": "ILIAD",
+   "instruction": "Put the pen in the storage box",
+   "obj": "pen",
+   "container": "storage box",
+   "trajectory_length": 217,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-31/Wed_May_31_17:43:16_2023/metadata_ILIAD+7ae1bcff+2023-05-31-17h-43m-16s.json",
+     "size": 1778,
+     "md5": "c0fc80f94cd8f6d6c3367f212a4f096e"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-31/Wed_May_31_17:43:16_2023/trajectory.h5",
+     "size": 1343455,
+     "md5": "87ca7b18f6e4539e4d2429a3d013a775"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-31/Wed_May_31_17:43:16_2023/recordings/MP4/23897859.mp4",
+     "size": 8193381,
+     "md5": "a16cfee4d193b1001256648d9c6b458f"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb003",
+   "uuid": "ILIAD+7ae1bcff+2023-05-24-19h-16m-42s",
+   "lab": "ILIAD",
+   "instruction": "Put the green object in the storage box",
+   "obj": "green object",
+   "container": "storage box",
+   "trajectory_length": 161,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-24/Wed_May_24_19:16:42_2023/metadata_ILIAD+7ae1bcff+2023-05-24-19h-16m-42s.json",
+     "size": 1782,
+     "md5": "46410bb9fa7a1bf1c6f6a84757a07dc9"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-24/Wed_May_24_19:16:42_2023/trajectory.h5",
+     "size": 1057615,
+     "md5": "eb5910a48c2ae27877ac566606cd9020"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-05-24/Wed_May_24_19:16:42_2023/recordings/MP4/23897859.mp4",
+     "size": 5001894,
+     "md5": "8d6f2cccba0d1b46be6e146a435c9798"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb004",
+   "uuid": "ILIAD+5e938e3b+2023-07-20-12h-23m-17s",
+   "lab": "ILIAD",
+   "instruction": "Put a lemon in the bowl on the window sill",
+   "obj": "lemon",
+   "container": "bowl on the window sill",
+   "trajectory_length": 509,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-07-20/Thu_Jul_20_12:23:17_2023/metadata_ILIAD+5e938e3b+2023-07-20-12h-23m-17s.json",
+     "size": 1921,
+     "md5": "d1a06eace803d09304bd07e2239f3908"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-07-20/Thu_Jul_20_12:23:17_2023/trajectory.h5",
+     "size": 2797219,
+     "md5": "8bc1a52ef1d68cc5e6808dc58b4605bb"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/ILIAD/success/2023-07-20/Thu_Jul_20_12:23:17_2023/recordings/MP4/23897859.mp4",
+     "size": 12225263,
+     "md5": "7c472b140d44945ca378c8fb488bce55"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb005",
+   "uuid": "IPRL+7790ec0a+2023-04-24-16h-34m-23s",
+   "lab": "IPRL",
+   "instruction": "Put the marker in the cup",
+   "obj": "marker",
+   "container": "cup",
+   "trajectory_length": 151,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:34:23_2023/metadata_IPRL+7790ec0a+2023-04-24-16h-34m-23s.json",
+     "size": 1786,
+     "md5": "0cde14b8b55055a9dd06788170c6bc29"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:34:23_2023/trajectory.h5",
+     "size": 1037137,
+     "md5": "a26b29b115d4c7000f262d78235c4dfc"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:34:23_2023/recordings/MP4/21582473.mp4",
+     "size": 3519403,
+     "md5": "dfab2e23b44ec87229def494db8c0756"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb006",
+   "uuid": "IPRL+7790ec0a+2023-04-24-16h-51m-29s",
+   "lab": "IPRL",
+   "instruction": "Put the marker in the box",
+   "obj": "marker",
+   "container": "box",
+   "trajectory_length": 230,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:51:29_2023/metadata_IPRL+7790ec0a+2023-04-24-16h-51m-29s.json",
+     "size": 1786,
+     "md5": "b327460f620aae05d7c95b662032bf2d"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:51:29_2023/trajectory.h5",
+     "size": 1370058,
+     "md5": "0e5782ca1aa19fae36aec746f10885ed"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IPRL/success/2023-04-24/Mon_Apr_24_16:51:29_2023/recordings/MP4/21582473.mp4",
+     "size": 7120524,
+     "md5": "728470000d1ce95ece6e7c86e7cb7fad"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb007",
+   "uuid": "IRIS+7dfa2da3+2023-04-13-15h-10m-13s",
+   "lab": "IRIS",
+   "instruction": "Put the marker in the cup",
+   "obj": "marker",
+   "container": "cup",
+   "trajectory_length": 363,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/IRIS/success/2023-04-13/Thu_Apr_13_15:10:13_2023/metadata_IRIS+7dfa2da3+2023-04-13-15h-10m-13s.json",
+     "size": 1778,
+     "md5": "8ad1d871b374645efd87cb12db64e452"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IRIS/success/2023-04-13/Thu_Apr_13_15:10:13_2023/trajectory.h5",
+     "size": 1923861,
+     "md5": "57553e40e561fe42cc4fc52f4d50798e"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/IRIS/success/2023-04-13/Thu_Apr_13_15:10:13_2023/recordings/MP4/23404442.mp4",
+     "size": 13438731,
+     "md5": "aa42726b3089cd5b0e398c5d3ae310ce"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb008",
+   "uuid": "PennPAL+c5f808b7+2023-10-30-18h-50m-19s",
+   "lab": "PennPAL",
+   "instruction": "Put the pineapple plush toy in the small pot",
+   "obj": "pineapple plush toy",
+   "container": "small pot",
+   "trajectory_length": 229,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-10-30/Mon_Oct_30_18:50:19_2023/metadata_PennPAL+c5f808b7+2023-10-30-18h-50m-19s.json",
+     "size": 1799,
+     "md5": "be11e1d75b20619a44688fac6f69300e"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-10-30/Mon_Oct_30_18:50:19_2023/trajectory.h5",
+     "size": 1368011,
+     "md5": "fd9352a59c1c78a60e9c813a2c2a05ed"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-10-30/Mon_Oct_30_18:50:19_2023/recordings/MP4/25455306.mp4",
+     "size": 4600118,
+     "md5": "629b0b8104ac270cfaed7083e0490bac"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb009",
+   "uuid": "PennPAL+acda9df3+2023-08-23-20h-48m-03s",
+   "lab": "PennPAL",
+   "instruction": "Put the marker in the bag",
+   "obj": "marker",
+   "container": "bag",
+   "trajectory_length": 319,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-08-23/Wed_Aug_23_20:48:03_2023/metadata_PennPAL+acda9df3+2023-08-23-20h-48m-03s.json",
+     "size": 1800,
+     "md5": "34bcc82460927115a298c4d522e69036"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-08-23/Wed_Aug_23_20:48:03_2023/trajectory.h5",
+     "size": 1894657,
+     "md5": "3ba9eafc775090c55698d3f147e92772"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/PennPAL/success/2023-08-23/Wed_Aug_23_20:48:03_2023/recordings/MP4/25455306.mp4",
+     "size": 5718801,
+     "md5": "c2824d6fa935b8b4384b672694fa114c"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb010",
+   "uuid": "RAIL+80edfcb1+2023-06-29-16h-18m-51s",
+   "lab": "RAIL",
+   "instruction": "Put the banana inside the silver pot",
+   "obj": "banana",
+   "container": "silver pot",
+   "trajectory_length": 158,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-06-29/Thu_Jun_29_16:18:51_2023/metadata_RAIL+80edfcb1+2023-06-29-16h-18m-51s.json",
+     "size": 1787,
+     "md5": "63a5302313d138f5370b7eb3eefe1c2c"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-06-29/Thu_Jun_29_16:18:51_2023/trajectory.h5",
+     "size": 1051554,
+     "md5": "06b45a70fe9ed97f98273496f4bfb302"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-06-29/Thu_Jun_29_16:18:51_2023/recordings/MP4/20521388.mp4",
+     "size": 5441087,
+     "md5": "4cf9985b5a580ef2571fdd930347f010"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb011",
+   "uuid": "RAIL+80edfcb1+2023-04-17-15h-17m-12s",
+   "lab": "RAIL",
+   "instruction": "Place the marker inside the silver pot",
+   "obj": "marker",
+   "container": "silver pot",
+   "trajectory_length": 153,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-04-17/Mon_Apr_17_15:17:12_2023/metadata_RAIL+80edfcb1+2023-04-17-15h-17m-12s.json",
+     "size": 1844,
+     "md5": "870b9fbd2ffea48b3a164610f8217ab5"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-04-17/Mon_Apr_17_15:17:12_2023/trajectory.h5",
+     "size": 1041231,
+     "md5": "9594a30ee09bbfe6669233517f9b61a7"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RAIL/success/2023-04-17/Mon_Apr_17_15:17:12_2023/recordings/MP4/20521388.mp4",
+     "size": 5126730,
+     "md5": "9faf4c4ae76cf843d4bca0007a75ebc3"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb012",
+   "uuid": "RPL+cb4f6842+2023-06-04-13h-32m-36s",
+   "lab": "RPL",
+   "instruction": "Put the purple snack in the sink.",
+   "obj": "purple snack",
+   "container": "sink",
+   "trajectory_length": 351,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_13:32:36_2023/metadata_RPL+cb4f6842+2023-06-04-13h-32m-36s.json",
+     "size": 1734,
+     "md5": "9a65d179ef56b414eaa0c42646045d8b"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_13:32:36_2023/trajectory.h5",
+     "size": 2131369,
+     "md5": "bfffae023e46ba9af0d5298c2c3b0a91"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_13:32:36_2023/recordings/MP4/24013089.mp4",
+     "size": 8222191,
+     "md5": "3b784449d31d10d00dcaaeece3d8ab94"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb013",
+   "uuid": "RPL+cb4f6842+2023-06-04-12h-25m-05s",
+   "lab": "RPL",
+   "instruction": "Put the red can in the sink.",
+   "obj": "red can",
+   "container": "sink",
+   "trajectory_length": 191,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_12:25:05_2023/metadata_RPL+cb4f6842+2023-06-04-12h-25m-05s.json",
+     "size": 1736,
+     "md5": "0c7be2d5b9c8a9d60b4873e400804c5a"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_12:25:05_2023/trajectory.h5",
+     "size": 1290225,
+     "md5": "d6f006126d9037911231af14035ef826"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/RPL/success/2023-06-04/Sun_Jun__4_12:25:05_2023/recordings/MP4/24013089.mp4",
+     "size": 4422273,
+     "md5": "13f8df3608c6e35f20be9b9e868e273f"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb014",
+   "uuid": "TRI+52ca9b6a+2023-11-06-15h-03m-50s",
+   "lab": "TRI",
+   "instruction": "Put the bottle in the bag",
+   "obj": "bottle",
+   "container": "bag",
+   "trajectory_length": 257,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_15:03:50_2023/metadata_TRI+52ca9b6a+2023-11-06-15h-03m-50s.json",
+     "size": 1761,
+     "md5": "70a3ce11a1203186d718cbe5d251a699"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_15:03:50_2023/trajectory.h5",
+     "size": 1539599,
+     "md5": "e9128dd650dbdcac4e6288cf00de0691"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_15:03:50_2023/recordings/MP4/20252535.mp4",
+     "size": 7243134,
+     "md5": "f307369dde1c4d953b05f8ac034a87fa"
+    }
+   ]
+  },
+  {
+   "clip_id": "rb015",
+   "uuid": "TRI+52ca9b6a+2023-11-06-17h-06m-06s",
+   "lab": "TRI",
+   "instruction": "Put the marker in the coffee cup.",
+   "obj": "marker",
+   "container": "coffee cup",
+   "trajectory_length": 245,
+   "files": [
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_17:06:06_2023/metadata_TRI+52ca9b6a+2023-11-06-17h-06m-06s.json",
+     "size": 1763,
+     "md5": "fe5e5505140dec9419c035f731a7be59"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_17:06:06_2023/trajectory.h5",
+     "size": 1850339,
+     "md5": "1c673b8da101757eaa4103f233d680d5"
+    },
+    {
+     "name": "robotics/droid_raw/1.0.1/TRI/success/2023-11-06/Mon_Nov__6_17:06:06_2023/recordings/MP4/28451778.mp4",
+     "size": 5757931,
+     "md5": "027397d31a1d18d9e0466f911214e533"
+    }
+   ]
+  }
+ ],
+ "drop": {
+  "rb004-start-gripper": "spot check: the gripper is out of the camera view at this moment"
+ }
+}

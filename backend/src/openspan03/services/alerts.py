@@ -1,0 +1,765 @@
+"""Alerts and webhook delivery (task 5.5).
+
+AlertService
+    Listens to the event bus (`EVENTS_TOPIC`: state changes of every stream) and applies
+    each ask's alert rule (`AskSpec.alert`: `on`, `min_duration_s`, `cooldown_s`):
+
+    - An incident starts when the ask's state becomes `on`. It stays the same incident
+      while the state flaps: it ends only once the state has been away from `on` for
+      `cooldown_s` (checked when `on` comes back). So a flapping state gives ONE alert.
+    - The alert fires once per incident, when the incident has lasted `min_duration_s`
+      and the state is `on`: a timer for live streams, or the media time of the next
+      state change (files analysed faster than real time).
+    - An alert is an `events` row (kind `alert`, id derived from run, ask and incident
+      start, so a replayed run does not alert twice). In the same transaction one
+      outbox item per matching webhook is written (transactional outbox). Then it is
+      published on `ALERTS_TOPIC` and the run's events topic, and the dispatcher is woken.
+
+    All of it runs in the service's own task: a stream only publishes to the bus, which
+    never blocks.
+
+WebhookDispatcher
+    Delivers outbox items at least once: claims due items (moves `next_attempt_at` one
+    lease ahead, so a crash mid-delivery means a retry after the lease, never a loss),
+    signs and sends them (adapters.notify.webhooks), and records the result: delivered;
+    retry with jittered exponential backoff (or the receiver's Retry-After); or `failed`
+    (the dead letter) after `max_attempts` or a permanent error (4xx, URL blocked,
+    webhook deleted or disabled). One circuit breaker per webhook: after
+    `breaker_failures` failures in a row its items wait `breaker_reset_s` without using
+    attempts. The outbox is in the database, so pending items survive a restart.
+    `send_test(webhook)` sends one signed test request at once (the test button).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import random
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal
+
+from openspan03.adapters.inference.breaker import CircuitBreaker
+from openspan03.adapters.notify.webhooks import signed_headers
+from openspan03.adapters.sources.url_policy import display_url
+from openspan03.clock import Clock
+from openspan03.domain.asks import Alert
+from openspan03.domain.models import (
+    Event,
+    EventKind,
+    OutboxItem,
+    OutboxStatus,
+    Webhook,
+    new_id,
+)
+from openspan03.errors import NotFound
+from openspan03.metrics import BreakerState, Metrics
+from openspan03.ports.eventbus import EventBus, Subscription
+from openspan03.ports.notify import DeliveryResult, WebhookSender
+from openspan03.ports.repositories import Store
+from openspan03.services.stream_runtime import (
+    EVENTS_TOPIC,
+    STATUS_TOPIC,
+    TERMINAL,
+    RunEvent,
+    StreamStatus,
+    events_topic,
+    stable_id,
+)
+
+_log = logging.getLogger(__name__)
+
+ALERTS_TOPIC: Final = "alerts"  # RunEvent with an `alert` event, every stream
+ALERT_EVENT: Final = "alert"
+TEST_EVENT: Final = "test"
+
+
+# --- incident rules (pure) ------------------------------------------------------------------
+
+Action = Literal["none", "fire", "wait", "cancel"]
+
+
+@dataclass(slots=True)
+class IncidentTracker:
+    """The alert rule of one ask in one run, fed with the ask's state changes in media time."""
+
+    rule: Alert
+    in_on: bool = False
+    incident_start_ms: int | None = None
+    last_off_ms: int | None = None
+    fired: bool = False
+    frame_id: str | None = None
+    confirmed: bool | None = None
+
+    @property
+    def min_ms(self) -> int:
+        return round(self.rule.min_duration_s * 1000)
+
+    @property
+    def cooldown_ms(self) -> int:
+        return round(self.rule.cooldown_s * 1000)
+
+    def observe(  # noqa: PLR0911  # one return per rule outcome reads best
+        self, state: str | None, t_ms: int, *, frame_id: str | None = None, confirmed: bool | None = None
+    ) -> tuple[Action, int]:
+        """The state became `state` at `t_ms`. Returns (action, wait in media ms)."""
+        if state == self.rule.on:
+            if self.in_on:
+                return "none", 0
+            new = self.incident_start_ms is None or (
+                self.last_off_ms is not None and t_ms - self.last_off_ms >= self.cooldown_ms
+            )
+            if new:
+                self.incident_start_ms, self.fired = t_ms, False
+                self.frame_id, self.confirmed = frame_id, confirmed
+            self.in_on, self.last_off_ms = True, None
+            if self.fired:
+                return "none", 0
+            start = t_ms if self.incident_start_ms is None else self.incident_start_ms
+            remaining = self.min_ms - (t_ms - start)
+            if remaining <= 0:
+                self.fired = True
+                return "fire", 0
+            return "wait", remaining
+        if not self.in_on:
+            return "none", 0
+        self.in_on, self.last_off_ms = False, t_ms
+        held = t_ms - (self.incident_start_ms if self.incident_start_ms is not None else t_ms)
+        if not self.fired and held >= self.min_ms:
+            self.fired = True
+            return "fire", 0  # the media time proves it lasted (batch runs)
+        return "cancel", 0
+
+    def due(self) -> bool:
+        """The min-duration timer ran out: True (and marked fired) if still on and not fired."""
+        if self.in_on and not self.fired:
+            self.fired = True
+            return True
+        return False
+
+
+# --- alert service ------------------------------------------------------------------------------
+
+
+# A bool ask's state is the aggregator's `on`/`off`; its alert rule names an option key.
+_BOOL_STATE_KEY: Final = {"on": "yes", "off": "no"}
+
+
+HELD_EVENTS_CAP: Final = 2000  # state changes waiting for the database, all streams together
+HELD_ALERTS_CAP: Final = 200  # decided alerts waiting for the database, all streams together
+
+
+@dataclass(frozen=True, slots=True)
+class _HeldEvent:
+    message: RunEvent
+    since: float  # clock.monotonic() when it arrived
+
+
+@dataclass(frozen=True, slots=True)
+class _HeldAlert:
+    stream_id: str
+    alert: Event
+    payload: dict[str, Any]
+    delayed: bool = True  # held because the database could not take it (not: waiting for the run row)
+
+
+@dataclass(frozen=True, slots=True)
+class _AskInfo:
+    rule: Alert | None
+    question: str | None
+    stream_name: str | None
+    bool_ask: bool = False
+
+
+class AlertService:
+    def __init__(
+        self,
+        *,
+        bus: EventBus,
+        store: Store | None,
+        clock: Clock,
+        dispatcher: WebhookDispatcher | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        queue_size: int = 4096,
+        write_retries: int = 1,
+        held_events_cap: int = HELD_EVENTS_CAP,
+        held_alerts_cap: int = HELD_ALERTS_CAP,
+        retry_s: float = 0.5,
+        retry_max_s: float = 5.0,
+        metrics: Metrics | None = None,
+    ) -> None:
+        self._metrics = metrics
+        self._bus = bus
+        self._store = store
+        self._clock = clock
+        self._dispatcher = dispatcher
+        self._sleep = sleep
+        self._queue_size = queue_size
+        self._write_retries = write_retries
+        self._trackers: dict[tuple[str, str], IncidentTracker] = {}
+        self._info: dict[tuple[str, str], _AskInfo | None] = {}
+        self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self._subs: list[Subscription] = []
+        self._tasks: list[asyncio.Task[None]] = []
+        self.fired = 0
+        self.failed_writes = 0
+        # While the database cannot be reached, state changes and decided alerts wait here, in
+        # order, in memory (a process that dies loses them). Beyond the cap the newest are dropped
+        # and counted in `lost_events` / `lost_alerts` (per stream in `lost_by_stream`).
+        self._held_events: deque[_HeldEvent] = deque()
+        self._held_alerts: deque[_HeldAlert] = deque()
+        self._held_events_cap = held_events_cap
+        self._held_alerts_cap = held_alerts_cap
+        self._retry_s = retry_s
+        self._retry_max_s = retry_max_s
+        self._drain_task: asyncio.Task[None] | None = None
+        self.lost_events = 0
+        self.lost_alerts = 0
+        self.lost_by_stream: dict[str, int] = {}
+        self.delayed = 0  # alerts written after the database came back
+
+    # --- lifecycle ---------------------------------------------------------------------------
+
+    async def start(self) -> None:
+        if self._tasks:
+            return
+        events = self._bus.subscribe(EVENTS_TOPIC, maxsize=self._queue_size)
+        status = self._bus.subscribe(STATUS_TOPIC, maxsize=self._queue_size)
+        self._subs = [events, status]
+        self._tasks = [
+            asyncio.create_task(self._consume(events), name="openspan03-alerts"),
+            asyncio.create_task(self._watch_runs(status), name="openspan03-alerts-runs"),
+        ]
+
+    async def stop(self) -> None:
+        for sub in self._subs:
+            sub.close()
+        drain, self._drain_task = self._drain_task, None
+        extra = [drain] if drain is not None else []
+        for task in [*self._tasks, *self._timers.values(), *extra]:
+            task.cancel()
+        for task in [*self._tasks, *self._timers.values(), *extra]:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+        self._tasks, self._subs, self._timers = [], [], {}
+        if self._held_alerts or self._held_events:
+            with contextlib.suppress(Exception):
+                await self._drain_once()  # one last try: the database may be back
+            if self._held_alerts or self._held_events:
+                _log.error(
+                    "alerts stopped with %d alert(s) and %d change(s) still waiting for the database: lost",
+                    len(self._held_alerts),
+                    len(self._held_events),
+                )
+
+    # --- while the database is away --------------------------------------------------------------
+
+    def held_for(self, stream_id: str) -> tuple[int, int]:
+        """(alerts waiting for the database, alerts or changes lost beyond the cap) of one stream."""
+        held = sum(1 for h in self._held_alerts if h.stream_id == stream_id)
+        held += sum(1 for h in self._held_events if h.message.stream_id == stream_id)
+        return held, self.lost_by_stream.get(stream_id, 0)
+
+    def _lose(self, stream_id: str, *, alert: bool) -> None:
+        if alert:
+            self.lost_alerts += 1
+        else:
+            self.lost_events += 1
+        self.lost_by_stream[stream_id] = self.lost_by_stream.get(stream_id, 0) + 1
+        if self._metrics is not None:
+            self._metrics.alerts_lost.inc()
+        what = "alert" if alert else "state change"
+        _log.error("the database is away and the hold is full: an %s of stream %s is lost", what, stream_id)
+
+    def _hold_event(self, message: RunEvent) -> None:
+        if len(self._held_events) >= self._held_events_cap:
+            self._lose(message.stream_id, alert=False)
+            return
+        self._held_events.append(_HeldEvent(message, self._clock.monotonic()))
+        self._ensure_drain()
+
+    def _hold_alert(self, held: _HeldAlert) -> None:
+        if len(self._held_alerts) >= self._held_alerts_cap:
+            self._lose(held.stream_id, alert=True)
+            return
+        self._held_alerts.append(held)
+        self._ensure_drain()
+
+    def _export_held(self) -> None:
+        if self._metrics is not None:
+            self._metrics.alerts_held.set(len(self._held_alerts) + len(self._held_events))
+
+    def _ensure_drain(self) -> None:
+        self._export_held()
+        if self._drain_task is None or self._drain_task.done():
+            self._drain_task = asyncio.create_task(self._drain(), name="openspan03-alerts-drain")
+
+    async def _drain(self) -> None:
+        wait = self._retry_s
+        while self._held_alerts or self._held_events:
+            await self._sleep(wait)
+            try:
+                await self._drain_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.failed_writes += 1
+                wait = min(self._retry_max_s, wait * 2)
+                _log.warning("alerts: the database is still away (%s)", exc)
+            else:
+                wait = self._retry_s
+
+    async def _drain_once(self) -> None:
+        """Write what is held, oldest first, stopping at the first failure (order is kept)."""
+        while True:
+            while self._held_alerts:
+                held = self._held_alerts[0]
+                if await self._write(held.alert, held.payload):
+                    self._announce(held.stream_id, held.alert, delayed=held.delayed)
+                self._held_alerts.popleft()
+                self._export_held()
+            if not self._held_events:
+                return
+            held_event = self._held_events[0]
+            held_s = self._clock.monotonic() - held_event.since
+            await self._apply(held_event.message, held_s=held_s)
+            self._held_events.popleft()
+            self._export_held()
+
+    @property
+    def dropped(self) -> int:
+        """Bus messages lost because this service fell behind (should stay 0)."""
+        return sum(s.dropped for s in self._subs)
+
+    async def _consume(self, sub: Subscription) -> None:
+        async for message in sub:
+            if not isinstance(message, RunEvent):
+                continue
+            try:
+                await self.handle(message)
+            except Exception:
+                _log.exception("alert rules failed for an event of stream %s", message.stream_id)
+
+    async def _watch_runs(self, sub: Subscription) -> None:
+        async for message in sub:
+            if isinstance(message, StreamStatus) and message.state in TERMINAL:
+                self.forget_run(message.run_id)
+
+    def forget_run(self, run_id: str) -> None:
+        for key in [k for k in self._trackers if k[0] == run_id]:
+            self._trackers.pop(key, None)
+            self._info.pop(key, None)
+            timer = self._timers.pop(key, None)
+            if timer is not None:
+                timer.cancel()
+
+    # --- rules -------------------------------------------------------------------------------
+
+    async def _ask_info(self, stream_id: str, ask_id: str) -> _AskInfo | None:
+        if self._store is None:
+            return None
+        async with self._store.unit_of_work() as uow:
+            ask = await uow.asks.get(ask_id)
+            stream = await uow.streams.get(stream_id)
+        if ask is None or ask.spec is None:
+            return None
+        return _AskInfo(
+            ask.spec.alert,
+            ask.question,
+            stream.name if stream is not None else None,
+            bool_ask=ask.spec.kind == "bool",
+        )
+
+    async def handle(self, message: RunEvent) -> Event | None:
+        """Apply the alert rule to one state change; returns the alert if one fired now.
+
+        With the database unreachable (the ask's rule cannot be read) or changes already waiting,
+        the change is held and applied in order when the database is back; None is returned."""
+        event = message.event
+        if event.kind is not EventKind.STATE_CHANGE or event.ask_id is None or event.confirmed is False:
+            return None
+        if self._held_events:  # keep the order: nothing overtakes what waits
+            self._hold_event(message)
+            return None
+        try:
+            return await self._apply(message, held_s=0.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _log.warning("alerts: a change of stream %s waits for the database: %s", message.stream_id, exc)
+            self.failed_writes += 1
+            self._hold_event(message)
+            return None
+
+    async def _apply(self, message: RunEvent, *, held_s: float) -> Event | None:
+        event = message.event
+        assert event.ask_id is not None  # noqa: S101 - handle checks
+        key = (event.run_id, event.ask_id)
+        if key not in self._info:
+            self._info[key] = await self._ask_info(message.stream_id, event.ask_id)
+        info = self._info[key]
+        if info is None or info.rule is None:
+            return None
+        tracker = self._trackers.get(key)
+        if tracker is None:
+            tracker = self._trackers[key] = IncidentTracker(info.rule)
+        state = event.to_state
+        if info.bool_ask and state is not None:
+            state = _BOOL_STATE_KEY.get(state, state)  # runs publish on/off for bool asks
+        action, wait_ms = tracker.observe(
+            state, event.start_ms, frame_id=event.frame_id, confirmed=event.confirmed
+        )
+        if action in ("fire", "cancel", "wait"):
+            timer = self._timers.pop(key, None)
+            if timer is not None:
+                timer.cancel()
+        if action == "fire":
+            return await self._fire(message.stream_id, key, tracker, info, delayed=held_s > 0)
+        if action == "wait":
+            wait_s = max(0.0, wait_ms / 1000 - held_s)  # the time spent waiting for the database counts
+            self._timers[key] = asyncio.create_task(
+                self._after(wait_s, message.stream_id, key, tracker, info),
+                name=f"openspan03-alert-timer-{event.ask_id}",
+            )
+        return None
+
+    async def _after(
+        self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker, info: _AskInfo
+    ) -> None:
+        await self._sleep(seconds)
+        if self._timers.get(key) is asyncio.current_task():
+            del self._timers[key]
+        if tracker.due():
+            await self._fire(stream_id, key, tracker, info)
+
+    async def _fire(
+        self,
+        stream_id: str,
+        key: tuple[str, str],
+        tracker: IncidentTracker,
+        info: _AskInfo,
+        *,
+        delayed: bool = False,
+    ) -> Event | None:
+        if tracker.incident_start_ms is None:  # pragma: no cover  # fire follows an "on"
+            return None
+        run_id, ask_id = key  # the tracker marked the incident fired: one alert per incident
+        alert = Event(
+            id=stable_id("alert", run_id, ask_id, tracker.incident_start_ms),
+            run_id=run_id,
+            ask_id=ask_id,
+            kind=EventKind.ALERT,
+            to_state=tracker.rule.on,
+            start_ms=tracker.incident_start_ms,
+            confirmed=tracker.confirmed,
+            frame_id=tracker.frame_id,
+        )
+        payload = {
+            "type": ALERT_EVENT,
+            "alert_id": alert.id,
+            "stream": {"id": stream_id, "name": info.stream_name},
+            "run_id": run_id,
+            "ask": {"id": ask_id, "question": info.question},
+            "state": tracker.rule.on,
+            "t_media_ms": tracker.incident_start_ms,
+            "frame_id": tracker.frame_id,
+            "confirmed": tracker.confirmed,
+            "at": self._clock.now().isoformat(),
+        }
+        if self._held_alerts:  # older alerts wait: this one goes behind them
+            behind_database = any(h.delayed for h in self._held_alerts)
+            self._hold_alert(
+                _HeldAlert(
+                    stream_id,
+                    alert,
+                    {**payload, "delayed": True} if behind_database else payload,
+                    delayed=behind_database,
+                )
+            )
+            return None
+        try:
+            new = await self._write(alert, payload if not delayed else {**payload, "delayed": True})
+        except asyncio.CancelledError:
+            raise
+        except NotFound as exc:
+            # The run (or ask) row is not stored yet: the persistence writer writes the run
+            # lazily, and the first alert of a new stream can be decided before that. The database
+            # is fine, so the alert waits briefly and is not marked `delayed`.
+            _log.info("alert %s waits for the run row: %s", alert.id, exc)
+            self._hold_alert(_HeldAlert(stream_id, alert, payload, delayed=False))
+            return None
+        except Exception as exc:
+            self.failed_writes += 1
+            _log.warning("alert %s waits for the database: %s", alert.id, exc)
+            self._hold_alert(_HeldAlert(stream_id, alert, {**payload, "delayed": True}))
+            return None
+        if not new:
+            return None
+        self._announce(stream_id, alert, delayed=delayed)
+        return alert
+
+    def _announce(self, stream_id: str, alert: Event, *, delayed: bool) -> None:
+        """The alert is stored: tell the UI and wake the dispatcher."""
+        self.fired += 1
+        if delayed:
+            self.delayed += 1
+        message = RunEvent(stream_id=stream_id, event=alert)
+        self._bus.publish(ALERTS_TOPIC, message)
+        self._bus.publish(events_topic(alert.run_id), message)
+        if self._dispatcher is not None:
+            self._dispatcher.wake()
+        _log.info("alert: stream %s, ask %s%s", stream_id, alert.ask_id, " (delayed)" if delayed else "")
+
+    async def _write(self, alert: Event, payload: dict[str, Any]) -> bool:
+        """Write the alert and its outbox items in one transaction; False if it exists. Raises
+        when the database cannot be reached (the caller holds the alert)."""
+        if self._store is None:
+            return True
+        for attempt in range(1, self._write_retries + 1):
+            try:
+                async with self._store.unit_of_work() as uow:
+                    if await uow.events.get(alert.id) is not None:
+                        return False  # a replayed run, or written before: alerted once
+                    await uow.events.put(alert)
+                    now = self._clock.now()
+                    for hook in await uow.webhooks.list_all():
+                        if hook.enabled and (not hook.events or ALERT_EVENT in hook.events):
+                            await uow.outbox.enqueue(
+                                OutboxItem(
+                                    id=new_id(),
+                                    webhook_id=hook.id,
+                                    payload=payload,
+                                    next_attempt_at=now,
+                                    created_at=now,
+                                )
+                            )
+                    await uow.commit()
+                return True
+            except Exception:
+                if attempt == self._write_retries:
+                    raise
+                await self._sleep(0.5 * 2 ** (attempt - 1))
+        return True  # pragma: no cover  # the loop always returns or raises
+
+
+# --- webhook dispatcher ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class DispatcherConfig:
+    poll_s: float = 5.0  # look for due items this often (and whenever woken)
+    batch: int = 50
+    lease_s: float = 60.0  # a claimed item is retried after this if the process died
+    timeout_s: float = 10.0
+    max_attempts: int = 8
+    backoff_base_s: float = 10.0
+    backoff_max_s: float = 3600.0
+    concurrency: int = 4
+    breaker_failures: int = 5
+    breaker_reset_s: float = 60.0
+
+
+@dataclass(slots=True)
+class DispatchStats:
+    delivered: int = 0
+    retried: int = 0
+    dead: int = 0
+    deferred: int = 0  # breaker open: postponed without using an attempt
+
+
+def _body(payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True, default=str).encode()
+
+
+@dataclass(slots=True)
+class WebhookDispatcher:
+    store: Store
+    sender: WebhookSender
+    clock: Clock
+    config: DispatcherConfig = field(default_factory=DispatcherConfig)
+    rng: random.Random = field(default_factory=random.Random)
+    stats: DispatchStats = field(default_factory=DispatchStats)
+    _breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
+    _wake: asyncio.Event = field(default_factory=asyncio.Event)
+    _task: asyncio.Task[None] | None = None
+
+    # --- lifecycle ---------------------------------------------------------------------------
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._loop(), name="openspan03-webhooks")
+
+    async def stop(self) -> None:
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def breaker(self, webhook_id: str) -> CircuitBreaker:
+        b = self._breakers.get(webhook_id)
+        if b is None:
+            b = self._breakers[webhook_id] = CircuitBreaker(
+                f"webhook {webhook_id}",
+                self.clock,
+                failure_threshold=self.config.breaker_failures,
+                reset_after_s=self.config.breaker_reset_s,
+            )
+        return b
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                while await self.run_once() >= self.config.batch:
+                    pass
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _log.exception("webhook dispatcher pass failed")
+            self._wake.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), self.config.poll_s)
+
+    # --- one pass ------------------------------------------------------------------------------
+
+    async def run_once(self) -> int:
+        """Claim and deliver the items due now; returns how many were claimed."""
+        now = self.clock.now()
+        lease = now + timedelta(seconds=self.config.lease_s)
+        async with self.store.unit_of_work() as uow:
+            # One statement (FOR UPDATE SKIP LOCKED on PostgreSQL): several dispatchers,
+            # in one process or many, never claim the same item.
+            claimed = await uow.outbox.claim(now, lease_until=lease, limit=self.config.batch)
+            hooks = {h.id: h for h in await uow.webhooks.list_all()} if claimed else {}
+            await uow.commit()
+        if not claimed:
+            return 0
+        gate = asyncio.Semaphore(self.config.concurrency)
+
+        async def one(item: OutboxItem) -> None:
+            async with gate:
+                await self._deliver(item, hooks.get(item.webhook_id))
+
+        await asyncio.gather(*(one(i) for i in claimed))
+        return len(claimed)
+
+    async def _deliver(self, item: OutboxItem, hook: Webhook | None) -> None:
+        if hook is None or not hook.enabled:
+            why = "webhook deleted" if hook is None else "webhook disabled"
+            if await self._save(item, status=OutboxStatus.FAILED, error=why):
+                self.stats.dead += 1
+            return
+        breaker = self.breaker(hook.id)
+        if not breaker.allow():
+            wait = self.config.breaker_reset_s * (0.5 + self.rng.random() / 2)
+            deferred = await self._save(
+                item, next_at=self.clock.now() + timedelta(seconds=wait), error="circuit open", count=False
+            )
+            self.stats.deferred += deferred
+            return
+        sent_at = time.monotonic()
+        result = await self._send(hook, item.payload, delivery_id=item.id)
+        _log.debug(
+            "webhook delivery %s (alert %s): attempt %d to %s -> %s status %s in %.0f ms (monotonic %.3f)",
+            item.id,
+            item.payload.get("alert_id"),
+            item.attempts + 1,
+            display_url(hook.url),
+            "ok" if result.ok else f"failed ({result.error})",
+            result.status,
+            (time.monotonic() - sent_at) * 1000,
+            sent_at,
+        )
+        if result.ok:
+            breaker.record_success()
+            if await self._save(item, status=OutboxStatus.DELIVERED, delivered=True):
+                self.stats.delivered += 1
+            return
+        if result.permanent:
+            breaker.record_success()  # it answered; the request is what is wrong
+        else:
+            breaker.record_failure()
+        attempts = item.attempts + 1
+        error = result.error or "failed"
+        if result.permanent or attempts >= self.config.max_attempts:
+            if await self._save(item, status=OutboxStatus.FAILED, error=error):
+                self.stats.dead += 1
+                _log.warning("webhook %s: delivery %s failed for good: %s", hook.name, item.id, error)
+            return
+        delay = min(self.config.backoff_max_s, self.config.backoff_base_s * 2 ** (attempts - 1))
+        delay *= 0.5 + self.rng.random() / 2
+        if result.retry_after_s is not None:
+            delay = max(delay, result.retry_after_s)
+        if await self._save(item, next_at=self.clock.now() + timedelta(seconds=delay), error=error):
+            self.stats.retried += 1
+
+    async def _send(self, hook: Webhook, payload: Mapping[str, Any], *, delivery_id: str) -> DeliveryResult:
+        body = _body(payload)
+        headers = signed_headers(
+            hook.secret,
+            body,
+            delivery_id=delivery_id,
+            event=str(payload.get("type", ALERT_EVENT)),
+            timestamp=int(self.clock.now().timestamp()),
+        )
+        try:
+            return await self.sender.send(hook.url, body, headers, timeout_s=self.config.timeout_s)
+        except Exception as exc:  # a sender must not raise; treat a bug as a failed attempt
+            _log.exception("webhook sender raised")
+            return DeliveryResult(False, error=type(exc).__name__)
+
+    async def _save(
+        self,
+        item: OutboxItem,
+        *,
+        status: OutboxStatus = OutboxStatus.PENDING,
+        next_at: datetime | None = None,
+        error: str | None = None,
+        delivered: bool = False,
+        count: bool = True,
+    ) -> bool:
+        """Store the result of one attempt, only while this dispatcher still holds the claim
+        (the lease it took is still the item's `next_attempt_at`). Returns False when another
+        dispatcher took the item over after the lease expired, or it was requeued meanwhile:
+        the result of the older attempt is dropped, so it cannot undo the newer one."""
+        now = self.clock.now()
+        update: dict[str, Any] = {
+            "status": status,
+            "attempts": item.attempts + (1 if count else 0),
+            "last_error": error,
+            "next_attempt_at": next_at or now,
+        }
+        if delivered:
+            update["delivered_at"] = now
+        async with self.store.unit_of_work() as uow:
+            saved = await uow.outbox.settle(item.model_copy(update=update), lease=item.next_attempt_at)
+            await uow.commit()
+        if not saved:
+            _log.warning(
+                "webhook delivery %s: its lease ran out and another dispatcher took over; result dropped",
+                item.id,
+            )
+        return saved
+
+    # --- test button -----------------------------------------------------------------------------
+
+    async def send_test(self, webhook: Webhook) -> DeliveryResult:
+        """One signed `test` request now (not through the outbox, not retried)."""
+        payload = {
+            "type": TEST_EVENT,
+            "id": new_id(),
+            "webhook_id": webhook.id,
+            "at": self.clock.now().isoformat(),
+        }
+        return await self._send(webhook, payload, delivery_id=str(payload["id"]))
+
+    def breaker_states(self) -> dict[str, BreakerState]:
+        return {k: b.state for k, b in self._breakers.items()}

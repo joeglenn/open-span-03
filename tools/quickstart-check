@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Run the quick start of docs/install.md in an empty directory, as far as it can run
+# without a model, a GPU or a second machine.
+#
+#   tools/quickstart-check
+#
+# The blocks of docs/install.md that follow a `<!-- quickstart: run -->` line are executed as
+# written (the directories, the secrets and the settings file); the blocks that
+# follow `<!-- quickstart: config -->` are `docker compose ... up -d ...` commands, which are
+# run as `docker compose ... config --quiet` against the settings files the page wrote. So a
+# renamed setting, a missing compose profile or a changed file name fails here. Needs bash,
+# awk and Docker with the Compose plugin; nothing is started, pulled or built.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+DOC=docs/install.md
+[ -f "$DOC" ] || { echo "quickstart-check: $DOC is missing" >&2; exit 1; }
+
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/openspan03-quickstart.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+
+# Blocks marked for the check, in order, each preceded by its mode on a line of its own.
+awk '
+  /^<!-- quickstart: (run|config) -->$/ { mode = $3; next }
+  mode != "" && /^```/ {
+    if (inblock) { inblock = 0; mode = ""; next }
+    inblock = 1; print "#MODE " mode; next
+  }
+  inblock { print }
+' "$DOC" > "$tmp/blocks.txt"
+
+blocks="$(grep -c '^#MODE ' "$tmp/blocks.txt" || true)"
+[ "$blocks" -ge 2 ] || { echo "quickstart-check: found only $blocks marked blocks in $DOC" >&2; exit 1; }
+
+# Turn the blocks into one script. `up ...` becomes `config --quiet`.
+{
+  echo 'set -euo pipefail'
+  mode=run
+  while IFS= read -r line; do
+    case "$line" in
+      '#MODE '*) mode="${line#\#MODE }" ;;
+      *)
+        if [ "$mode" = config ]; then
+          # shellcheck disable=SC2001
+          line="$(sed 's/ up -d.*$/ config --quiet/' <<<"$line")"
+        fi
+        printf '%s\n' "$line"
+        ;;
+    esac
+  done < "$tmp/blocks.txt"
+} > "$tmp/quickstart.sh"
+
+mkdir -p "$tmp/home"
+env -i PATH="$PATH" HOME="$tmp/home" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
+  OSP="$tmp/osp" bash "$tmp/quickstart.sh" > /dev/null
+
+# The files the page wrote must be what the stack needs: the secrets exist, are private, and the
+# key file may be empty.
+for f in secrets/db_password openspan03.env; do
+  [ -s "$tmp/osp/$f" ] || { echo "quickstart-check: $f was not written" >&2; exit 1; }
+done
+[ -f "$tmp/osp/secrets/inference_key" ] || { echo "quickstart-check: secrets/inference_key was not written" >&2; exit 1; }
+[ "$(stat -c %a "$tmp/osp/secrets/inference_key")" = 600 ] || { echo "quickstart-check: inference_key is not mode 600" >&2; exit 1; }
+[ "$(stat -c %a "$tmp/osp/openspan03.env")" = 600 ] || { echo "quickstart-check: openspan03.env is not mode 600" >&2; exit 1; }
+echo "quickstart-check: ok ($blocks blocks)"

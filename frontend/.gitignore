@@ -1,0 +1,9 @@
+node_modules/
+.pnpm-store/
+dist/
+storybook-static/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+e2e/.media/

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Record the screen demo clip: a scripted session (seed 7002) of TaskBoard, the small
+# web app in bench/spanbench/datasets/screen_app/, driven by Playwright in a throwaway
+# container, saved as <clips dir>/screen-v1.webm (Playwright's VP8 WebM, not re-encoded).
+#
+#   demos/record-screen <clips dir>     (the app's dir: $OPENSPAN03_DATA_DIR/demos)
+#
+# Needs Docker. Pulls mcr.microsoft.com/playwright/python:v1.49.1-noble and installs the
+# playwright 1.49.1 Python package inside that container only. Takes about a minute.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="${1:?usage: demos/record-screen <clips dir>}"
+mkdir -p "$OUT"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+docker run --rm \
+  -v "$ROOT/bench/spanbench/datasets/screen_app:/work/screen_app:ro" \
+  -v "$work:/data" \
+  mcr.microsoft.com/playwright/python:v1.49.1-noble \
+  sh -c "pip install -q --break-system-packages playwright==1.49.1 \
+    && python3 /work/screen_app/record.py --data-root /data --count 1 --seed 7002 \
+    && chown -R $(id -u):$(id -g) /data"
+cp "$work/screen/raw/rec00.webm" "$OUT/screen-v1.webm"
+echo "recorded $OUT/screen-v1.webm"

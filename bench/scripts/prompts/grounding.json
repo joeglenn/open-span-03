@@ -1,0 +1,18 @@
+{
+  "_about": "Prompt wordings for the H8 grounding test. {target}, {w}, {h} are filled in per image. schema: whether response_format json_schema is sent.",
+  "box_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["bbox_2d", "label"],
+    "properties": {
+      "bbox_2d": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}},
+      "label": {"type": "string", "maxLength": 40}
+    }
+  },
+  "variants": {
+    "native": {"schema": false, "text": "Locate the {target} in the image and output its bbox coordinates in JSON format."},
+    "plain": {"schema": true, "text": "Locate the {target} in the image. Output its bounding box as JSON: {\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"{target}\"}."},
+    "norm1000": {"schema": true, "text": "Locate the {target} in the image. Output its bounding box as JSON: {\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"{target}\"}. Coordinates are relative, from 0 to 1000 on each axis: (0, 0) is the top-left corner and (1000, 1000) the bottom-right corner."},
+    "pixels": {"schema": true, "text": "Locate the {target} in the image. Output its bounding box as JSON: {\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"{target}\"}. Coordinates are in pixels: the image is {w} pixels wide and {h} pixels high, (0, 0) is the top-left corner."}
+  }
+}
