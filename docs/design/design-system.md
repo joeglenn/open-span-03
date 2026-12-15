@@ -107,6 +107,15 @@ coloured elements; the stage, overlay toolbar and ribbon chrome stay neutral.
   running, the socket open, the device online and the decision model ready (System
   status). Otherwise a muted "Not live" with the reason in its tooltip; "Paused" when
   the viewer paused.
+- **Stream settings marker.** The settings are last in the right-hand column, below the asks.
+  When they show a note (amber) or a failed save (red), a small link with an icon and words
+  ("Stream settings: 1 note", "2 notes", "1 problem", "1 problem, 1 note") sits on its own line
+  under the Asks heading; activating it scrolls the settings into view (no smooth scroll under
+  reduced motion) and moves focus to their heading. It appears quietly: it never moves focus or
+  the page by itself, and a polite announcement says it when the first note appears. What counts:
+  the amber notes and the red errors of High detail and Picture size; not the standing "Not set up
+  on this install" pill, not asleep, and not "applies from the next start". Not shown for an
+  earlier run.
 - **Heatmap.** Magma's first 13 of 17 stops (near-black to orange; the pale yellow top is
   left out because over a picture it reads as fog) with an alpha ramp: values below 40/255
   are fully transparent, then a smoothstep up to about 60% opacity, so the picture always

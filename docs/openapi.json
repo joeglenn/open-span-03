@@ -7443,7 +7443,7 @@
     "description": "Open-Span-03 is an unofficial, independent open-source project. It is not affiliated with Respan, the maker of Span-03, and contains none of its code or models.",
     "summary": "Watch a video stream and answer plain-English questions about it continuously.",
     "title": "Open-Span-03",
-    "version": "1.0.1"
+    "version": "1.0.2"
   },
   "openapi": "3.1.0",
   "paths": {

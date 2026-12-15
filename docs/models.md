@@ -408,6 +408,9 @@ adds or edits a camera, the Streams API (`frame_max_side` on create and update, 
 and `frame_side_notes` on the stream and in its status), the monitor API, and the MCP server
 (`add_stream` with `picture_size`, `set_picture_size`, shown by `list_streams`). The
 Watch header shows a chip with the size only when it is not the standard one.
+The stream settings sit below the asks, so when they hold a note (for example a size the model
+cannot read at standard detail) or a failed save, a small link "Stream settings: 1 note" (or
+"1 problem") appears under the Asks heading and takes you to them.
 
 **Cards that are not 12 GB.** On the `gpu-12gb` profile (Decision-4B at 256 tokens) leave the
 default; set `OPENSPAN03_FRAME_MAX_SIDE_LIMIT=896` if several cameras share the card, and give
