@@ -45,9 +45,9 @@ Three more live views on real clips, with real model answers shown as they came,
 
 *Memory: a search for "headlights", keyframes, the notes behind them and a question about the past, answered from those notes.*
 
-![System page: the fast, deep, perception and embed model servers, all ready, with the model each reports and its slots](docs/img/system.webp)
+![System page: the fast, deep, perception and embed model servers, all ready, with the model each reports and its slots, and the Perception panel listing the heatmap model and the detectors with their revisions and whether each is loaded](docs/img/system.webp)
 
-*System: the four model servers, each ready, with the model it reports, and the answers per second.*
+*System: the four model servers, each ready, with the model it reports, and the Perception panel: which models the perception service has, their revisions and whether each is loaded.*
 
 ## How it fits together
 

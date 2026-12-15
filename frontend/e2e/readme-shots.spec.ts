@@ -126,7 +126,13 @@ test("system", async ({ page }) => {
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "System" }).click();
   await page.getByRole("rowheader", { name: "fast", exact: true }).waitFor();
   await page.waitForTimeout(1_500);
-  await shot(page, "system");
+  // The endpoints and the Perception panel, 1440 x 1260 from the top of the page (taller than the other pictures).
+  await expect(page.getByTestId("perception-panel")).toBeVisible();
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${dir ?? "."}/readme-system.png`, fullPage: true, animations: "disabled", clip: { x: 0, y: 0, width: 1440, height: 1260 } });
 });
 
 // Not run on the stack with a real model: the address of the model server is on this page.
