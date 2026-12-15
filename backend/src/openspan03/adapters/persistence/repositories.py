@@ -860,8 +860,18 @@ class SqlCameraTemplates(_Repo):
         }
 
     @staticmethod
-    def _from_row(row: dict[str, Any]) -> CameraTemplate:
-        return CameraTemplate.model_validate({k: v for k, v in row.items() if k != "name_key"})
+    def _from_row(row: dict[str, Any]) -> CameraTemplate | None:
+        """None for a row that no longer fits the model (edited by hand, or written by a release whose
+        ask spec was different): it is logged and left out, so one bad row cannot take the list down."""
+        try:
+            return CameraTemplate.model_validate({k: v for k, v in row.items() if k != "name_key"})
+        except ValueError as exc:
+            _log.warning(
+                "camera template %s is stored in a shape this release cannot read; skipped: %s",
+                row.get("id"),
+                exc,
+            )
+            return None
 
     async def add(self, template: CameraTemplate) -> None:
         await self._write(
@@ -876,7 +886,7 @@ class SqlCameraTemplates(_Repo):
         rows = await self._rows(
             select(t.camera_templates).order_by(t.camera_templates.c.name, t.camera_templates.c.id)
         )
-        return [self._from_row(r) for r in rows]
+        return [template for r in rows if (template := self._from_row(r)) is not None]
 
     async def count(self) -> int:
         result = await self._conn.execute(select(func.count()).select_from(t.camera_templates))

@@ -16,10 +16,12 @@ import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from openspan03.adapters.persistence.crypto import SecretBox
@@ -112,8 +114,17 @@ async def test_camera_templates_down_and_up(migrated: Config, engine: AsyncEngin
             asks=[{"question": "Is it dark?", "spec": ASK_SPEC}],
             at=T0,
         )
-    async with engine.connect() as conn:  # the name is unique ignoring case and spacing (name_key)
+    async with engine.connect() as conn:
         assert await conn.scalar(text("SELECT count(*) FROM camera_templates")) == 1
+    with pytest.raises(IntegrityError):  # name_key is unique
+        async with engine.begin() as conn:
+            await _run(
+                conn,
+                "INSERT INTO camera_templates (id, name, name_key, description, asks, created_at, updated_at) "
+                "VALUES ('t2', 'BACK door', 'back door', '', CAST(:asks AS jsonb), :at, :at)",
+                asks=[{"question": "Is it dark?", "spec": ASK_SPEC}],
+                at=T0,
+            )
     await asyncio.to_thread(command.downgrade, migrated, "0012")
     assert "camera_templates" not in await _tables(engine)
     assert "guides" not in await _tables(engine)  # the step below stays down
@@ -435,6 +446,29 @@ async def upgrade_with_data(cfg: Config, engine: AsyncEngine, box: SecretBox, re
         assert await conn.scalar(text("SELECT version_num FROM alembic_version")) == head_of(cfg)
     await read_back(SqlStore(engine, box), seeded)
     await read_back_guides_gone(engine)
+    await read_back_camera_templates(engine, box)
+
+
+async def read_back_camera_templates(engine: AsyncEngine, box: SecretBox) -> None:
+    """Revision 0013 adds the table, so no older seed has a row for it: a template written at head
+    (an ask spec in the shape the app writes today) is read through the repository, so a later change
+    to the ask model that stops it reading fails here and not on the Templates page."""
+    async with engine.begin() as conn:
+        await _run(
+            conn,
+            "INSERT INTO camera_templates (id, name, name_key, description, asks, created_at, updated_at) "
+            "VALUES ('t-head', 'Back door', 'back door', 'The yard side.', CAST(:asks AS jsonb), :at, :at)",
+            asks=[{"question": "Is it dark?", "spec": ASK_SPEC}],
+            at=T0,
+        )
+    async with SqlStore(engine, box).unit_of_work() as uow:
+        (template,) = await uow.camera_templates.list_all()
+        assert (template.id, template.name, template.description) == ("t-head", "Back door", "The yard side.")
+        assert (
+            template.asks[0].question == "Is it dark?"
+            and template.asks[0].spec.target == "person lying on the floor"
+        )
+        assert (await uow.camera_templates.get("t-head")) == template
 
 
 def test_every_released_revision_has_a_seed() -> None:
