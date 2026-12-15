@@ -3,6 +3,21 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0]
+
+This release has a database migration (`0013`, one new table). `tools/deploy` takes its usual backup first; see [docs/upgrade.md](docs/upgrade.md#the-camera-templates-migration-110).
+
+### Added
+
+- Camera templates: four built-in sets of questions for a kind of camera (front door / entrance, driveway / parking, yard / wildlife feeder, shop or office interior). Paste your own camera's link, name the stream, leave out any question, and the stream is made with its questions in one step; or add a template's questions to a stream you already have. They are suggestions and have not been measured. See [docs/templates.md](docs/templates.md).
+- Templates of your own: make one, edit it, duplicate any template (a built-in one too), delete it, or save the questions of a stream as a template from the menu beside the Asks heading. The API has `/api/v1/camera-templates`; a new setting, `OPENSPAN03_MAX_CAMERA_TEMPLATES`, caps them.
+- A "Demo clips" section on the Templates page, below the templates, holds the five ready-made demo scenarios that used to be the templates.
+
+### Changed
+
+- The Templates page is about camera types and your own link; the five demo clips moved to their own section. Their API (`/api/v1/templates`) is unchanged.
+- Public cam cards no longer show an empty picture area: none of the cams has a preview picture.
+
 ## [1.0.3]
 
 ### Added

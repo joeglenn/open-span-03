@@ -711,7 +711,7 @@ def create_app(  # noqa: PLR0915 - one wiring list
 
     app = FastAPI(
         title="Open-Span-03",
-        version="1.0.3",
+        version="1.1.0",
         summary="Watch a video stream and answer plain-English questions about it continuously.",
         description=(
             "Open-Span-03 is an unofficial, independent open-source project. It is not affiliated with "
