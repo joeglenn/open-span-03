@@ -73,58 +73,6 @@ export function mergeGrids(grids: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** Cells at or above this value (of 255) are inside the outline drawn round the hot region. */
-export const CONTOUR_LEVEL = 128;
-
-/** The outline's colour: a hot stop of the map itself, so nothing outside the legend is drawn. */
-export const CONTOUR_RGB: readonly [number, number, number] = [
-  MAGMA_LUT[230 * 3] ?? 0,
-  MAGMA_LUT[230 * 3 + 1] ?? 0,
-  MAGMA_LUT[230 * 3 + 2] ?? 0,
-];
-
-/**
- * Marching squares on the grid: line segments [x0, y0, x1, y1] where the values cross `level`, in
- * grid-cell units with the sample of cell (i, j) at (i + 0.5, j + 0.5), as the canvas places them
- * when it scales the grid up. The grid's border counts as below the level, so a hot region that
- * touches an edge is still closed.
- */
-export function contourSegments(grid: Uint8Array, w: number, h: number, level = CONTOUR_LEVEL): number[][] {
-  const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : (grid[y * w + x] ?? 0));
-  const cross = (a: number, b: number): number => (a === b ? 0.5 : (level - a) / (b - a));
-  const out: number[][] = [];
-  for (let y = -1; y < h; y++) {
-    for (let x = -1; x < w; x++) {
-      const tl = at(x, y);
-      const tr = at(x + 1, y);
-      const br = at(x + 1, y + 1);
-      const bl = at(x, y + 1);
-      const code = (tl >= level ? 8 : 0) | (tr >= level ? 4 : 0) | (br >= level ? 2 : 0) | (bl >= level ? 1 : 0);
-      if (code === 0 || code === 15) continue;
-      const cx = x + 0.5;
-      const cy = y + 0.5;
-      const top: [number, number] = [cx + cross(tl, tr), cy];
-      const bottom: [number, number] = [cx + cross(bl, br), cy + 1];
-      const left: [number, number] = [cx, cy + cross(tl, bl)];
-      const right: [number, number] = [cx + 1, cy + cross(tr, br)];
-      const seg = (p: [number, number], q: [number, number]): void => {
-        out.push([p[0], p[1], q[0], q[1]]);
-      };
-      switch (code) {
-        case 1: case 14: seg(left, bottom); break;
-        case 2: case 13: seg(bottom, right); break;
-        case 3: case 12: seg(left, right); break;
-        case 4: case 11: seg(top, right); break;
-        case 6: case 9: seg(top, bottom); break;
-        case 7: case 8: seg(left, top); break;
-        case 5: seg(left, top); seg(bottom, right); break;
-        case 10: seg(top, right); seg(left, bottom); break;
-      }
-    }
-  }
-  return out;
-}
-
 export function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);

@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   alphaAt,
-  CONTOUR_LEVEL,
-  contourSegments,
   decodeGrid,
   fromBase64,
   gridToRgba,
@@ -54,35 +52,6 @@ describe("magma colormap with alpha ramp", () => {
   it("turns a grid into RGBA pixels", () => {
     const rgba = gridToRgba(Uint8Array.from([0, 255]), 2, 1);
     expect(Array.from(rgba)).toEqual([0, 0, 4, 0, 252, 137, 97, alphaAt(255)]);
-  });
-});
-
-describe("outline of the hot region", () => {
-  it("is empty for a cold grid and for a grid that is hot everywhere but the border still closes", () => {
-    expect(contourSegments(new Uint8Array(16), 4, 4)).toEqual([]);
-    // All hot: the outline runs round the grid's edge (the border counts as cold).
-    const all = contourSegments(new Uint8Array(16).fill(255), 4, 4);
-    expect(all.length).toBeGreaterThan(0);
-    for (const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] of all) {
-      for (const v of [x0, y0, x1, y1]) expect(v).toBeGreaterThanOrEqual(-0.5);
-    }
-  });
-
-  it("closes a loop round a single hot cell, at the level between hot and cold", () => {
-    const grid = new Uint8Array(25);
-    grid[2 * 5 + 2] = 255; // the cell at (2, 2), sample at (2.5, 2.5)
-    const segs = contourSegments(grid, 5, 5, CONTOUR_LEVEL);
-    expect(segs.length).toBe(4);
-    // every end point is shared by exactly two segments: a closed loop
-    const count = new Map<string, number>();
-    for (const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] of segs) {
-      for (const k of [`${x0.toFixed(4)},${y0.toFixed(4)}`, `${x1.toFixed(4)},${y1.toFixed(4)}`]) count.set(k, (count.get(k) ?? 0) + 1);
-    }
-    expect([...count.values()].every((n) => n === 2)).toBe(true);
-    // crossing points lie at level 128 of 255 between 255 and 0: just past half way
-    const xs = segs.flatMap(([x0 = 0, , x1 = 0]) => [x0, x1]);
-    expect(Math.min(...xs)).toBeCloseTo(2.5 - 127 / 255, 1);
-    expect(Math.max(...xs)).toBeCloseTo(2.5 + 127 / 255, 1);
   });
 });
 

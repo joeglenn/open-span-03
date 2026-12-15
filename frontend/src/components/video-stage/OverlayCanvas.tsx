@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { CONTOUR_RGB, contourSegments, decodeGrid, gridToRgba, mergeGrids } from "./heatmap";
+import { decodeGrid, gridToRgba, mergeGrids } from "./heatmap";
 import { containRect, type ContentRect } from "./geometry";
 import { ageText, type DrawBox } from "./localization";
 
@@ -122,17 +122,6 @@ export function OverlayCanvas({
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(scratch, rect.x, rect.y, rect.w, rect.h);
-      // A thin line round the hot region, so a faint fill still says where it is.
-      ctx.strokeStyle = `rgb(${CONTOUR_RGB.join(",")})`;
-      ctx.lineWidth = 1.5;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      for (const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] of contourSegments(grid, w, h)) {
-        ctx.moveTo(rect.x + (x0 / w) * rect.w, rect.y + (y0 / h) * rect.h);
-        ctx.lineTo(rect.x + (x1 / w) * rect.w, rect.y + (y1 / h) * rect.h);
-      }
-      ctx.stroke();
       ctx.restore();
     }
     for (const layer of layers) {

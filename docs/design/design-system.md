@@ -110,9 +110,8 @@ coloured elements; the stage, overlay toolbar and ribbon chrome stay neutral.
 - **Heatmap.** Magma's first 13 of 17 stops (near-black to orange; the pale yellow top is
   left out because over a picture it reads as fog) with an alpha ramp: values below 40/255
   are fully transparent, then a smoothstep up to about 60% opacity, so the picture always
-  shows through. The opacity slider (60% by default) scales it further. A thin line (1.5 px,
-  in a hot stop of the map itself) follows the edge of the region at 128/255 and above, so a
-  faint fill still says where the heat is. When several asks' heat is shown at once, the
+  shows through. The opacity slider (60% by default) scales it further. The heat is a fill only: no line
+  is drawn round it. When several asks' heat is shown at once, the
   hottest value wins in each cell, so overlap is never stronger than the strongest layer.
   A 1 x 1 grid means no heatmap was computed and draws nothing.
 - **Boxes.** Detector boxes are tracked: each object has a number (`#3 car`) and a colour
