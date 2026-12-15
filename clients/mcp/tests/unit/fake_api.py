@@ -139,6 +139,9 @@ class FakeApi:
         self.frames: dict[str, bytes] = {"f" * 32: jpeg()}
         self.kept_frame: bytes | None = jpeg()
         self.webcams: list[dict[str, Any]] | None = None
+        self.camera_templates: list[dict[str, Any]] | None = None  # None: a server before 1.1.0
+        self.applied: list[tuple[str, dict[str, Any]]] = []
+        self.apply_problem: httpx.Response | None = None
         self.resolve: Callable[[str], httpx.Response] | None = None
         self.memory: list[dict[str, Any]] = []
         self.localizations: list[dict[str, Any]] = []
@@ -304,6 +307,12 @@ class FakeApi:
                     "q": body["question"],
                 },
             )
+        if path == "/camera-templates" and m == "GET":
+            if self.camera_templates is None:
+                return problem(404, "resource.not_found", "Not Found")
+            return httpx.Response(200, json=self.camera_templates)
+        if (mm := re.fullmatch(r"/camera-templates/([^/]+)/apply", path)) and m == "POST":
+            return self.apply_template(mm.group(1), self.body(request))
         if path == "/webcams" and m == "GET":
             if self.webcams is None:
                 return problem(404, "resource.not_found", "Not Found")
@@ -529,6 +538,63 @@ class FakeApi:
                 },
             )
         return None
+
+    def apply_template(self, template_id: str, body: dict[str, Any]) -> httpx.Response:
+        """POST /camera-templates/{id}/apply, as docs/api.md describes it (one transaction)."""
+        found = next((t for t in self.camera_templates or [] if t["id"] == template_id), None)
+        if found is None:
+            return problem(404, "resource.not_found", "no such camera template")
+        if self.apply_problem is not None:
+            return self.apply_problem
+        picks = [a["index"] for a in body["asks"]] if body.get("asks") else list(range(len(found["asks"])))
+        if body.get("uri"):
+            if any(s["name"] == body["name"] for s in self.streams):
+                return problem(409, "resource.conflict", "a stream with that name exists")
+            stream = {
+                "id": f"{len(self.streams):032x}",
+                "name": body["name"],
+                "kind": "rtsp" if body["uri"].startswith("rtsp") else "http",
+                "has_uri": True,
+                "created_at": iso(T0),
+                "upload": None,
+            }
+            self.streams.insert(0, stream)
+            self.created_streams.append({**stream, "uri": body["uri"]})
+            asked: list[str] = []
+        else:
+            known = [s for s in self.streams if s["id"] == body["stream_id"]]
+            if not known:
+                return problem(404, "resource.not_found", "no such stream")
+            stream = known[0]
+            asked = [a["question"] for a in self.asks]
+        added, skipped = [], []
+        for i in picks:
+            item = found["asks"][i]
+            if item["question"] in asked:
+                skipped.append(item["question"])
+            else:
+                added.append(
+                    {
+                        "id": f"b{i:031x}",
+                        "stream_id": stream["id"],
+                        "question": item["question"],
+                        "spec": item["spec"],
+                        "preview": item["preview"],
+                        "enabled": True,
+                        "position": i,
+                        "created_at": iso(T0),
+                    }
+                )
+        self.applied.append((template_id, body))
+        return httpx.Response(
+            201,
+            json={
+                "stream": stream,
+                "created_stream": bool(body.get("uri")),
+                "added": added,
+                "skipped": skipped,
+            },
+        )
 
     def state_of(self, stream_id: str) -> str:
         return str(self.status["state"]) if stream_id == STREAM else "idle"

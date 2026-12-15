@@ -28,6 +28,7 @@ from tests.unit.fake_api import (
 READING = [
     "list_streams",
     "list_public_cams",
+    "list_camera_templates",
     "list_asks",
     "get_answers",
     "wait_for",
@@ -38,6 +39,7 @@ READING = [
 ]
 WRITING = [
     "add_stream",
+    "use_camera_template",
     "set_detail",
     "set_picture_size",
     "start_watching",

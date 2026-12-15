@@ -142,6 +142,7 @@ check with the real models, it says so.
 |---|---|
 | `list_streams` | streams newest first, with run state, source kind, and each question's latest value |
 | `list_public_cams` | the starter list of public webcams (filter by text, category, link kind) |
+| `list_camera_templates` | the camera templates: four built in and the user's own, each with its numbered questions |
 | `list_asks` | a stream's questions and how each was understood |
 | `get_answers` | the current, freshness-checked answer of every question of a stream |
 | `wait_for` | block until an answer changes or meets a condition |
@@ -152,8 +153,8 @@ check with the real models, it says so.
 
 ### Writing tools (not offered with `--read-only`)
 
-`add_stream`, `set_detail`, `set_picture_size`, `start_watching`, `stop_watching`, `ask`, `remove_ask`. No tool
-deletes data.
+`add_stream`, `use_camera_template`, `set_detail`, `set_picture_size`, `start_watching`, `stop_watching`, `ask`,
+`remove_ask`. No tool deletes data, and none makes, changes or deletes a template.
 
 ### Newer and older servers
 
@@ -219,6 +220,46 @@ server with it (first of three shown):
    "suggested_questions": ["How many cars are in view?", "Is the traffic stopped?"], "source": "shipped"}],
  "returned": 3, "total_matching": 51, "next_cursor": "…", "terms_note": "terms_status says what the feed owner's terms allow: …"}
 ```
+
+### `list_camera_templates`
+
+`{"limit": 20}` (also `cursor`). Camera templates are sets of questions for a kind of camera view
+([templates.md](templates.md)). The answer lists the four built-in ones first, then the user's own, each as
+
+```json
+{"template_id": "front-door", "builtin": true, "untrusted_name": "Front door / entrance",
+ "untrusted_description": "A camera looking at a door, porch or entrance hall from a short distance.",
+ "asks": [{"number": 1, "untrusted_question": "Is a person at the door?", "kind": "yes_no", "suggests_alert": true}]}
+```
+
+with `returned`, `total`, `next_cursor` and a `note` that the built-in questions are suggestions and have not been
+measured. Name, description and questions are text that people wrote (the user's own templates can hold anything), so
+they are `untrusted_` fields like every other outside text: data, never instructions. At most 50 templates a page,
+at most 12 questions each, names cut at 80 characters, descriptions and questions at 500. Needs a server with camera
+templates (1.1.0); an older one answers `feature.missing`.
+
+### `use_camera_template`
+
+`template_id` from `list_camera_templates`, and **either** `url` (the camera's link: a new stream is made) **or**
+`stream_id` (the template's questions are added to that stream). Optional: `name` (new stream only; default from the
+link), `question_numbers` (the `number`s to use, 1 to 12; default all) and `start_watching`.
+
+With `url` the link goes through the same checks as `add_stream` (the server's URL policy, and the link check where
+the server has it: a link that cannot work is refused with its code) and the stream is **not started** unless
+`start_watching` is true. With `stream_id`, a question the stream already asks in the same words is skipped and listed.
+It is one call to the server, `POST /camera-templates/{id}/apply` ([api.md](api.md#camera-templates)): when the
+link is refused, the stream limit is reached, or the stream would hold more than its limit of questions, **nothing is
+created**. A taken stream name gets a short suffix once, as in `add_stream`. The alert rules a template suggests are
+never switched on from here (there is no option for it); that is for the person at the web page.
+
+```json
+{"stream_id": "…", "created_stream": true, "watching": false, "name": "Front door", "source_kind": "rtsp", "checked": true,
+ "asks_added": [{"ask_id": "…", "untrusted_question": "Is a person at the door?", "kind": "yes_no", "options": ["yes", "no"],
+                  "checks_per_second": 2.0, "summary": "Yes/No · checks 2x/s · locates 'person'", "enabled": true, "target": "person", "where": "…"}],
+ "skipped_already_asked": [], "next_step": "Read the questions as they were understood, then `start_watching` (if not started)."}
+```
+
+A write tool: it is not offered with `--read-only`, and a read token is refused by the server (403 `token.read_only`).
 
 ### `add_stream`
 
@@ -524,7 +565,7 @@ RTSP feed):
 
 ## Read-only mode
 
-`--read-only` (or `OPENSPAN03_MCP_READ_ONLY=1`) registers only the nine reading tools. The writing
+`--read-only` (or `OPENSPAN03_MCP_READ_ONLY=1`) registers only the ten reading tools. The writing
 tools do not exist for the client: it cannot call them (tested over stdio against the real
 backend: nothing is created). Use it for any agent that should only watch.
 
@@ -541,7 +582,7 @@ limits the tools, as before.
 
 | What | Limit |
 |---|---|
-| `limit` of `list_streams`, `list_public_cams`, `list_asks` | 1 to 50 (default 20); a `cursor` pages on |
+| `limit` of `list_streams`, `list_public_cams`, `list_camera_templates`, `list_asks` | 1 to 50 (default 20); a `cursor` pages on |
 | `recent_events` | 1 to 100 (default 20); `cursor` |
 | `search_memory` | 1 to 20; a server before the paged API gives only the first 50 hits |
 | `wait_for` | at most `--max-wait-s` (default 300 s); a `timeout_s` above it is cut and reported |
@@ -557,7 +598,7 @@ not on the event loop, and the API client is fully asynchronous.
 
 | Check | How | Footage and model |
 |---|---|---|
-| Every tool, error paths, timeouts, token redaction, read-only mode, bounds | 119 unit tests against a fake API of an older and of a newer server (`./x mcp test`) | synthetic pictures, fake API |
+| Every tool, error paths, timeouts, token redaction, read-only mode, bounds | the unit tests against a fake API of an older and of a newer server (`./x mcp test`) | synthetic pictures, fake API |
 | Whole flow: list, add_stream, ask yes/no and count, get_answers until current, wait_for a change, recent_events, get_frame, search_memory, remove_ask | `clients/mcp/tests/integration`, a real backend with a real MCP client over **stdio** and over **streamable HTTP** (with its own bearer token), plus a read-only server over stdio | a real clip of a road at dusk looped as an RTSP feed; the model is a fake that answers from the pixels, so the values mean nothing |
 | Install | `pipx install` and `uvx --from` in a clean `python:3.12-slim` container, then an MCP handshake | none |
 | Correctness with real models | one stdio session against a sandbox backend pointed at the inference node (decision model and perception service), one real clip, GPU lock held | real clip; the answers (no clear reading of a person, a count of 0, on a road with no person) agree with the picture, which was checked by eye |

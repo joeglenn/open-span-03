@@ -21,16 +21,16 @@ class Rig:
     session: ClientSession
     config: Config
 
-    async def call(self, name: str, **arguments: Any) -> CallToolResult:
+    async def call(self, name: str, /, **arguments: Any) -> CallToolResult:
         return await self.session.call_tool(name, {k: v for k, v in arguments.items() if v is not None})
 
-    async def ok(self, name: str, **arguments: Any) -> dict[str, Any]:
+    async def ok(self, name: str, /, **arguments: Any) -> dict[str, Any]:
         result = await self.call(name, **arguments)
         assert not result.isError, result.content
         assert result.structuredContent is not None
         return dict(result.structuredContent)
 
-    async def fail(self, name: str, **arguments: Any) -> str:
+    async def fail(self, name: str, /, **arguments: Any) -> str:
         result = await self.call(name, **arguments)
         assert result.isError, result.content
         return "".join(getattr(c, "text", "") for c in result.content)
