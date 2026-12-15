@@ -192,7 +192,7 @@ export function DeleteTemplateDialog({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={busy ? () => undefined : onClose}
       role="alertdialog"
       labelledBy={`${id}-title`}
       describedBy={`${id}-desc`}

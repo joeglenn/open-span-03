@@ -15,7 +15,7 @@ import type { CameraTemplate } from "@/lib/api/types";
 
 import { AskChoice } from "./AskChoice";
 import { allPicked, picksBody, type AskPick } from "./askPicks";
-import { describeTemplateProblem, NAME_MAX } from "./cameraTemplates";
+import { applyInvalidField, describeTemplateProblem, STREAM_NAME_MAX } from "./cameraTemplates";
 
 const SCHEMES = /^(rtsps?|https?):\/\//i;
 
@@ -86,18 +86,25 @@ export function UseTemplateDialog({
     try {
       const made = await api.post("/api/v1/camera-templates/{template_id}/apply", {
         path: { template_id: template.id },
-        body: { uri: u, name: name.trim(), asks: picksBody(picks) },
+        body: { uri: u, name: name.trim(), asks: picksBody(picks), ...(template.updated_at ? { if_updated_at: template.updated_at } : {}) },
       });
       await navigate(`/live/${encodeURIComponent(made.stream.id)}`);
     } catch (err) {
       const known = describeTemplateProblem(err);
-      if (err instanceof ApiError && err.code === "resource.conflict") {
+      if (err instanceof ApiError && err.code === "resource.conflict" && known?.field === "name") {
         setErrors({ name: "A stream with this name exists already. Pick another name." });
         focusField("name");
       } else if (err instanceof ApiError && err.code === "request.invalid") {
         const m = describeError(err);
-        setErrors({ uri: m.detail ?? m.title });
-        focusField("uri");
+        const text = m.detail ?? m.title;
+        const where = applyInvalidField(err);
+        if (where === "form") {
+          setErrors({ form: `${text} Nothing was created.` });
+          focusField("uri");
+        } else {
+          setErrors({ [where]: text });
+          focusField(where);
+        }
       } else {
         const m = known ?? describeError(err);
         setErrors({ form: `${m.title}${m.detail ? `. ${m.detail}` : ""}` });
@@ -171,7 +178,7 @@ export function UseTemplateDialog({
               {...control}
               name="name"
               value={name}
-              maxLength={NAME_MAX}
+              maxLength={STREAM_NAME_MAX}
               autoComplete="off"
               placeholder="Front door"
               onChange={(e) => {

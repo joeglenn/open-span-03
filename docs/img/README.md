@@ -54,25 +54,25 @@ with `OPENSPAN03_REVIEW_DIR` makes the truth-server versions). The files in `OPE
 ## The three sample pictures (people, animals, an object in a state)
 
 `sample-people.webp`, `sample-animals.webp` and `sample-state.webp` are live views of one real clip each, with
-asks taken from the matching template (the template's own question and spec, from `GET /templates`), real model
+asks taken from the matching demo clip (the demo clip's own question and spec, from `GET /templates`), real model
 answers (fast reader Decision-4B, deep Qwen3.5-9B, the perception service; stack with model servers, 2026-12-14),
 cut from the page by Playwright (1440 x 612 px, the same for all three) and compressed to WebP (quality 90, no
 other change to the pixels). The test hides two things on the page so the asks sit next to the video: the
 stream settings panel and the box for a new ask. Each picture is one moment of one run, **taken while the run
 goes**: the test waits until the run is 3 s past the moment, parks the video at it (paused) and takes the
-picture, the way the hero picture is made. **The moment, the clip and which of the template's questions to show
+picture, the way the hero picture is made. **The moment, the clip and which of the demo clip's questions to show
 were chosen by us after looking at several** (below). The answers are shown as they came; nothing was
 retouched, stubbed or repeated to get a different answer. Right and wrong are our own reading of the frame.
 
-| File | Clip (demo template, file in the bench directory) | Source, licence | Moment | Asks and answers shown | Our reading | Overlay drawn by the app |
+| File | Clip (demo clip, file in the bench directory) | Source, licence | Moment | Asks and answers shown | Our reading | Overlay drawn by the app |
 | --- | --- | --- | --- | --- | --- | --- |
 | `sample-people.webp` | Entrance camera, `demos/security-v1.mp4` (H.264, 90 s, stream copy of 20-110 s of the original) | MEVA KF1, camera G420 (school entrance), Kitware and IARPA, staged by actors; CC BY 4.0 ([manifest](../../demos/manifest.json), [attributions](../../demos/ATTRIBUTIONS.md)) | 68 s into the clip: one person with a backpack at the doors, just inside | Is anyone in the entrance hall? yes 98 %. Has someone come in through the doors? yes 93 % | both right | none (see below: the perception service finds no person on this clip) |
 | `sample-animals.webp` | Wildlife camera trap, `demos/wildlife-v1.mp4` (27 photos held 1.5 s each); played from a H.264 copy, see below | Seattle(ish) Camera Traps, Dan Morris (LILA BC), photo `DSCF0207` of the deer folder (the sixth photo of the clip); CDLA-Permissive-1.0 | 8.5 s: one deer walking towards the camera | Has a deer visited? yes 99 %. Which animal is in view? deer 100 %. How many animals are visible? 1 (99 %), detector 1, model 1 | all three right | a tracked box `#1 deer` on the deer; the heatmap of ask 1 ("deer") is on, but without its outline (removed in 1.0.2) the heat is too faint to see in this picture; nothing covers the animal. Retaken 2026-12-15 for 1.0.2 (same clip, moment and questions; one run, answers 99 %, 100 %, 1 as before) |
 | `sample-state.webp` | Robot arm, `demos/robot-v1.mp4` (24.1 s, H.264) | DROID 1.0.1 raw, episode `IRIS+7dfa2da3+2023-04-13-15h-10m-13s`, exterior camera 1, Khazatsky et al.; CC BY 4.0 | 10 s: the marker lies on the table next to the cup, the arm is above it | Where is the marker? elsewhere 87 %. Has the marker been put in the cup? no 96 %. Is the robot arm moving? "No clear reading for 16 s" | the first two right; the third gave no answer | a tracked box `#1 marker` exactly on the marker (ask 1, "marker") |
 
-The questions are the template's own. We chose which three to show, and put the question that locates a thing the
+The questions are the demo clip's own. We chose which three to show, and put the question that locates a thing the
 detector finds first: **the page draws overlays only for the first ask that has a target** ("calm by default"), and
-nothing was switched on by hand. The people picture shows two of the three template asks (the third, "How many
+nothing was switched on by hand. The people picture shows two of the three demo clip asks (the third, "How many
 people are in view?", would show "Detector 0" next to the model's 1 on this clip, see below).
 
 How many moments were looked at, and why this one (all runs 2026-12-14, with the real models):

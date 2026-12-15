@@ -50,7 +50,11 @@ export function AddToStreamDialog({
       setResult(
         await api.post("/api/v1/camera-templates/{template_id}/apply", {
           path: { template_id: template.id },
-          body: { stream_id: target, asks: picksBody(picks) },
+          body: {
+            stream_id: target,
+            asks: picksBody(picks),
+            ...(template.updated_at ? { if_updated_at: template.updated_at } : {}),
+          },
         }),
       );
     } catch (err) {

@@ -14,7 +14,7 @@ import { describeError } from "@/lib/api/messages";
 import type { CameraTemplate, CameraTemplateAskIn } from "@/lib/api/types";
 
 import {
-  canSuggestAlert,
+  alertCondition,
   type DraftAsk,
   type TemplateDraft,
   DESCRIPTION_MAX,
@@ -23,7 +23,9 @@ import {
   MAX_TEMPLATE_ASKS,
   NAME_MAX,
   questionCount,
-  withAlert,
+  showsAlertControl,
+  SUGGESTED_ALERT,
+  toggleAlert,
   withHeatmap,
 } from "./cameraTemplates";
 
@@ -190,7 +192,7 @@ export function TemplateEditorDialog({
                       </Button>
                     </div>
                   </div>
-                  {ask.spec.target || canSuggestAlert(ask.spec) ? (
+                  {ask.spec.target || showsAlertControl(ask.spec, ask.savedAlert) ? (
                     <div className="flex flex-col gap-1.5 text-xs text-muted">
                       {ask.spec.target ? (
                         <label className="flex items-center gap-2">
@@ -205,17 +207,18 @@ export function TemplateEditorDialog({
                           Draw a heatmap for “{ask.spec.target}” <span className="text-muted">(off: boxes only)</span>
                         </label>
                       ) : null}
-                      {canSuggestAlert(ask.spec) ? (
+                      {showsAlertControl(ask.spec, ask.savedAlert) ? (
                         <label className="flex items-center gap-2">
                           <input
                             type="checkbox"
                             className="size-4 accent-[var(--color-accent)]"
                             checked={ask.spec.alert !== null}
                             onChange={(e) => {
-                              change(i, withAlert(ask.spec, e.target.checked));
+                              setAsks((list) => list.map((a, j) => (j === i ? toggleAlert(a, e.target.checked) : a)));
                             }}
                           />
-                          Suggest an alert when the answer is yes <span className="text-muted">(whoever uses the template can still leave it off)</span>
+                          Suggest an alert {alertCondition(ask.spec.alert ?? ask.savedAlert ?? SUGGESTED_ALERT)}{" "}
+                          <span className="text-muted">(whoever uses the template can still leave it off)</span>
                         </label>
                       ) : null}
                     </div>

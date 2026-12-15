@@ -1,4 +1,4 @@
-/** Pure helpers of the templates gallery: wording for problems, accuracy notes, sizes. */
+/** Pure helpers of the Demo clips section (once the templates gallery): wording for problems, accuracy notes, sizes. */
 import type { AskSpec } from "@/features/watch/api/types";
 import { previewLine } from "@/features/watch/spec";
 import { ApiError } from "@/lib/api/client";

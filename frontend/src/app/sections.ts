@@ -62,7 +62,7 @@ export const SECTIONS: readonly Section[] = [
     path: "/templates",
     label: "Templates",
     icon: LayoutTemplate,
-    summary: "Sets of questions for a kind of camera: pick one, paste your own stream link, and start watching.",
+    summary: "Sets of questions for a kind of camera: pick one, paste your own stream link, and the stream is made with those questions.",
     empty: {
       title: "No templates on this server",
       body: "The built-in templates come with the application. If you expect some here, the server may be an older build: check the version on the System page.",

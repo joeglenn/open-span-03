@@ -1,5 +1,10 @@
 # Overview, templates gallery, shortcuts and onboarding: screens
 
+> **Since 1.1.0** the Templates page (`/templates`) is about *camera templates*: sets of questions for a kind of camera,
+> used with your own link ([templates.md](../templates.md)). The gallery described below is now its **Demo clips**
+> section, a collapsed block under the templates, and what this page says about "templates" and "Try a template" is
+> about the demo clips. The routes (`GET /templates`, `/templates/{id}/run`) kept their names.
+
 Phase 7, on the tokens and components of [design-system.md](design-system.md). The shared
 states of the [review checklist](review-checklist.md) apply: loading, empty (says what to
 do next), error with Try again, paused (one slim line under the header) and offline.

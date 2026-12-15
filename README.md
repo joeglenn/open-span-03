@@ -16,7 +16,7 @@ and raises alerts. Nothing leaves your machines. It is assembled from open model
 
 ## More examples
 
-Three more live views on real clips, with real model answers shown as they came, and the clip, the moment and the questions chosen by us (how: [docs/img/README.md](docs/img/README.md)). Each shows the video and asks of the matching [template](docs/demos.md), with the boxes and heatmaps the app draws on its own.
+Three more live views on real clips, with real model answers shown as they came, and the clip, the moment and the questions chosen by us (how: [docs/img/README.md](docs/img/README.md)). Each shows the video and asks of the matching [demo clip](docs/demos.md), with the boxes and heatmaps the app draws on its own.
 
 ![The live view of an entrance camera: a person with a backpack at the doors; the asks "Is anyone in the entrance hall?" yes 98 %, "Has someone come in through the doors?" yes 93 %](docs/img/sample-people.webp)
 

@@ -3,7 +3,7 @@ import { useId } from "react";
 import type { CameraTemplateAsk } from "@/lib/api/types";
 
 import type { AskPick } from "./askPicks";
-import { alertLine, askLine, questionCount, watchSpec } from "./cameraTemplates";
+import { alertCondition, askLine, questionCount, watchSpec } from "./cameraTemplates";
 
 /**
  * The asks of a template with a checkbox each (all on to begin with), so one can be left out.
@@ -35,7 +35,7 @@ export function AskChoice({
       <ul className="flex flex-col gap-3">
         {asks.map((ask, i) => {
           const pick = picks[i] ?? { use: true, alert: false };
-          const alert = alertLine(watchSpec(ask));
+          const alert = watchSpec(ask).alert;
           return (
             <li key={`${ask.question}-${String(i)}`} className="flex min-w-0 flex-col gap-1.5">
               <label className="flex items-start gap-3 text-sm text-text">
@@ -65,7 +65,7 @@ export function AskChoice({
                     }}
                   />
                   <span>
-                    <span className="text-text">Raise an alert</span> when the answer is yes
+                    <span className="text-text">Raise an alert</span> {alertCondition(alert)}
                     <span className="block">The template suggests it; it is off unless you tick it.</span>
                   </span>
                 </label>

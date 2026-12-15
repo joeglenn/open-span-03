@@ -17,6 +17,8 @@ import {
   withHeatmap,
 } from "@/features/templates/cameraTemplates";
 import { picksBody } from "@/features/templates/askPicks";
+import { AsksMenu } from "@/features/templates/AsksMenu";
+import { alertCondition, alertLine, applyInvalidField, draftFromAsks as draftFromStreamAsks, toggleAlert } from "@/features/templates/cameraTemplates";
 import { ApiError } from "@/lib/api/client";
 import { SAMPLE_CAMERA_TEMPLATES } from "@/stories/fixtures/camera-templates-data";
 import { FAKE_STATUS, fakeProblem, p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
@@ -221,8 +223,8 @@ describe("Templates page", () => {
       expect(door.textContent).not.toMatch(/cannot locate|no perception service/);
     });
 
-    it("shows no note while the status is not known yet", async () => {
-      serve((method, url) => (method === "GET" && url.endsWith("/api/v1/system/status") ? { status: 200, body: {}, delayMs: 3_600_000 } : undefined));
+    it("shows no note while the status is not known (it did not answer)", async () => {
+      serve((method, url) => (method === "GET" && url.endsWith("/api/v1/system/status") ? { status: 503, body: fakeProblem(503, "service.unavailable", "Not ready") } : undefined));
       open();
       await screen.findAllByTestId("camera-template");
       expect(screen.queryByTestId("perception-note")).toBeNull();
@@ -532,5 +534,231 @@ describe("Your own templates", () => {
       });
     }
     expect(screen.getByRole("button", { name: "New template" })).toBeDisabled();
+  });
+});
+
+
+/* --- the review's fixes: alert wording and fidelity, where an error goes, the stale template ------------- */
+
+function at(list: readonly HTMLElement[], i: number): HTMLElement {
+  const found = list[i];
+  if (!found) throw new Error(`no element ${String(i)}`);
+  return found;
+}
+
+const ONLY_ON_NO = { on: "no", min_duration_s: 5, cooldown_s: 30 } as const;
+const ON_DEER = { on: "deer", min_duration_s: 0, cooldown_s: 600 } as const;
+const HEATMAP_OFF = { heatmap: false };
+
+function withAlerts() {
+  const base = SAMPLE_CAMERA_TEMPLATES[4];
+  const yesNo = base?.asks[0];
+  if (!base || !yesNo) throw new Error("no sample");
+  const choice = {
+    question: "Which animal is it?",
+    preview: "One of 3 · checks 1x/s",
+    suggests_alert: true,
+    spec: {
+      ...(yesNo.spec as object),
+      kind: "choice",
+      probe: "Which animal is it?",
+      options: [
+        { label: "A", key: "deer", description: "A deer." },
+        { label: "B", key: "cat", description: "A cat." },
+        { label: "C", key: "abstain", description: "The frame does not show enough to tell." },
+      ],
+      target: null,
+      alert: ON_DEER,
+    },
+  };
+  const odd = {
+    ...base,
+    id: "u9",
+    name: "Odd alerts",
+    updated_at: "2026-12-11T10:00:00Z",
+    asks: [{ ...yesNo, question: "Is the shed door shut?", suggests_alert: true, spec: { ...(yesNo.spec as object), localize: HEATMAP_OFF, alert: ONLY_ON_NO } }, choice],
+  };
+  return [...SAMPLE_CAMERA_TEMPLATES, odd] as unknown as typeof SAMPLE_CAMERA_TEMPLATES;
+}
+
+const serveOdd = (override: FakeRoute = () => undefined) =>
+  serve((method, url, body) => (method === "GET" && url.endsWith("/api/v1/camera-templates") ? { status: 200, body: withAlerts() } : override(method, url, body)));
+
+describe("alerts say their real condition and survive editing", () => {
+  it("words the condition from the rule: the answer, the delay, the pause", () => {
+    expect(alertCondition({ on: "yes", min_duration_s: 2, cooldown_s: 120 })).toBe("when the answer is yes, after it has held for 2 s, at most once every 2 min");
+    expect(alertCondition(ONLY_ON_NO)).toBe("when the answer is no, after it has held for 5 s, at most once every 30 s");
+    expect(alertCondition(ON_DEER)).toBe("when the answer is deer, at most once every 10 min");
+    expect(alertCondition({ on: "11_plus", min_duration_s: 0, cooldown_s: 0 })).toBe("when the answer is 11 plus");
+    const spec = withAlerts()[5]?.asks[0]?.spec;
+    expect(alertLine(spec as never)).toBe("Suggests an alert when the answer is no, after it has held for 5 s, at most once every 30 s");
+  });
+
+  it("puts back the rule that was taken away, not the default", () => {
+    const ask = { question: "Q?", spec: { ...(withAlerts()[5]?.asks[0]?.spec as never as object), alert: ONLY_ON_NO } as never };
+    const off = toggleAlert(ask, false);
+    expect(off.spec.alert).toBeNull();
+    expect(toggleAlert(off, true).spec.alert).toEqual(ONLY_ON_NO);
+    expect(toggleAlert(toggleAlert(off, true), true).spec.alert).toEqual(ONLY_ON_NO);
+  });
+
+  it("the use dialog names the answer that raises an alert, the delay and the pause, for yes/no and choice asks", async () => {
+    const calls = serveOdd((method, url) => (method === "POST" && url.endsWith("/camera-templates/u9/apply") ? applied("s-odd") : undefined));
+    open();
+    await userEvent.click(within(await card("Odd alerts")).getByRole("button", { name: /Use this template/ }));
+    const dialog = await screen.findByTestId("use-template");
+    const boxes = within(dialog).getAllByRole("checkbox", { name: /Raise an alert/ });
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toHaveAccessibleName(/when the answer is no, after it has held for 5 s, at most once every 30 s/);
+    expect(boxes[1]).toHaveAccessibleName(/when the answer is deer, at most once every 10 min/);
+    expect(dialog.textContent).not.toMatch(/when the answer is yes/);
+    await userEvent.click(at(boxes, 1));
+    await userEvent.type(within(dialog).getByLabelText("Camera address or link"), "rtsp://cam.example/odd");
+    await userEvent.type(within(dialog).getByLabelText("Name of the stream"), "Odd");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create the stream" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("where")).toHaveTextContent("/live/s-odd");
+    });
+    const body = calls.find((c) => c.url.endsWith("/camera-templates/u9/apply"))?.body;
+    expect(body).toEqual({
+      uri: "rtsp://cam.example/odd",
+      name: "Odd",
+      asks: [
+        { index: 0, alert: false },
+        { index: 1, alert: true },
+      ],
+      if_updated_at: "2026-12-11T10:00:00Z", // so a template changed meanwhile is not applied
+    });
+  });
+
+  it("the editor shows the real alert of each ask, also a choice ask's, and keeps a custom rule through off and on", async () => {
+    const calls = serveOdd((method, url) => (method === "PATCH" && url.endsWith("/camera-templates/u9") ? { status: 200, body: withAlerts()[5] } : undefined));
+    open();
+    await userEvent.click(within(await card("Odd alerts")).getByRole("button", { name: /^Edit/ }));
+    const dialog = await screen.findByTestId("template-editor");
+    const alerts = within(dialog).getAllByRole("checkbox", { name: /Suggest an alert/ });
+    expect(alerts).toHaveLength(2); // the choice ask has its control too
+    expect(alerts[0]).toBeChecked();
+    expect(alerts[0]).toHaveAccessibleName(/when the answer is no, after it has held for 5 s, at most once every 30 s/);
+    expect(alerts[1]).toHaveAccessibleName(/when the answer is deer, at most once every 10 min/);
+    await userEvent.click(at(alerts, 0)); // off
+    expect(alerts[0]).not.toBeChecked();
+    expect(alerts[0]).toHaveAccessibleName(/when the answer is no, after it has held for 5 s/); // still says what it would be
+    await userEvent.click(at(alerts, 0)); // on again
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "PATCH")).toBe(true);
+    });
+    const sent = (calls.find((c) => c.method === "PATCH")?.body as { asks: { spec: { alert: unknown; localize: unknown } }[] }).asks;
+    expect(sent[0]?.spec.alert).toEqual(ONLY_ON_NO); // not reset to the default (yes, 2 s, 2 min)
+    expect(sent[0]?.spec.localize).toEqual(HEATMAP_OFF);
+    expect(sent[1]?.spec.alert).toEqual(ON_DEER);
+  });
+});
+
+describe("Save these asks as a template", () => {
+  const stream = (alert: unknown) => ({
+    id: "a1",
+    stream_id: "s1",
+    question: "Is the shed door shut?",
+    spec: { ...(withAlerts()[5]?.asks[0]?.spec as object), alert, localize: HEATMAP_OFF },
+    enabled: true,
+    position: 0,
+    created_at: "2026-12-01T00:00:00Z",
+  });
+
+  it("copies the alert and the per-ask options as they are", () => {
+    const { draft } = draftFromStreamAsks("Shed", [stream(ONLY_ON_NO)] as never[]);
+    expect(draft.asks[0]?.spec.alert).toEqual(ONLY_ON_NO);
+    expect(draft.asks[0]?.spec.localize).toEqual(HEATMAP_OFF);
+    expect(draft.asks[0]?.spec).toEqual(stream(ONLY_ON_NO).spec);
+  });
+
+  it("opens the editor from the menu with those asks, and saves them unchanged", async () => {
+    const calls = serve((method, url) => (method === "POST" && url.endsWith("/api/v1/camera-templates") ? { status: 201, body: SAMPLE_CAMERA_TEMPLATES[4] } : undefined));
+    let saved = "";
+    renderAt(<AsksMenu streamName="Shed" asks={[stream(ONLY_ON_NO)] as never[]} onSaved={(t) => { saved = t.name; }} />, "/");
+    await userEvent.click(screen.getByRole("button", { name: "More about the asks" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Save these asks as a template/ }));
+    const dialog = await screen.findByTestId("template-editor");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Asks of Shed");
+    expect(within(dialog).getByRole("checkbox", { name: /when the answer is no, after it has held for 5 s/ })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Save the template/ }));
+    await waitFor(() => {
+      expect(saved).not.toBe("");
+    });
+    const post = calls.find((c) => c.method === "POST" && c.url.endsWith("/api/v1/camera-templates"))?.body as { asks: { question: string; spec: unknown }[] };
+    expect(post.asks[0]?.question).toBe("Is the shed door shut?");
+    expect(post.asks[0]?.spec).toEqual(stream(ONLY_ON_NO).spec);
+  });
+});
+
+describe("errors go where they belong", () => {
+  it("a deleted stream is said to be a deleted stream, not a deleted template", async () => {
+    serve((method, url) => (method === "POST" && url.endsWith("/apply") ? { status: 404, body: fakeProblem(404, "resource.not_found", "Not found", "stream s-gone") } : undefined));
+    open();
+    await userEvent.click(within(await card("Driveway / parking")).getByRole("button", { name: /Add to a stream/ }));
+    const dialog = await screen.findByTestId("add-to-stream");
+    await within(dialog).findByRole("combobox", { name: "Stream" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add the questions" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("That stream is gone");
+    expect(alert).not.toHaveTextContent("template is gone");
+  });
+
+  it("a template changed since the dialog opened says so on the form, not under the link", async () => {
+    serve((method, url) =>
+      method === "POST" && url.endsWith("/apply") ? { status: 409, body: fakeProblem(409, "resource.conflict", "Conflict", "the template was changed after you opened it; open it again") } : undefined,
+    );
+    open();
+    await userEvent.click(within(await card("Back garden")).getByRole("button", { name: /Use this template/ }));
+    const dialog = await screen.findByTestId("use-template");
+    await userEvent.type(within(dialog).getByLabelText("Camera address or link"), "rtsp://cam.example/x");
+    await userEvent.type(within(dialog).getByLabelText("Name of the stream"), "Back");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create the stream" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("changed after you opened it");
+    expect(alert).toHaveTextContent("Nothing was made");
+    expect(dialog.querySelector("#" + CSS.escape(within(dialog).getByLabelText("Name of the stream").id))).not.toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("a 422 about the template's own questions goes to the form line, one about the name to the name", () => {
+    const e = (detail: string, errors?: Record<string, unknown>[]) => new ApiError({ status: 422, code: "request.invalid", title: "Invalid", detail, ...(errors ? { problem: { type: "t", title: "Invalid", status: 422, code: "request.invalid", errors } } : {}) });
+    expect(applyInvalidField(e("the template has 4 asks"))).toBe("form");
+    expect(applyInvalidField(e("request validation failed", [{ loc: ["body", "name"], msg: "too long", type: "string_too_long" }]))).toBe("name");
+    expect(applyInvalidField(e("the uri has an invalid port"))).toBe("uri");
+    expect(applyInvalidField(e("host 169.254.169.254 is refused"))).toBe("uri");
+  });
+
+  it("allows a stream name as long as the server does (200), and a template name only 80", async () => {
+    serve();
+    open();
+    await userEvent.click(within(await card("Front door / entrance")).getByRole("button", { name: /Use this template/ }));
+    const dialog = await screen.findByTestId("use-template");
+    expect(within(dialog).getByLabelText("Name of the stream")).toHaveAttribute("maxlength", "200");
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    await userEvent.click(screen.getByRole("button", { name: "New template" }));
+    expect(within(await screen.findByTestId("template-editor")).getByLabelText("Name")).toHaveAttribute("maxlength", "80");
+  });
+
+  it("a delete in progress cannot be dismissed with Escape", async () => {
+    serve();
+    const answer = window.fetch.bind(window);
+    window.fetch = (input, init) => (init?.method === "DELETE" ? new Promise<Response>(() => undefined) : answer(input, init)); // never answers
+    open();
+    await userEvent.click(within(await card("Back garden")).getByRole("button", { name: /^Delete/ }));
+    const dialog = await screen.findByTestId("delete-template");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete template" }));
+    expect(within(dialog).getByRole("button", { name: "Deleting…" })).toBeDisabled();
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.getByTestId("delete-template")).toBeInTheDocument();
+  });
+
+  it("the Templates page summary does not say the stream is started", async () => {
+    serve();
+    open();
+    await screen.findAllByTestId("camera-template");
+    expect(document.body.textContent).not.toMatch(/start watching/i);
+    expect(document.body.textContent).toMatch(/the stream is made with those questions/);
   });
 });

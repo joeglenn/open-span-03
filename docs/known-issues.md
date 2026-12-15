@@ -78,6 +78,24 @@ about it.
   to move it to another install (the backup carries it with everything else).
 - **The MCP tools list and use templates, but do not make, change or delete them.** `list_camera_templates` and
   `use_camera_template` ([mcp.md](mcp.md)); making or editing a template is for the web page and the REST routes.
+- **Two creates of templates at the cap can both pass the count.** At the cap minus one, two requests at the same moment
+  can leave the cap plus one templates; webhooks and tokens have the same pattern. Harmless.
+- **`alert: true` on an ask without a suggested alert is accepted and ignored** when a template is used, and a template
+  that lists one question twice has its second copy reported as "already asked".
+- **Adding a template's questions to a file stream** answers with `upload: null` for that stream in the response.
+- **A copy of a template with a name near 80 characters** gets "(copy N)" suffixes that can pass 80 characters after
+  nine copies; the editor then shows the length error and the name has to be shortened by hand.
+- **Changing a built-in template in a later release changes nothing already made.** Streams and copies made from it
+  have their own questions; only a new use sees the new set.
+- **The audit log now also holds template changes** (`camera_template.create`, `.update`, `.delete`), next to the
+  security events it described before; using a template is not audited, as making a stream is not.
+- **The built-in Shop or office interior set counts people and asks who is at the counter.** These are ordinary
+  questions for a shop camera and carry no identity, but filming people at work or in a shop is subject to the notice
+  and privacy rules of the place; the app does not check that.
+- **No search or paging on the Templates page.** With up to 100 templates of your own the page is a long grid.
+- **Using a template picks questions by position, and the page checks the template did not change meanwhile** (the
+  request carries the `updated_at` the page saw: 409 if it differs). A built-in template has no `updated_at`, so it
+  is not checked, and cannot change within a release.
 - **A template is shared by everyone who signs in to the install.** There are no per-user templates.
 - **Editing a template does not change the streams made from it earlier.** They keep the asks they
   were given.

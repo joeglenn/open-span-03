@@ -10,6 +10,8 @@ export const MAX_TEMPLATE_ASKS = 12;
 export const NAME_MAX = 80;
 export const DESCRIPTION_MAX = 500;
 export const QUESTION_MAX = 500;
+/** The longest name a stream can have (StreamName on the server; a template name is shorter). */
+export const STREAM_NAME_MAX = 200;
 
 /** The alert a template can suggest for a yes/no ask: when it turns yes, at most every two minutes. */
 export const SUGGESTED_ALERT = { on: "yes", min_duration_s: 2, cooldown_s: 120 } as const;
@@ -33,11 +35,25 @@ export function locatesAnything(templates: readonly CameraTemplate[]): boolean {
   return templates.some((t) => t.asks.some((a) => Boolean(watchSpec(a).target)));
 }
 
-/** "Alert when the answer turns yes (suggested)". */
+function seconds(s: number): string {
+  if (s >= 120 && s % 60 === 0) return `${String(s / 60)} min`;
+  return `${String(s)} s`;
+}
+
+/**
+ * The real condition of an alert rule: which answer raises it, how long the answer must hold
+ * first, and how long it then stays quiet: "when the answer is no, after 2 s, at most once every 2 min".
+ */
+export function alertCondition(alert: NonNullable<AskSpec["alert"]>): string {
+  const parts = [`when the answer is ${alert.on.replaceAll("_", " ")}`];
+  if (alert.min_duration_s > 0) parts.push(`after it has held for ${seconds(alert.min_duration_s)}`);
+  if (alert.cooldown_s > 0) parts.push(`at most once every ${seconds(alert.cooldown_s)}`);
+  return parts.join(", ");
+}
+
+/** "Suggests an alert when the answer is no, after it has held for 2 s, at most once every 2 min". */
 export function alertLine(spec: AskSpec): string | null {
-  if (!spec.alert) return null;
-  const on = spec.alert.on === "yes" ? "yes" : spec.alert.on.replaceAll("_", " ");
-  return `Suggests an alert when the answer is ${on}`;
+  return spec.alert ? `Suggests an alert ${alertCondition(spec.alert)}` : null;
 }
 
 /** Can a spec carry the suggested alert here: a yes/no ask with a "yes" option. */
@@ -45,9 +61,23 @@ export function canSuggestAlert(spec: AskSpec): boolean {
   return spec.kind === "bool" && spec.options.some((o) => o.key === "yes");
 }
 
-/** The spec with the alert rule set or taken away. */
-export function withAlert(spec: AskSpec, on: boolean): AskSpec {
-  return { ...spec, alert: on ? { ...SUGGESTED_ALERT } : null };
+/** The spec with the alert rule set or taken away. `original`: the rule it had, put back as it was. */
+export function withAlert(spec: AskSpec, on: boolean, original?: AskSpec["alert"]): AskSpec {
+  return { ...spec, alert: on ? { ...(original ?? SUGGESTED_ALERT) } : null };
+}
+
+/**
+ * Tick or untick the alert of a draft ask. Unticking keeps the rule aside, so ticking again brings
+ * back that rule (its answer, delay and cooldown) and not the defaults.
+ */
+export function toggleAlert(ask: DraftAsk, on: boolean): DraftAsk {
+  if (on) return ask.spec.alert ? ask : { question: ask.question, spec: withAlert(ask.spec, true, ask.savedAlert) };
+  return { question: ask.question, spec: withAlert(ask.spec, false), savedAlert: ask.spec.alert ?? ask.savedAlert };
+}
+
+/** An alert control is shown for any ask that has a rule, and for a yes/no ask that could have one. */
+export function showsAlertControl(spec: AskSpec, savedAlert?: AskSpec["alert"]): boolean {
+  return spec.alert !== null || savedAlert != null || canSuggestAlert(spec);
 }
 
 /** The spec with its heatmap switched on or off (boxes only when off). */
@@ -61,6 +91,16 @@ export function heatmapOn(spec: AskSpec): boolean {
 
 export function questionCount(count: number): string {
   return `${String(count)} ${count === 1 ? "question" : "questions"}`;
+}
+
+/**
+ * Where a 422 of "use this template" belongs: the stream's name (the name field is what the request
+ * validation names), a changed template (the form line: not the link's fault), or else the link.
+ */
+export function applyInvalidField(error: ApiError): "name" | "form" | "uri" {
+  if (error.problem?.errors?.some((e) => Array.isArray(e.loc) && e.loc.includes("name"))) return "name";
+  if (/^the template\b/i.test(error.detail ?? "")) return "form";
+  return "uri";
 }
 
 export type TemplateProblem = { title: string; detail?: string | undefined; field?: "name" | "uri" | undefined };
@@ -83,8 +123,15 @@ export function describeTemplateProblem(error: unknown): TemplateProblem | null 
       return { title: "Built-in templates cannot be changed", detail: "Duplicate it to a template of your own, then edit that." };
     case "template.not_found":
     case "resource.not_found":
+      // The same code answers a missing template and a missing stream: the problem's text tells which.
+      if (/^stream\b/i.test(detail ?? "")) {
+        return { title: "That stream is gone", detail: "It was deleted. Pick another stream, or go back to the list." };
+      }
       return { title: "That template is gone", detail: "Someone deleted it. Reload the page to see the current list." };
     case "resource.conflict":
+      if (/changed after you opened/i.test(detail ?? "")) {
+        return { title: "The template was changed after you opened it", detail: "Nothing was made. Close this and open the template again to see its current questions." };
+      }
       return { title: "That name is taken", detail, field: "name" };
     default:
       return null;
@@ -106,7 +153,7 @@ export function draftAsks(template: Pick<CameraTemplate, "asks">): { question: s
   return template.asks.map((a) => ({ question: a.question, spec: structuredClone(watchSpec(a)) }));
 }
 
-export type DraftAsk = { question: string; spec: AskSpec };
+export type DraftAsk = { question: string; spec: AskSpec; savedAlert?: AskSpec["alert"] | undefined };
 export type TemplateDraft = { name: string; description: string; asks: DraftAsk[] };
 
 /** The asks a stream has now, as a template draft (archived and uncompiled asks are left out). */

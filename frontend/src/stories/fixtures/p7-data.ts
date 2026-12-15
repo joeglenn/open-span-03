@@ -1,5 +1,5 @@
 /*
- * Sample API data for the Phase 7 pages (templates gallery, overview), shared by the
+ * Sample API data for the Phase 7 pages (Demo clips section, overview), shared by the
  * stories and the component tests. The shapes follow the generated schema; the accuracy
  * numbers and licence lines are copies of demos/manifest.json, nothing is made up.
  */
