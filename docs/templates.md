@@ -13,6 +13,10 @@ model (one concrete, visible thing per question, nothing about who a person is),
 was measured on footage from that kind of camera. Look at the answers on your own camera before you
 rely on one.
 
+![The Templates page: the heading, a line about what a template is, the Camera templates section and the first two built-in templates, Front door / entrance and Driveway / parking, each with its questions and the buttons Use this template, Add to a stream and Duplicate to edit](img/templates.webp)
+
+The picture is of the page on a stack with the perception service and the real models ([img/README.md](img/README.md)).
+
 ## The four built-in templates
 
 Each ask is a normal ask: its kind, answer options, target (what a heatmap or boxes are drawn for)

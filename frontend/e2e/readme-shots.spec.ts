@@ -135,6 +135,25 @@ test("system", async ({ page }) => {
   await page.screenshot({ path: `${dir ?? "."}/readme-system.png`, fullPage: true, animations: "disabled", clip: { x: 0, y: 0, width: 1440, height: 1260 } });
 });
 
+// The Templates page (docs/templates.md): on a stack with the perception service it has no note about a missing one.
+// One template of the user's own with a neutral name sits among the four built-in ones. No link is typed anywhere.
+test("templates page", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const made = await page.request.post("/api/v1/camera-templates", {
+    data: { name: "Back garden", description: "A camera over the lawn and the shed.", asks: [{ question: "Is the shed door open?" }, { question: "Is a cat on the lawn?" }] },
+  });
+  expect(made.ok()).toBe(true);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Templates" }).click();
+  await expect(page.getByTestId("camera-template")).toHaveCount(5);
+  await expect(page.getByTestId("perception-note")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${dir ?? "."}/readme-templates.png`, fullPage: true, animations: "disabled", clip: { x: 0, y: 0, width: 1440, height: 1200 } });
+});
+
 // Not run on the stack with a real model: the address of the model server is on this page.
 test("models", async ({ page }) => {
   test.setTimeout(180_000);
