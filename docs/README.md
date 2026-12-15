@@ -64,6 +64,7 @@ was measured the page says so.
 | [benchmarks/latency-idle.md](benchmarks/latency-idle.md) | Speed of the fast model on an idle GPU |
 | [benchmarks/phase0-engine.md](benchmarks/phase0-engine.md) | Readout routes, image reuse, speed of the fast models |
 | [benchmarks/phase0-accuracy.md](benchmarks/phase0-accuracy.md), [round 2](benchmarks/phase0-accuracy-round2.md) | Accuracy of the fast-model candidates on 746 labels |
+| [benchmarks/template-trial.md](benchmarks/template-trial.md) | Two built-in camera templates run once on real demo clips: the answers, unlabelled, no accuracy claimed |
 | [benchmarks/phase0-events.md](benchmarks/phase0-events.md) | What the debounced state finds in whole clips |
 | [benchmarks/wildlife-loop.md](benchmarks/wildlife-loop.md) | Wildlife counts and species through the product loop, and what the frame size does |
 | [benchmarks/robot-accuracy.md](benchmarks/robot-accuracy.md) | Why the robot clips and the object-in-container ask miss the bar, and what was tried without training |

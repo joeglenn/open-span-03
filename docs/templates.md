@@ -8,8 +8,8 @@ and, in a small separate section, the [demo clips](demos.md), which are somethin
 ready-made clip on the server).
 
 The built-in questions are **suggestions**. They are written to the wording that works with the fast
-model (one concrete, visible thing per question, nothing about who a person is), they were tried by
-hand on a few real pictures (below), and **no accuracy is claimed for them**: none of the four sets
+model (one concrete, visible thing per question, nothing about who a person is), two of them were run once on a real clip
+(below), and **no accuracy is claimed for them**: none of the four sets
 was measured on footage from that kind of camera. Look at the answers on your own camera before you
 rely on one.
 
@@ -69,21 +69,27 @@ domain `AskSpec`, so a built-in ask is exactly as runnable as one you typed.
 
 ### What was tried on real pictures
 
-Two of the sets were run once on real footage with the real models (the production images of a
-sandbox pointed at the model servers; the fast reader Decision-4B, the perception service and the
-others as in [docs/img/README.md](img/README.md); GPU shared with other work, so nothing about speed
-is claimed). I looked at the frames by eye and compared them with what the app answered at the same
-moments. One run each: an indication, not a measurement.
+Two of the sets were run once each on a real demo clip with the real model servers: Front door / entrance on
+`security-v1.mp4` (90 s) and Yard / wildlife feeder on `wildlife-v1-h264.mp4` (40 s) ([demos.md](demos.md)). The
+script, the logs and the tables are in [benchmarks/template-trial.md](benchmarks/template-trial.md); what follows is
+only what those logs say, read at the sampled seconds (every 6 s and every 3 s). **None of it was compared with a
+label**, so no answer is called right or wrong here, and no accuracy is claimed.
 
-| Set | Footage | What the app answered | Sensible? |
-|---|---|---|---|
-| Front door / entrance | the school entrance hall of the demo clips (MEVA, 90 s, an empty hall until a person comes in at about 58 s), every 6 s | *Is a person at the door?* no with 99 % until 54 s, 89 % at 60 s (the person is on the stairs, not at the door), then yes at 66 s (the person walks in front of the doors) to the end, 72 % at 84 s; *how many people?* 0 until 54 s, 1 from 60 s; *is a package?* no throughout (there is none); *is the door open?* no throughout (the doors look closed in every frame I looked at) | yes for all four. A hall seen from above is not a doorstep: *package* was only ever tested on "no" |
-| Yard / wildlife feeder | the camera-trap photos of the demo clips (27 photos, 40 s) every 3 s | *Is an animal in view?* yes for the deer (6 to 12 s, 99 %), no for a person walking past (15 s), yes for two deer (18 s) and two chickens (24 s), yes 76 % for a very small animal far off (33 s), no for the empty path (36 and 39 s); *which animal?* deer at the deer photos, none at the person and the empty path, **no clear answer for the two chickens** (24 s, 26 %; "bird" is an option); *how many animals?* 1, 2, 2 right at 9, 18 and 24 s, no clear answer at 33 s; *is a person in view?* yes at the person (15 s, 96 %), no at all others | yes, with one miss (the chickens) and one doubtful (33 s). The yes/no state lingers about 5 s after the picture changed, as for every yes/no ask |
+- **Front door, answers of the model.** *Is a person at the door?* answered no from 12 s to 60 s (0.99 up to 54 s,
+  0.89 at 60 s), and yes from 66 s to the end (0.96, 0.97, 0.97, then 0.72 at 84 s). *How many people are in view?*
+  answered 0 from 6 s to 54 s and 1 from 60 s. *Is a package on the ground near the door?* answered no at every
+  sampled second. *Is the door open?* answered no at every sampled second except 6 s, where it gave no clear answer.
+- **Yard, answers of the model.** *Is an animal in view?* answered yes at 6 to 12 s and 18 to 33 s, no at 15 s and
+  from 36 s. *Which animal is in view?* answered deer at 6 to 12 s, 18, 21, 27 and 30 s, none at 3, 15, 36 and 39 s,
+  and gave no clear answer at 24 s (0.26) and 33 s (0.53). *How many animals are in view?* answered 1 at 6 to 12 s,
+  2 at 18 to 30 s and 0 at 3, 15, 36 and 39 s, with no clear answer at 33 s. *Is a person in view?* answered yes only
+  at 15 s (0.96) and no at every other sampled second, except 3 s (no clear answer).
+- **The shown state lags.** The state the page shows changes only after a few readings, so it follows these answers
+  a few seconds late (for example the yard's "animal" state is still on at 36 and 39 s, where the answer is no).
 
-No asks were reworded: none was plainly wrong on these pictures. What was **not** tried: there was
-no real footage of a driveway or of a shop interior, so those two sets were not run on real pictures at
-all; the *package* and *door open* asks of the front door set were only ever shown "no"; no alert was
-ticked, so no alert was seen to fire.
+No ask was reworded because of this. What was **not** tried: there was no real footage of a driveway or a shop
+interior, so those two sets were not run at all; no alert was ticked, so none was seen to fire; the stack had the
+asks without checking them against labels, and one clip of each kind says little about any other camera.
 
 ## Using a template
 
