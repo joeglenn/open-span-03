@@ -102,6 +102,27 @@ async def test_decision_state_source_down_and_up(migrated: Config, engine: Async
     assert "state_source" in await _columns(engine, "decisions")
 
 
+async def test_camera_templates_down_and_up(migrated: Config, engine: AsyncEngine) -> None:
+    assert {"name_key", "asks"} <= await _columns(engine, "camera_templates")
+    async with engine.begin() as conn:
+        await _run(
+            conn,
+            "INSERT INTO camera_templates (id, name, name_key, description, asks, created_at, updated_at) "
+            "VALUES ('t1', 'Back door', 'back door', '', CAST(:asks AS jsonb), :at, :at)",
+            asks=[{"question": "Is it dark?", "spec": ASK_SPEC}],
+            at=T0,
+        )
+    async with engine.connect() as conn:  # the name is unique ignoring case and spacing (name_key)
+        assert await conn.scalar(text("SELECT count(*) FROM camera_templates")) == 1
+    await asyncio.to_thread(command.downgrade, migrated, "0012")
+    assert "camera_templates" not in await _tables(engine)
+    assert "guides" not in await _tables(engine)  # the step below stays down
+    await asyncio.to_thread(command.upgrade, migrated, "head")
+    assert "camera_templates" in await _tables(engine)
+    async with engine.connect() as conn:  # a downgrade drops what the table held; up again: empty
+        assert await conn.scalar(text("SELECT count(*) FROM camera_templates")) == 0
+
+
 # --- upgrade with data ------------------------------------------------------------------------
 
 # An ask spec as the first release stored it (plan section 2.4's example).

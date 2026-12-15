@@ -4,6 +4,7 @@
  * `window.fetch` for it (stories; tests use tests/helpers.tsx's mockApi with the same
  * routes).
  */
+import { SAMPLE_CAMERA_TEMPLATES } from "./camera-templates-data";
 import { SAMPLE_RUNS, SAMPLE_STATUS, SAMPLE_TEMPLATES } from "./p7-data";
 import {
   SAMPLE_DELIVERIES,
@@ -49,6 +50,7 @@ export function p5Routes(scenario: FakeScenario = "data"): FakeRoute {
     if (path.endsWith("/auth/me")) return { status: 200, body: { id: "u1", username: "admin", via: "session" } };
     if (scenario === "error") return { status: 503, body: fakeProblem(503, "service.unavailable", "The server is not ready") };
     if (method !== "GET") return undefined;
+    if (path === "/api/v1/camera-templates") return { status: 200, body: empty ? [] : SAMPLE_CAMERA_TEMPLATES };
     if (path === "/api/v1/templates") return { status: 200, body: empty ? [] : SAMPLE_TEMPLATES };
     const status = /^\/api\/v1\/streams\/([^/]+)\/status$/.exec(path);
     if (status) return { status: 200, body: SAMPLE_STATUS[status[1] ?? ""] ?? { stream_id: status[1], run_id: null, mode: null, state: "idle", reason: null, reason_code: null, detail: null, raw: null, notes: [], source_kind: null, followable: false, stats: {}, demand_hz: 0, effective_hz: 0, answers_hz: 0, capacity_hz: null, dropped_rows: 0, head_ms: 0 } };

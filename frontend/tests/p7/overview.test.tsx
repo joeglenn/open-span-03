@@ -184,7 +184,7 @@ describe("Overview page", () => {
     expect(steps).toHaveLength(3);
     expect(within(at(steps, 0)).getByRole("link", { name: "Open System" })).toHaveAttribute("href", "/system");
     expect(within(at(steps, 0)).getByText(/Fast endpoint: Ready/)).toBeInTheDocument();
-    expect(within(at(steps, 1)).getByRole("link", { name: "Browse templates" })).toHaveAttribute("href", "/templates");
+    expect(within(at(steps, 1)).getByRole("link", { name: "Open the demo clips" })).toHaveAttribute("href", "/templates#demo-clips");
     expect(within(at(steps, 2)).getByRole("link", { name: "Upload a video" })).toHaveAttribute("href", "/library");
     expect(within(at(steps, 2)).getByRole("link", { name: "Add a camera" })).toHaveAttribute("href", "/monitors");
     expect(screen.queryByTestId("counter-frames")).toBeNull();

@@ -1,4 +1,4 @@
-/* Component tests for the templates gallery (canned API; the stack's own run is e2e/p7.spec.ts). */
+/* Component tests for the Demo clips section of the Templates page (canned API; the stack's own run is e2e/p7.spec.ts). */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
@@ -11,7 +11,7 @@ import {
   expectView,
   fetchFraction,
   formatBytes,
-} from "@/features/templates/templates";
+} from "@/features/templates/demoClips";
 import { ApiError } from "@/lib/api/client";
 import { fakeProblem, p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
 import { SAMPLE_TEMPLATES } from "@/stories/fixtures/p7-data";
@@ -35,7 +35,7 @@ function Where() {
   return <output data-testid="where">{`${location.pathname}${location.search}`}</output>;
 }
 
-function open(path = "/templates") {
+function open(path = "/templates#demo-clips") {
   return renderAt(
     <>
       <App />
@@ -46,7 +46,7 @@ function open(path = "/templates") {
 }
 
 async function card(id: string): Promise<HTMLElement> {
-  const cards = await screen.findAllByTestId("template-card");
+  const cards = await screen.findAllByTestId("demo-clip-card");
   const found = cards.find((c) => c.dataset.template === id);
   if (!found) throw new Error(`no card ${id}`);
   return found;
@@ -61,6 +61,9 @@ const RUN_OK = {
   already_running: false,
   status: null,
 };
+
+// jsdom has no scrolling into view (the section scrolls itself into view for #demo-clips).
+Element.prototype.scrollIntoView = () => undefined;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -109,11 +112,11 @@ describe("templates helpers", () => {
   });
 });
 
-describe("Templates gallery", () => {
+describe("Demo clips", () => {
   it("shows a card per template with its asks and the accuracy note as given", async () => {
     serve();
     open();
-    const cards = await screen.findAllByTestId("template-card");
+    const cards = await screen.findAllByTestId("demo-clip-card");
     expect(cards).toHaveLength(SAMPLE_TEMPLATES.length);
     const wildlife = await card("wildlife");
     expect(within(wildlife).getByRole("heading", { name: "Wildlife camera trap" })).toBeInTheDocument();
@@ -308,7 +311,7 @@ describe("Templates gallery", () => {
     expect(within(panel).getByRole("link", { name: /mevadata\.org/ })).toHaveAttribute("rel", "noreferrer noopener");
   });
 
-  it("says so when a template has no clip", async () => {
+  it("says so when a demo has no clip", async () => {
     serve((method, url) =>
       method === "GET" && url.endsWith("/api/v1/templates") ? { status: 200, body: SAMPLE_TEMPLATES.map((t) => ({ ...t, clip: null, clip_available: false })) } : undefined,
     );
@@ -321,11 +324,12 @@ describe("Templates gallery", () => {
   it("has designed empty, error, loading and paused states", async () => {
     serve(undefined, "empty");
     const first = open();
+    expect(await screen.findByText("No demo clips on this server")).toBeInTheDocument();
     expect(await screen.findByText("No templates on this server")).toBeInTheDocument();
     first.unmount();
     serve(undefined, "error");
     const second = open();
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(await screen.findAllByRole("button", { name: "Try again" })).toHaveLength(2); // the templates and the demo clips
     second.unmount();
     serve();
     const loading = vi.mocked(fetch);
@@ -335,12 +339,12 @@ describe("Templates gallery", () => {
       return url.endsWith("/api/v1/templates") ? new Promise<Response>(() => undefined) : (impl?.(input, init) ?? Promise.reject(new Error("no mock")));
     });
     const third = open();
-    expect(await screen.findByText(/Loading the templates/)).toBeInTheDocument();
+    expect(await screen.findByText(/Loading the demo clips/)).toBeInTheDocument();
     third.unmount();
     serve(undefined, "paused");
     open();
-    expect(await screen.findByTestId("notice-paused")).toHaveTextContent("running a template needs inference");
-    expect(await screen.findAllByTestId("template-card")).toHaveLength(SAMPLE_TEMPLATES.length);
+    expect(await screen.findByTestId("notice-paused")).toHaveTextContent("questions are answered once a model is back");
+    expect(await screen.findAllByTestId("demo-clip-card")).toHaveLength(SAMPLE_TEMPLATES.length);
   });
 
   it("is in the navigation", async () => {

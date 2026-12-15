@@ -251,7 +251,7 @@ export function MonitorsPage() {
           }
         >
           {section.empty.body} Add an RTSP or HTTP camera; it watches by itself inside its schedule. No camera at hand? A
-          template runs on a demo clip.
+          demo clip runs without one.
           {noModel ? " Nothing can be watched until a model is connected: Settings > Models." : ""}
         </OnboardingEmpty>
       ) : null}

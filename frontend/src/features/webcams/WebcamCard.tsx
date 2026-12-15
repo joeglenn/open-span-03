@@ -3,7 +3,7 @@ import { Eye, Link2, Moon, Sun } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 
-import { CamPlaceholder } from "./CamPlaceholder";
+import { CategoryIcon } from "./CategoryIcon";
 import type { Webcam } from "./types";
 import { TermsNote } from "./TermsNote";
 import { categoryLabel, dayNight, isLocal, localTimeAt } from "./webcams";
@@ -14,10 +14,14 @@ export function WebcamCard({ cam, now, onWatch }: { cam: Webcam; now: number; on
   const phase = local ? dayNight(local.hour) : null;
   return (
     <article aria-label={cam.title} className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-surface-1 p-4" data-testid="webcam" data-id={cam.id} data-terms={cam.terms_status}>
-      <CamPlaceholder category={cam.category} />
+      <div className="flex items-start gap-3">
+        <CategoryIcon category={cam.category} />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-sm font-semibold text-text">{cam.title}</h3>
+          <p className="text-xs text-muted">{cam.place}</p>
+        </div>
+      </div>
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-sm font-semibold text-text">{cam.title}</h3>
-        <p className="text-xs text-muted">{cam.place}</p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted">{categoryLabel(cam.category)}</span>
           <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs text-muted" data-testid="cam-kind">

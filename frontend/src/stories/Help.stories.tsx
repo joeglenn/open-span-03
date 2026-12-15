@@ -19,7 +19,7 @@ export const EmptyWithTemplate: Story = {
   render: () => (
     <div className="mx-auto max-w-3xl p-8">
       <OnboardingEmpty icon={BellRing} title="No events">
-        When an answer flips, for example from no to yes, the event lands here with its frame. Run a template and its first
+        When an answer flips, for example from no to yes, the event lands here with its frame. Run a demo clip and its first
         events appear here as answers change.
       </OnboardingEmpty>
     </div>

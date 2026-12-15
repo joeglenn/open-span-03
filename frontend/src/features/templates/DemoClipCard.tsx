@@ -23,7 +23,7 @@ import {
   FETCH_POLL_MS,
   formatBytes,
   type TemplateMessage,
-} from "./templates";
+} from "./demoClips";
 
 const MODES: { value: RunMode; label: string; hint: string }[] = [
   { value: "batch", label: "Batch", hint: "as fast as the model answers" },
@@ -85,7 +85,7 @@ function MessageBox({ message, onRetry }: { message: TemplateMessage; onRetry?: 
 }
 
 /** One template: what it asks, how well that is known to work, its clip, and Run. */
-export function TemplateCard({ template, onChanged }: { template: Template; onChanged: () => void }) {
+export function DemoClipCard({ template, onChanged }: { template: Template; onChanged: () => void }) {
   const navigate = useNavigate();
   const [local, setLocal] = useState<TemplateFetch | null>(null);
   const fetch = local ?? template.fetch;
@@ -163,7 +163,7 @@ export function TemplateCard({ template, onChanged }: { template: Template; onCh
     <article
       aria-labelledby={`${id}-name`}
       className="flex min-w-0 flex-col gap-5 rounded-lg border border-border bg-surface-1 p-6"
-      data-testid="template-card"
+      data-testid="demo-clip-card"
       data-template={template.id}
       data-clip={state}
     >
@@ -229,7 +229,7 @@ export function TemplateCard({ template, onChanged }: { template: Template; onCh
           </div>
         ) : (
           <p className="text-sm text-muted" data-testid="no-clip">
-            This template has no demo clip. Add it to a video of your own on the Library page.
+            This demo has no clip on offer. To watch a video, upload your own on the Library page.
           </p>
         )}
         {state === "fetching" ? <FetchProgress fetch={fetch} /> : null}

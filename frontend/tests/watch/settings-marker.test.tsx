@@ -217,7 +217,7 @@ describe("on the live page", () => {
     const asks = screen.getByRole("complementary", { name: "Asks" });
     expect(asks).toContainElement(marker);
     const heading = within(asks).getByRole("heading", { name: "Asks" });
-    expect(heading.parentElement?.parentElement).toContainElement(marker); // the same block as the heading row
+    expect(heading.parentElement?.parentElement?.parentElement).toContainElement(marker); // the same block as the heading row (heading + menu, then the row)
     await userEvent.click(marker);
     expect(scroll).toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Stream settings" })).toHaveFocus();

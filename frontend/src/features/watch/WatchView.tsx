@@ -37,6 +37,7 @@ import { limitedText, limitedTodo, rateNote } from "./limited";
 import { useWatchApi } from "./api-context";
 import { ArchivedAsks } from "./ArchivedAsks";
 import type { Ask, AskSpec, Stream, StreamStatus } from "./api/types";
+import { AsksMenu } from "@/features/templates/AsksMenu";
 import { AskList } from "./AskList";
 import { forSave } from "./spec";
 import { EventList } from "./EventList";
@@ -164,6 +165,7 @@ function WatchLoaded({
 
   const [asks, setAsks] = useState(() => [...initialAsks].sort((a, b) => a.position - b.position));
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [savedTemplate, setSavedTemplate] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<Drawer>(null);
   // Opened at a moment (an event, a cited note): paused there, not following.
   const [live, setLive] = useState(atMs === null);
@@ -809,9 +811,20 @@ function WatchLoaded({
           <section aria-labelledby="asks-heading" className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 id="asks-heading" className="text-base font-semibold text-text">
-                  Asks
-                </h2>
+                <div className="flex items-center gap-1">
+                  <h2 id="asks-heading" className="text-base font-semibold text-text">
+                    Asks
+                  </h2>
+                  {historic ? null : (
+                    <AsksMenu
+                      streamName={stream.name}
+                      asks={asks}
+                      onSaved={(template) => {
+                        setSavedTemplate(template.name);
+                      }}
+                    />
+                  )}
+                </div>
                 <span className="text-xs text-muted">
                   <kbd className="font-sans">Shift</kbd>+1–9 turn an ask on or off
                 </span>
@@ -830,6 +843,11 @@ function WatchLoaded({
                   : offline
                     ? "Offline: these are the last answers received."
                     : "This run has ended: the answers follow the playhead."}
+              </p>
+            ) : null}
+            {savedTemplate ? (
+              <p role="status" className="text-sm text-text" data-testid="saved-template">
+                Saved as the template “{savedTemplate}”. <Link to="/templates" className="underline underline-offset-2">See your templates</Link>
               </p>
             ) : null}
             {mutationError ? (

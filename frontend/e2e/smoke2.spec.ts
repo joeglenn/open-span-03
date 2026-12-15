@@ -13,7 +13,7 @@ test("a fresh install: the Overview onboards in three steps", async ({ page }) =
   const steps = page.getByTestId("onboarding-step");
   await expect(steps).toHaveCount(3);
   await expect(steps.nth(0).getByRole("link", { name: "Open System" })).toHaveAttribute("href", "/system");
-  await expect(steps.nth(1).getByRole("link", { name: "Browse templates" })).toHaveAttribute("href", "/templates");
+  await expect(steps.nth(1).getByRole("link", { name: "Open the demo clips" })).toHaveAttribute("href", "/templates#demo-clips");
   await expect(steps.nth(2).getByRole("link", { name: "Upload a video" })).toHaveAttribute("href", "/library");
   // Step 1 says what the real fast endpoint is doing.
   await expect(steps.nth(0).getByText(/Fast endpoint: /)).toBeVisible();
@@ -21,7 +21,7 @@ test("a fresh install: the Overview onboards in three steps", async ({ page }) =
   await expectNoSeriousA11yIssues(page);
   await shotAll(page, "real-overview-fresh", true);
   // Step 2 leads to the gallery.
-  await steps.nth(1).getByRole("link", { name: "Browse templates" }).click();
+  await steps.nth(1).getByRole("link", { name: "Open the demo clips" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Templates" })).toBeVisible();
 });
 
@@ -31,12 +31,12 @@ for (const [path, title, shot] of [
   ["/events", "No events", "real-events-empty"],
   ["/memory", "Search what was seen", "real-memory-empty"],
 ] as const) {
-  test(`${path}: the onboarding empty state names what appears and offers a template`, async ({ page }) => {
+  test(`${path}: the onboarding empty state names what appears and offers a demo clip`, async ({ page }) => {
     await signIn(page);
     await page.goto(path);
     const empty = page.getByTestId("onboarding-empty");
     await expect(empty.getByText(title)).toBeVisible();
-    await expect(empty.getByRole("link", { name: "Try a template" })).toHaveAttribute("href", "/templates");
+    await expect(empty.getByRole("link", { name: "Try a demo clip" })).toHaveAttribute("href", "/templates#demo-clips");
     await expectNoSeriousA11yIssues(page);
     await shotAll(page, shot);
   });

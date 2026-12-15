@@ -24,11 +24,17 @@ export function AddAsk({
   onSave,
   onAdvanced,
   disabled = false,
+  label = "Ask anything about this stream",
+  saveLabel = "Save ask",
 }: {
-  streamId: string;
+  /** The stream the question is for: it gives a choice question a frame to look at. */
+  streamId?: string;
   onSave: (question: string, spec: AskSpec) => Promise<void>;
-  onAdvanced: (question: string, spec: AskSpec) => void;
+  /** Without it there is no Advanced button (the template editor has its own options). */
+  onAdvanced?: (question: string, spec: AskSpec) => void;
   disabled?: boolean;
+  label?: string;
+  saveLabel?: string;
 }) {
   const api = useWatchApi();
   const [question, setQuestion] = useState("");
@@ -52,7 +58,7 @@ export function AddAsk({
     setError(null);
     setPhase({ name: "compiling" });
     try {
-      const result = await api.compileAsk({ question: q, stream_id: streamId }, controller.signal);
+      const result = await api.compileAsk({ question: q, ...(streamId ? { stream_id: streamId } : {}) }, controller.signal);
       setPhase({ name: "preview", result, question: q });
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -93,14 +99,14 @@ export function AddAsk({
         }}
       >
         <label className="sr-only" htmlFor={`${errorId}-input`}>
-          Ask anything about this stream
+          {label}
         </label>
         <Input
           ref={inputRef}
           id={`${errorId}-input`}
           value={question}
           disabled={disabled}
-          placeholder="Ask anything about this stream…"
+          placeholder={`${label}…`}
           maxLength={500}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
@@ -163,20 +169,22 @@ export function AddAsk({
                   void save();
                 }}
               >
-                {phase.name === "saving" ? "Saving…" : "Save ask"}
+                {phase.name === "saving" ? "Saving…" : saveLabel}
               </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={phase.name === "saving"}
-                onClick={() => {
-                  onAdvanced(showing.question, showing.result.spec);
-                  setPhase({ name: "idle" });
-                  setQuestion("");
-                }}
-              >
-                Advanced…
-              </Button>
+              {onAdvanced ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={phase.name === "saving"}
+                  onClick={() => {
+                    onAdvanced(showing.question, showing.result.spec);
+                    setPhase({ name: "idle" });
+                    setQuestion("");
+                  }}
+                >
+                  Advanced…
+                </Button>
+              ) : null}
               <Button size="sm" variant="ghost" disabled={phase.name === "saving"} onClick={cancel}>
                 Cancel
               </Button>

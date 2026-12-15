@@ -27,23 +27,23 @@ describe("a read-only sign-in", () => {
     expect(within(row).getByRole("button", { name: /^Edit / })).toBeDisabled();
   });
 
-  it("Monitors with no camera: 'Try a template' is turned off too, with the reason", async () => {
+  it("Monitors with no camera: 'Try a demo clip' is turned off too, with the reason", async () => {
     const base = p5Routes("empty");
     mockApi((m, url, b) => (url.endsWith("/auth/me") ? { status: 200, body: { id: "u1", username: "admin", via: "token", scope: "read" } } : base(m, url, b)));
     renderApp("/monitors");
     const empty = await screen.findByTestId("onboarding-empty");
-    const template = within(empty).getByRole("button", { name: /Try a template/ });
+    const template = within(empty).getByRole("button", { name: /Try a demo clip/ });
     expect(template).toBeDisabled();
     expect(template).toHaveAttribute("title", READ_ONLY_REASON);
-    expect(within(empty).queryByRole("link", { name: /Try a template/ })).toBeNull();
+    expect(within(empty).queryByRole("link", { name: /Try a demo clip/ })).toBeNull();
   });
 
-  it("with a write sign-in 'Try a template' is a link to the templates", async () => {
+  it("with a write sign-in 'Try a demo clip' is a link to the demo clips", async () => {
     const base = p5Routes("empty");
     mockApi((m, url, b) => (url.endsWith("/auth/me") ? { status: 200, body: { id: "u1", username: "admin", via: "token", scope: "write" } } : base(m, url, b)));
     renderApp("/monitors");
     const empty = await screen.findByTestId("onboarding-empty");
-    expect(within(empty).getByRole("link", { name: /Try a template/ })).toHaveAttribute("href", "/templates");
+    expect(within(empty).getByRole("link", { name: /Try a demo clip/ })).toHaveAttribute("href", "/templates#demo-clips");
   });
 
   it("leaves what only reads: navigation, search, links", async () => {

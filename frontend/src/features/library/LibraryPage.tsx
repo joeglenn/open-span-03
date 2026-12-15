@@ -196,7 +196,7 @@ export function LibraryPage() {
         ) : null}
         {streams.state === "ready" && streams.data.length === 0 ? (
           <OnboardingEmpty icon={Library} title={section.empty.title}>
-            {section.empty.body} Upload a video above, or run a ready-made template on its own demo clip.
+            {section.empty.body} Upload a video above, or run one of the demo clips.
           </OnboardingEmpty>
         ) : null}
         {streams.state === "ready" && streams.data.length > 0 ? (

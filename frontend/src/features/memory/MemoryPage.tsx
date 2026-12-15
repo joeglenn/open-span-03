@@ -443,7 +443,7 @@ export function MemoryPage() {
           </div>
           {search.phase === "idle" ? (
             <OnboardingEmpty icon={Brain} title="Search what was seen">
-              {section.empty.body} Run a template, then search what it saw.
+              {section.empty.body} Run a demo clip, then search what it saw.
             </OnboardingEmpty>
           ) : null}
           {search.phase === "loading" ? <LoadingState label="Searching memory" /> : null}

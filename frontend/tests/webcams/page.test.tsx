@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { fakeProblem, FAKE_STATUS } from "@/stories/fixtures/fakeApi";
 import { SAMPLE_CAMS, CHECK_ENDED, webcamRoutes } from "@/stories/fixtures/webcam-data";
 
+import { categoryLabel } from "@/features/webcams/webcams";
+
 import { mockApi, renderApp } from "../helpers";
 
 const cam = (id: string) => screen.getByRole("article", { name: SAMPLE_CAMS.find((c) => c.id === id)?.title ?? id });
@@ -26,12 +28,17 @@ describe("Public cams gallery", () => {
     expect(screen.getAllByTestId("cam-group").length).toBeGreaterThan(2);
   });
 
-  it("uses a neutral placeholder per kind and never an image from a cam site", async () => {
+  it("has no picture area: no placeholder, no image, and the kind is written out", async () => {
     mockApi(webcamRoutes());
     renderApp("/webcams");
     await screen.findAllByTestId("webcam");
-    expect(screen.getAllByTestId("cam-placeholder").length).toBe(SAMPLE_CAMS.length);
+    expect(screen.queryByTestId("cam-placeholder")).toBeNull();
+    expect(screen.queryByText(/No preview/)).toBeNull();
     expect(document.querySelectorAll("img")).toHaveLength(0);
+    const c = cam("caltrans-us101-moorpark");
+    expect(within(c).getByRole("heading", { level: 3, name: /US-101 at Moorpark/ })).toBeInTheDocument();
+    expect(within(c).getByText(categoryLabel("street"))).toBeInTheDocument(); // the kind, as text
+    expect(within(c).getByRole("button", { name: /Watch this/ })).toBeEnabled();
   });
 
   it("shows each cam's owner, status in words, quoted statement, note and terms link, and one standing disclaimer", async () => {

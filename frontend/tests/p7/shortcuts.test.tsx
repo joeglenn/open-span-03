@@ -158,12 +158,12 @@ describe("onboarding empty states", () => {
     ["/memory", "Search what was seen"],
   ];
   for (const [path, title] of PAGES) {
-    it(`${path} says what will appear and offers a template`, async () => {
+    it(`${path} says what will appear and offers a demo clip`, async () => {
       mockApi(p5Routes(path === "/memory" ? "data" : "empty"));
       renderAt(<App />, path);
       const empty = await screen.findByTestId("onboarding-empty");
       expect(within(empty).getByText(title)).toBeInTheDocument();
-      expect(within(empty).getByRole("link", { name: "Try a template" })).toHaveAttribute("href", "/templates");
+      expect(within(empty).getByRole("link", { name: "Try a demo clip" })).toHaveAttribute("href", "/templates#demo-clips");
     });
   }
 

@@ -46,5 +46,11 @@ export type TemplateRunBody = Schemas["TemplateRunIn"];
 export type TemplateRun = Schemas["TemplateRunOut"];
 export type RunMode = Schemas["RunMode"];
 
+/** Camera templates (sets of asks for a kind of camera), not the demo clips above. */
+export type CameraTemplate = Schemas["CameraTemplateOut"];
+export type CameraTemplateAsk = Schemas["CameraTemplateAskOut"];
+export type CameraTemplateAskIn = Schemas["CameraTemplateAskIn"];
+export type CameraTemplateApplied = Schemas["CameraTemplateApplyOut"];
+
 export type StreamStatus = Schemas["StreamStatusOut"];
 export type RunSummary = Schemas["RunOut"];

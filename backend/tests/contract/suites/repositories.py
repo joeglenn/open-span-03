@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from openspan03.domain.asks import AskOption, AskSpec
+from openspan03.domain.camera_templates import CameraTemplate, TemplateAsk
 from openspan03.domain.models import (
     NOTE_EMBEDDING_DIM,
     ApiToken,
@@ -1043,6 +1044,51 @@ class RepositoryContract:
                 await u.tokens.delete(t2.id)
             with pytest.raises(NotFound):
                 await u.tokens.update(t2)
+
+    # -- camera templates ----------------------------------------------------------------
+
+    async def test_camera_templates(self, uow: Callable[[], UnitOfWork]) -> None:
+        def template(name: str) -> CameraTemplate:
+            return CameraTemplate(
+                id=new_id(),
+                name=name,
+                description="d",
+                asks=[TemplateAsk(question="Is the door open?", spec=SPEC)],
+                created_at=T0,
+                updated_at=T0,
+            )
+
+        b, a = template("Back door"), template("Alley")
+        async with uow() as u:
+            await u.camera_templates.add(b)
+            await u.camera_templates.add(a)
+            with pytest.raises(Conflict):  # same name once case and spacing are ignored
+                await u.camera_templates.add(template("  back   DOOR"))
+            await u.commit()
+        async with uow() as u:
+            assert await u.camera_templates.list_all() == [a, b]
+            assert await u.camera_templates.get(b.id) == b
+            assert await u.camera_templates.get("missing") is None
+            assert await u.camera_templates.count() == 2
+            renamed = b.model_copy(update={"name": "Back gate", "updated_at": T0 + timedelta(hours=1)})
+            await u.camera_templates.update(renamed)
+            with pytest.raises(Conflict):
+                await u.camera_templates.update(renamed.model_copy(update={"name": "ALLEY"}))
+            with pytest.raises(NotFound):
+                await u.camera_templates.update(template("Nope"))
+            await u.commit()
+        async with uow() as u:
+            assert [t.name for t in await u.camera_templates.list_all()] == ["Alley", "Back gate"]
+            assert (await u.camera_templates.get(b.id) or a).asks[0].spec == SPEC
+            await u.camera_templates.delete(a.id)
+            with pytest.raises(NotFound):
+                await u.camera_templates.delete(a.id)
+            await u.commit()
+        async with uow() as u:
+            assert await u.camera_templates.count() == 1
+            await u.camera_templates.add(template("Rolled back"))
+        async with uow() as u:  # not committed: gone
+            assert await u.camera_templates.count() == 1
 
     # -- webhooks and outbox -----------------------------------------------------------
 

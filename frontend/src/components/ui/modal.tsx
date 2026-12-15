@@ -30,6 +30,16 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
 
+  // Whatever had focus when the dialog opened gets it back when it closes (or unmounts).
+  // Declared before the effect that opens the dialog, so it reads focus before showModal moves it.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [open]);
+
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;

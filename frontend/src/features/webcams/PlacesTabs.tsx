@@ -3,9 +3,9 @@ import { NavLink } from "react-router";
 import { cn } from "@/lib/utils";
 
 /**
- * Two ways to get something to watch without a camera of your own: a template on a demo clip,
- * or a public webcam. A tab pair on both pages instead of a tenth item in the nav, which has
- * no room left at 1024 px.
+ * Two places to start from: camera templates (your own stream link, with the questions of a kind of
+ * camera; the demo clips are a small section there) and the public webcams. A tab pair on both
+ * pages instead of a tenth item in the nav, which has no room left at 1024 px.
  */
 export function PlacesTabs() {
   const tab = ({ isActive }: { isActive: boolean }) =>

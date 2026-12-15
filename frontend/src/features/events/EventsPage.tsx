@@ -275,7 +275,7 @@ export function EventsPage() {
       ) : null}
       {feed.status === "ready" && total === 0 && !filtered ? (
         <OnboardingEmpty icon={BellRing} title={section.empty.title}>
-          {section.empty.body} Run a template and its first events appear here as answers change.
+          {section.empty.body} Run a demo clip and its first events appear here as answers change.
         </OnboardingEmpty>
       ) : null}
       {feed.status === "ready" && total > 0 ? (
