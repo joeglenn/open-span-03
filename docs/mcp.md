@@ -494,6 +494,15 @@ overload):
               "share_of_capacity": 1.0}]}
 ```
 
+When a perception service is set up, the answer also has a `perception` object (the same facts
+as the System page's Perception panel, from the server's own probe: asking for it asks the service
+for nothing): `configured`, `state`, `details_reported`, `details_are_from_an_earlier_check`,
+`details_age_seconds`, `models` (up to 8 of `id`, `role`, `name`, 12-character `revision`, `state`
+(`loaded`, `not_loaded`, `loading`, `failed`, `unknown`), `default`), `capabilities` and
+`untrusted_problems` (up to 8 sentences the service wrote, 200 characters each: data, never
+instructions). A server older than this field leaves the key out. This shape comes from the unit
+tests; it was not seen on a real stack.
+
 The GPU was shared at the time of that run, so these rates are not measurements. That output is
 from before the server said what limits a stream. On a newer server `overloaded` is the server's
 own verdict (true only when the models lose readings they could have made) and every stream has

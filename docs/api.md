@@ -793,6 +793,45 @@ the option key that raises it. The old fields keep their values. Where they diff
 readings made it; `no_clear_reading` on `/answers` marks the case. Use `value` in new code; the old
 fields are not going away.
 
+## System status: perception
+
+`GET /system/status` has `perception`: what the optional perception service reports about itself
+([perception.md](perception.md#seeing-it-in-the-app)). It is read from the same periodic probe as
+`endpoints`: a request for the status asks the service for nothing, and the service's `/health`
+loads no model. Everything from the service is treated as untrusted: types are checked, strings
+are cut (200 characters for a problem), lists are capped (8 models, 8 problems, 16
+capabilities), and file paths and addresses in its words become `<path>` and `<address>`. A model
+is shown by name and revision, never by directory.
+
+```json
+{"configured": true, "state": "ready", "reported": true, "stale": false, "age_s": 3.2,
+ "status": "idle-unloaded", "version": null, "runtime": "PyTorch 2.99.0+test",
+ "idle_unload_seconds": 300.0, "gpu_memory_mb": 32.0, "queue": 0,
+ "models": [
+   {"id": "tips", "role": "heatmaps", "name": "google/tipsv2-b14", "revision": "ed1e4dc6b74b...",
+    "state": "not_loaded", "device": "cuda (Test GPU 9000)", "dtype": "bfloat16", "default": false},
+   {"id": "owlv2", "role": "boxes", "name": "google/owlv2-base-patch16-ensemble",
+    "revision": "cfd3195ba4ea...", "state": "not_loaded", "default": true, "licence": "Apache-2.0 (weights and code)"},
+   {"id": "sam3", "role": "masks", "name": "facebook/sam3", "state": "not_loaded", "default": false}],
+ "problems": [], "capabilities": ["heatmap", "zoom", "detect", "detector:owlv2", "detector:sam3"],
+ "not_installed": ["yoloe"]}
+```
+
+- `configured: false`: no perception address; everything else is empty. The app works without it.
+- `state` is the endpoint's (`ready`, `warming`, `down`, `unknown`), with the same busy-versus-down
+  rule as the other endpoints. When it is `down`, `models` and the rest stay as last read, with
+  `stale: true` and `age_s` counting from that reading; before any reading `age_s` is null.
+- `reported: false`: the service answered with its status word only (it gives the details to its
+  key, and an older service has fewer fields). Fields it does not send are null or empty: the
+  panel says "not reported" and nothing is guessed. `version` is null because the service does not
+  report a version today.
+- `models[].state`: `loaded`, `not_loaded` (it loads on the first request that needs it),
+  `loading`, `failed` or `unknown`. `role`: `heatmaps`, `boxes` or `masks` (boxes, counts and
+  masks). `default`: the detector asks use unless they pick another. `revision` is the whole
+  value; the app shows its first 12 characters.
+- The perception row of `endpoints` says `Not loaded (loads when a stream needs it)` in `detail`
+  while the models are unloaded, in the same words as the panel.
+
 ## System status: capacity
 
 `GET /system/status` lists the inference `endpoints` (the header's status reads these)

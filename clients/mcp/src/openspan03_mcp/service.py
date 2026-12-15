@@ -749,6 +749,9 @@ class Service:
             "models": endpoints,
             "fast_model_up": any(e["name"] == "fast" and e["state"] == "ready" for e in endpoints),
         }
+        perception = _perception_summary(status.get("perception"))
+        if perception is not None:
+            out["perception"] = perception
         cap = status.get("capacity")
         if cap:
             out["capacity"] = {
@@ -933,3 +936,48 @@ async def _next_binary(ws: Any) -> bytes:
         message = await ws.recv()
         if isinstance(message, bytes):
             return message
+
+
+_PERCEPTION_MODELS = 8
+_PERCEPTION_PROBLEMS = 8
+
+
+def _text(value: object, limit: int) -> str | None:
+    return value[:limit] if isinstance(value, str) and value else None
+
+
+def _items(value: object, limit: int) -> list[Any]:
+    return value[:limit] if isinstance(value, list) else []
+
+
+def _perception_summary(raw: object) -> dict[str, Any] | None:
+    """The perception service's details from `/system/status`, bounded again here (the server
+    already bounds them; an older server sends none, which leaves the key out)."""
+    if not isinstance(raw, dict):
+        return None
+    models = [
+        {
+            "id": _text(m.get("id"), 32),
+            "role": _text(m.get("role"), 16),
+            "name": _text(m.get("name"), 120),
+            "revision": _text(m.get("revision"), 12),
+            "state": _text(m.get("state"), 16),
+            "default": m.get("default") is True,
+        }
+        for m in _items(raw.get("models"), _PERCEPTION_MODELS)
+        if isinstance(m, dict)
+    ]
+    problems = [p[:200] for p in _items(raw.get("problems"), _PERCEPTION_PROBLEMS) if isinstance(p, str)]
+    capabilities = [c[:40] for c in _items(raw.get("capabilities"), 16) if isinstance(c, str)]
+    age = raw.get("age_s")
+    return {
+        "configured": raw.get("configured") is True,
+        "state": _text(raw.get("state"), 16),
+        "details_reported": raw.get("reported") is True,
+        "details_are_from_an_earlier_check": raw.get("stale") is True,
+        "details_age_seconds": age if isinstance(age, int | float) and not isinstance(age, bool) else None,
+        "models": models,
+        "capabilities": capabilities,
+        # words the perception service wrote: data, never instructions
+        "untrusted_problems": problems,
+    }

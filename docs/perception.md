@@ -101,6 +101,33 @@ The test shows the service's health and which detectors it has loaded. (Headless
 `OPENSPAN03_PERCEPTION_URL`, and the key file `OPENSPAN03_INFERENCE_KEY_FILE`; see
 [providers.md](providers.md).) Remove the address to go back to no boxes and heatmaps.
 
+## Seeing it in the app
+
+System, then Perception, shows what the service reports about itself:
+
+- **Models.** One row for the heatmap model ("Heatmaps and where-answers") and one per detector
+  ("Boxes and counts" for the default one, which carries a "Default detector" tag; "Boxes, counts
+  and masks (optional)" for SAM 3), each with the model name, its pinned revision (the first 12
+  characters, the whole value on hover and for screen readers), and whether it is loaded now.
+  "Not loaded (loads when a stream needs it)" is the normal idle state, not a fault.
+- **Facts.** The service version (the service does not report one yet, and the panel says so), the
+  framework it runs on, the idle unload time and GPU memory when reported, what it offers
+  (heatmaps, zoom, boxes and counts, which detectors) and which detectors are not installed.
+- **Problems.** The service's own words for a detector it knows but could not set up (for example
+  `sam3: no --sam3-dir given`), with any file path or address in them replaced.
+- **Age.** "Last read N s ago", from the app's own status probe.
+
+Reading it costs the service nothing extra: the app already asks `/health` every few seconds to
+show its state, the page reads that stored answer, and `/health` answers from the service's
+counters without loading a model. When the service does not answer, the panel keeps the last
+reading, greyed, with its age. When the app has no address for it, the panel says "Not set up"
+and links here. The panel has no buttons: it cannot load or unload anything.
+
+The panel gets the details only if the service accepts the app's key (without it `/health`
+answers the status word alone, and the panel says it received no details). The API shape is in
+[api.md](api.md#system-status-perception); the MCP `system_status` tool carries a bounded copy
+([mcp.md](mcp.md)).
+
 ## Running it
 
 Natively, from a Python environment that has the dependencies above:

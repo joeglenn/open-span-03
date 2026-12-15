@@ -245,6 +245,33 @@ class FakeApi:
                             "detail": None,
                         },
                     ],
+                    "perception": {
+                        "configured": True,
+                        "state": "ready",
+                        "reported": True,
+                        "stale": False,
+                        "age_s": 2.5,
+                        "models": [
+                            {
+                                "id": "tips",
+                                "role": "heatmaps",
+                                "name": "google/tipsv2-b14",
+                                "revision": "0123456789abcdef0123456789abcdef01234567",
+                                "state": "not_loaded",
+                                "default": False,
+                                "device": "cuda (Test GPU 9000)",
+                            },
+                            {
+                                "id": "owlv2",
+                                "role": "boxes",
+                                "name": "x" * 500,
+                                "state": "loaded",
+                                "default": True,
+                            },
+                        ],
+                        "problems": ["sam3: no --sam3-dir given"] + ["p" * 900] * 20,
+                        "capabilities": ["heatmap", "detect"],
+                    },
                     "capacity": {
                         "demand_hz": 9.0,
                         "capacity_hz": 6.6,

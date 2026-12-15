@@ -456,6 +456,29 @@ async def test_system_status(rig: Rig) -> None:
     assert out["streams"][0]["readings_per_second"] == 2.2 and out["streams"][0]["beats_per_second"] == 1.1
 
 
+@with_rig
+async def test_system_status_carries_the_perception_details_bounded(rig: Rig) -> None:
+    perception = (await rig.ok("system_status"))["perception"]
+    assert (perception["configured"], perception["state"], perception["details_age_seconds"]) == (
+        True,
+        "ready",
+        2.5,
+    )
+    tips, owl = perception["models"]
+    assert (tips["name"], tips["revision"], tips["state"], tips["default"]) == (
+        "google/tipsv2-b14",
+        "0123456789ab",
+        "not_loaded",
+        False,
+    )
+    assert len(owl["name"]) == 120 and owl["default"] is True
+    assert "device" not in tips  # only what an agent needs
+    assert len(perception["untrusted_problems"]) == 8
+    assert perception["untrusted_problems"][0] == "sam3: no --sam3-dir given"
+    assert all(len(p) <= 200 for p in perception["untrusted_problems"])
+    assert perception["capabilities"] == ["heatmap", "detect"]
+
+
 # ---------------------------------------------------------------- frames
 
 
