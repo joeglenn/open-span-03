@@ -19,7 +19,7 @@ import {
 import { picksBody } from "@/features/templates/askPicks";
 import { ApiError } from "@/lib/api/client";
 import { SAMPLE_CAMERA_TEMPLATES } from "@/stories/fixtures/camera-templates-data";
-import { fakeProblem, p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
+import { FAKE_STATUS, fakeProblem, p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
 import { defaultCheck } from "@/stories/fixtures/webcam-data";
 
 import { mockApi, renderAt } from "../helpers";
@@ -171,6 +171,62 @@ describe("Templates page", () => {
     expect(section).toHaveTextContent("suggestions");
     expect(section).toHaveTextContent("have not been measured");
     expect(section.textContent).not.toMatch(/\d+(\.\d+)? ?%/);
+  });
+
+  describe("without the optional perception service", () => {
+    const withoutPerception = (method: string, url: string) =>
+      method === "GET" && url.endsWith("/api/v1/system/status")
+        ? {
+            status: 200,
+            body: {
+              ...FAKE_STATUS,
+              endpoints: FAKE_STATUS.endpoints.map((e) => (e.name === "perception" ? { ...e, configured: false, state: "unknown" } : e)),
+            },
+          }
+        : undefined;
+
+    it("says so once at the top of the list, and no line repeats it", async () => {
+      serve(withoutPerception);
+      open();
+      const note = await screen.findByTestId("perception-note");
+      expect(note).toHaveTextContent("Boxes and heatmaps need the optional perception service");
+      expect(note).toHaveTextContent("docs/perception.md");
+      expect(screen.getAllByTestId("perception-note")).toHaveLength(1);
+      const section = screen.getByTestId("camera-templates");
+      expect(section.textContent).not.toMatch(/cannot locate|no perception service/);
+      expect(section.textContent).not.toContain("locates '");
+      // the rest of each line is still there
+      const door = await card("Front door / entrance");
+      expect(door).toHaveTextContent("Yes/No · checks 2x/s");
+    });
+
+    it("leaves the per-ask lines of the dialog calm too", async () => {
+      serve(withoutPerception);
+      open();
+      await userEvent.click(within(await card("Front door / entrance")).getByRole("button", { name: /Use this template/ }));
+      const dialog = await screen.findByTestId("use-template");
+      expect(within(dialog).getByTestId("ask-choice").textContent).not.toMatch(/cannot locate|no perception service|locates '/);
+      expect(within(dialog).getByTestId("ask-choice")).toHaveTextContent("Yes/No · checks 2x/s");
+    });
+  });
+
+  describe("with the perception service", () => {
+    it("has no note, and each line says what it locates", async () => {
+      serve();
+      open();
+      await screen.findAllByTestId("camera-template");
+      expect(screen.queryByTestId("perception-note")).toBeNull();
+      const door = await card("Front door / entrance");
+      expect(door.textContent).toContain("locates 'person'");
+      expect(door.textContent).not.toMatch(/cannot locate|no perception service/);
+    });
+
+    it("shows no note while the status is not known yet", async () => {
+      serve((method, url) => (method === "GET" && url.endsWith("/api/v1/system/status") ? { status: 200, body: {}, delayMs: 3_600_000 } : undefined));
+      open();
+      await screen.findAllByTestId("camera-template");
+      expect(screen.queryByTestId("perception-note")).toBeNull();
+    });
   });
 
   it("keeps the demo clips in their own closed section and loads them only when opened", async () => {

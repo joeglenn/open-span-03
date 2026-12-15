@@ -192,7 +192,7 @@ function cadenceText(hz: number): string {
  * "Yes/No · checks 2x/s · locates 'person'". Used for specs edited in the drawer; the
  * compile response carries the server's own line.
  */
-export function previewLine(spec: AskSpec): string {
+export function previewLine(spec: AskSpec, locates = true): string {
   const keys = spec.options.map((o) => o.key).filter((k) => k !== "abstain");
   let head: string;
   if (spec.kind === "count") {
@@ -206,7 +206,7 @@ export function previewLine(spec: AskSpec): string {
   if (spec.latch) head += ", latched";
   if (spec.kind === "window" && spec.window_s) head += ` over a ${fmt(spec.window_s)} s window`;
   const parts = [head, cadenceText(spec.cadence_hz)];
-  if (spec.target) parts.push(`locates '${spec.target}'`);
+  if (spec.target && locates) parts.push(`locates '${spec.target}'`);
   return parts.join(" · ");
 }
 

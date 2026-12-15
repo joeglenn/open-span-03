@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 
 import { AskCard } from "@/components/ask-card/AskCard";
 import { Button } from "@/components/ui/button";
-import { useSystemStatus } from "@/app/useSystemStatus";
+import { canLocateFrom, useSystemStatus } from "@/app/useSystemStatus";
 import { Modal } from "@/components/ui/modal";
 
 import { answerView } from "./answers";
@@ -40,7 +40,7 @@ export function AskList({
   const [pendingDelete, setPendingDelete] = useState<Ask | null>(null);
   const status = useSystemStatus();
   // Unknown (status not loaded) counts as available: the note appears only when the app says there is none.
-  const canLocate = status.state !== "ready" || status.data.endpoints.find((e) => e.name === "perception")?.configured !== false;
+  const canLocate = canLocateFrom(status);
   const titleId = useId();
   return (
     <>

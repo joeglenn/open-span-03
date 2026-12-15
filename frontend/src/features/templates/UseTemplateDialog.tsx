@@ -26,7 +26,15 @@ const SCHEMES = /^(rtsps?|https?):\/\//i;
  * be looked at first and nothing is sent to a model before you say so. (The public cams'
  * Watch this does start, because that button says watch.)
  */
-export function UseTemplateDialog({ template, onClose }: { template: CameraTemplate; onClose: () => void }) {
+export function UseTemplateDialog({
+  template,
+  onClose,
+  canLocate = true,
+}: {
+  template: CameraTemplate;
+  onClose: () => void;
+  canLocate?: boolean;
+}) {
   const id = useId();
   const navigate = useNavigate();
   const [uri, setUri] = useState("");
@@ -174,7 +182,7 @@ export function UseTemplateDialog({ template, onClose }: { template: CameraTempl
           )}
         </Field>
 
-        <AskChoice asks={template.asks} picks={picks} onChange={setPicks} disabled={busy} />
+        <AskChoice asks={template.asks} picks={picks} onChange={setPicks} disabled={busy} canLocate={canLocate} />
 
         {errors.form ? (
           <ProblemAlert title="Nothing was created">

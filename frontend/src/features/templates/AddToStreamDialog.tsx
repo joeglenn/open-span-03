@@ -21,7 +21,15 @@ import { describeTemplateProblem, questionCount } from "./cameraTemplates";
  * the stream already asks (same words) is skipped and said so. All or nothing: over the limit of
  * asks per stream nothing is added.
  */
-export function AddToStreamDialog({ template, onClose }: { template: CameraTemplate; onClose: () => void }) {
+export function AddToStreamDialog({
+  template,
+  onClose,
+  canLocate = true,
+}: {
+  template: CameraTemplate;
+  onClose: () => void;
+  canLocate?: boolean;
+}) {
   const id = useId();
   const navigate = useNavigate();
   const load = useCallback((signal: AbortSignal) => api.get("/api/v1/streams", { signal }), []);
@@ -124,7 +132,7 @@ export function AddToStreamDialog({ template, onClose }: { template: CameraTempl
                 )}
               </Field>
             )}
-            <AskChoice asks={template.asks} picks={picks} onChange={setPicks} disabled={busy} />
+            <AskChoice asks={template.asks} picks={picks} onChange={setPicks} disabled={busy} canLocate={canLocate} />
             {error ? (
               <ProblemAlert title="Nothing was added">
                 <p>{error}</p>

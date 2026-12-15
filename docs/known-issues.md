@@ -78,9 +78,8 @@ about it.
   vehicle moving?") has no measurement behind it for any footage.
 - **No export or import of templates.** A template lives in one install's database; there is no file
   to move it to another install (the backup carries it with everything else).
-- **Templates are not in the MCP tools.** An agent can list streams and add one with its questions
-  (`add_stream`, `ask`), but cannot list or use the camera templates; the REST routes
-  ([api.md](api.md#camera-templates)) can.
+- **The MCP tools list and use templates, but do not make, change or delete them.** `list_camera_templates` and
+  `use_camera_template` ([mcp.md](mcp.md)); making or editing a template is for the web page and the REST routes.
 - **A template is shared by everyone who signs in to the install.** There are no per-user templates.
 - **Editing a template does not change the streams made from it earlier.** They keep the asks they
   were given.

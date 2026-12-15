@@ -19,9 +19,18 @@ export function watchSpec(ask: CameraTemplateAsk): AskSpec {
   return ask.spec as unknown as AskSpec;
 }
 
-/** What an ask does in the compiler's words, from the server's own line when it has one. */
-export function askLine(ask: CameraTemplateAsk): string {
-  return ask.preview || previewLine(watchSpec(ask));
+/**
+ * What an ask does in the compiler's words ("Yes/No · checks 2x/s · locates 'person'"). Without the
+ * optional perception service nothing is located, so that part is left out of every line; the page
+ * says it once (`PerceptionNote`).
+ */
+export function askLine(ask: CameraTemplateAsk, canLocate = true): string {
+  return previewLine(watchSpec(ask), canLocate);
+}
+
+/** Does any ask of these templates name something to locate (so a missing perception service matters)? */
+export function locatesAnything(templates: readonly CameraTemplate[]): boolean {
+  return templates.some((t) => t.asks.some((a) => Boolean(watchSpec(a).target)));
 }
 
 /** "Alert when the answer turns yes (suggested)". */

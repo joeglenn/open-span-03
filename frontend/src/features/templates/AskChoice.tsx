@@ -14,11 +14,13 @@ export function AskChoice({
   picks,
   onChange,
   disabled = false,
+  canLocate = true,
 }: {
   asks: readonly CameraTemplateAsk[];
   picks: readonly AskPick[];
   onChange: (picks: AskPick[]) => void;
   disabled?: boolean;
+  canLocate?: boolean;
 }) {
   const id = useId();
   const chosen = picks.filter((p) => p.use).length;
@@ -47,7 +49,7 @@ export function AskChoice({
                 />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span>{ask.question}</span>
-                  <span className="text-xs text-muted">{askLine(ask)}</span>
+                  <span className="text-xs text-muted">{askLine(ask, canLocate)}</span>
                 </span>
               </label>
               {alert ? (

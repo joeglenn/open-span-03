@@ -117,6 +117,11 @@ transaction on the server. A link the server refuses, a stream name already in u
 streams or of asks leaves nothing behind, and the dialog says "Nothing was created" (or "Nothing was
 added") with the reason, and stays open with the first field focused.
 
+**The perception service is optional.** Boxes and heatmaps need it ([perception.md](perception.md)); the
+questions themselves work without. When the install has none, the Templates page says so once, in a quiet line above
+the list, and the question lines do not repeat it; when the service is set up, there is no note and each line says what
+the question locates. The page takes this from the same system status as the live page's asks.
+
 ## Your own templates
 
 - **New template** on the Templates page: a name, an optional description (what camera view it
@@ -158,8 +163,8 @@ built-in templates are code, not rows. The backup tool takes its table list from
 Under `/api/v1/camera-templates`, next to (not instead of) the demo clips' `/api/v1/templates`:
 list, make, read, change, delete and apply. Reading needs a read token, writing a write token;
 creating, changing and deleting are audited. The routes, bodies and error codes are in
-[api.md](api.md#camera-templates). The MCP tools do not cover templates yet
-([known-issues.md](known-issues.md#camera-templates)).
+[api.md](api.md#camera-templates). The MCP tools `list_camera_templates` and `use_camera_template` list the
+templates and use one on a new link or an existing stream ([mcp.md](mcp.md)); they do not make or change templates.
 
 ## Not measured, not covered
 

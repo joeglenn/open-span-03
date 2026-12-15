@@ -18,8 +18,10 @@ export function CameraTemplateCard({
   onDuplicate,
   onEdit,
   onDelete,
+  canLocate = true,
 }: {
   template: CameraTemplate;
+  canLocate?: boolean;
   onUse: () => void;
   onAddToStream: () => void;
   onDuplicate: () => void;
@@ -52,7 +54,7 @@ export function CameraTemplateCard({
               <li key={`${ask.question}-${String(i)}`} className="flex flex-col gap-0.5">
                 <span className="text-sm text-text">{ask.question}</span>
                 <span className="text-xs text-muted">
-                  {askLine(ask)}
+                  {askLine(ask, canLocate)}
                   {alert ? ` · ${alert.toLowerCase()}` : ""}
                 </span>
               </li>

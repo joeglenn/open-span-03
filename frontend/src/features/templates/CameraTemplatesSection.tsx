@@ -1,6 +1,7 @@
 import { LayoutTemplate, Plus } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 
+import { canLocateFrom, useSystemStatus } from "@/app/useSystemStatus";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import type { CameraTemplate } from "@/lib/api/types";
 
 import { AddToStreamDialog } from "./AddToStreamDialog";
 import { CameraTemplateCard } from "./CameraTemplateCard";
-import { copyName, describeTemplateProblem, draftAsks, type TemplateDraft } from "./cameraTemplates";
+import { copyName, describeTemplateProblem, draftAsks, locatesAnything, type TemplateDraft } from "./cameraTemplates";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { UseTemplateDialog } from "./UseTemplateDialog";
 
@@ -30,6 +31,7 @@ export function CameraTemplatesSection() {
   const load = useCallback((signal: AbortSignal) => api.get("/api/v1/camera-templates", { signal }), []);
   const templates = useApi(load);
   const { reload } = templates;
+  const canLocate = canLocateFrom(useSystemStatus());
   const [open, setOpen] = useState<Open | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const names = templates.state === "ready" ? templates.data.map((t) => t.name) : [];
@@ -72,6 +74,13 @@ export function CameraTemplatesSection() {
         {notice ?? ""}
       </p>
 
+      {templates.state === "ready" && !canLocate && locatesAnything(templates.data) ? (
+        <p className="text-sm text-muted" data-testid="perception-note">
+          Boxes and heatmaps need the optional perception service, which this install has not set up. The questions work without
+          it (docs/perception.md).
+        </p>
+      ) : null}
+
       {templates.state === "loading" ? <LoadingState label="Loading the templates" /> : null}
       {templates.state === "error" ? (
         <ErrorState title={describeError(templates.error).title} onRetry={templates.reload}>
@@ -90,6 +99,7 @@ export function CameraTemplatesSection() {
             <li key={template.id} className="flex min-w-0 flex-col [&>*]:flex-1">
               <CameraTemplateCard
                 template={template}
+                canLocate={canLocate}
                 onUse={() => {
                   setOpen({ kind: "use", template });
                 }}
@@ -118,8 +128,8 @@ export function CameraTemplatesSection() {
         </ul>
       ) : null}
 
-      {open?.kind === "use" ? <UseTemplateDialog key={open.template.id} template={open.template} onClose={close} /> : null}
-      {open?.kind === "add" ? <AddToStreamDialog key={open.template.id} template={open.template} onClose={close} /> : null}
+      {open?.kind === "use" ? <UseTemplateDialog key={open.template.id} template={open.template} onClose={close} canLocate={canLocate} /> : null}
+      {open?.kind === "add" ? <AddToStreamDialog key={open.template.id} template={open.template} onClose={close} canLocate={canLocate} /> : null}
       {open?.kind === "new" ? (
         <TemplateEditorDialog
           initial={open.draft}
