@@ -47,7 +47,7 @@ from openspan03.services.templates import (
 
 _log = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v1", tags=["demo-clips"], responses=problem_responses(401, 403))
+router = APIRouter(prefix="/api/v1", tags=["templates"], responses=problem_responses(401, 403))
 
 
 async def get_templates(request: Request) -> TemplateService:
