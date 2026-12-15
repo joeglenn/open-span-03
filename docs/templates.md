@@ -146,7 +146,9 @@ Choices made, and why:
 
 - **Per install, not per user.** Everyone who signs in to the install sees and can change the same
   templates, like streams, monitors and webhooks. Nothing in the data model is per user.
-- **Names are unique per install**, ignoring case and spacing, and cannot be a built-in name:
+- **Names are unique per install**, ignoring case, spacing, look-alike forms of a character (Unicode NFKC: the
+  full-width "Ｃ" and "C" are one letter) and invisible characters such as a zero-width space, and cannot be a built-in
+  name:
   two templates with the same name could not be told apart in the list or in a log. Duplicating gives
   "(copy)", "(copy 2)" ... .
 - **Limits:** name 1 to 80 characters, description up to 500, 1 to 12 asks, each question 1 to 500

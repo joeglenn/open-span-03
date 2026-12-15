@@ -488,23 +488,28 @@ in; the user's own live in the database, per install (every user of the install 
   `driveway`, `yard`, `shop-office`), then the user's own by name. Each is `{id, name, description,
   builtin, asks: [{question, spec, preview, suggests_alert}], created_at, updated_at}`; the dates are
   null for a built-in one. At most `OPENSPAN03_MAX_CAMERA_TEMPLATES` (default 100) own ones exist, so
-  the list is one page. `GET /camera-templates/{id}`: one; unknown id: 404 `resource.not_found`.
+  the list is one page. A stored row that this release can no longer read is skipped and logged (it can still be
+  deleted), so the list always answers. `GET /camera-templates/{id}`: one; unknown id: 404 `resource.not_found`.
 - `POST /camera-templates` `{name, description?, asks: [{question, spec?}]}` (201): make one. `name`
   1 to 80 characters, `description` at most 500, 1 to 12 asks, each question 1 to 500 characters and
   each `spec` a full ask spec (as `POST /asks/compile` returns it, with `localize` and `alert` if
-  wanted); a question without a `spec` is compiled now. Names are unique per install, ignoring case
-  and spacing, and may not be a built-in name: 409 `resource.conflict`. More than the cap: 409
+  wanted); a question without a `spec` is compiled now (after the name and the cap are checked). Names are unique per
+  install, ignoring case, spacing, look-alike forms of a character (Unicode NFKC) and invisible characters, and may
+  not be a built-in name: 409 `resource.conflict`. More than the cap: 409
   `limit.camera_templates`. Invalid: 422 `request.invalid`.
 - `PATCH /camera-templates/{id}` `{name?, description?, asks?}`: `asks` replaces the whole list. A
   built-in template: 403 `camera_template.builtin`. `DELETE /camera-templates/{id}` (204): same
   403 for a built-in one. Streams made from a template keep their asks.
-- `POST /camera-templates/{id}/apply` (201): use a template. Either `{uri, name, asks?}` makes a new
+- `POST /camera-templates/{id}/apply` (201): use a template. Either `{uri, name, asks?, if_updated_at?}` makes a new
   stream (kind from the link: `rtsp` for rtsp:// and rtsps://, `http` for http(s)://, YouTube Live
   and webcam pages included; the same link checks and URL policy as `POST /streams`; **not
   started**), or `{stream_id, asks?}` adds the asks to that stream, skipping any whose wording (case,
   spacing and a closing question mark aside) it already asks. `asks` picks which to use:
   `[{index, alert?}]`, default all; a suggested alert rule is kept only for an ask listed with
-  `alert: true`. Answer: `{stream, created_stream, added: [ask], skipped: [question]}`.
+  `alert: true`. `name` is stored as typed (1 to 200 characters, as `POST /streams`); the stream is made by the same
+  code as `POST /streams`. `if_updated_at` is the template's `updated_at` as the caller saw it: if the template was
+  changed since, nothing is made (409 `resource.conflict`); a built-in template has none and is not checked.
+  Answer: `{stream, created_stream, added: [ask], skipped: [question]}`.
   All in one transaction: a refused link, a name in use (409 `resource.conflict`), the stream
   limit (409 `limit.streams`) or too many asks for the stream (409 `limit.asks`, naming how many
   it has and how many the template adds) leaves nothing behind.
