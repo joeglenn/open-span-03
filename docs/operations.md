@@ -403,7 +403,7 @@ the System page says it. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it that way. 
 [upgrade.md](upgrade.md).
 
 **Readers of a trimmed run.** The run's status and `GET /runs/{id}` give `kept_from_ms` and
-`kept_from` (where its kept history starts); the Watch view's timeline starts there and says
+`kept_from` (where its kept history starts); the Watch view does not seek before it and says
 "History before ... was removed by retention". Notes and alerts that cite a removed event keep
 their text; the link to the event answers 404.
 
