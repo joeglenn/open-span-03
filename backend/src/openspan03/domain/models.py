@@ -241,6 +241,11 @@ class Stream(_Frozen):
     uri: str | None = Field(default=None, repr=False)
     cadence_preset: str = "balanced"
     retention_days: Annotated[int, Field(ge=1)] | None = None  # None: keep forever
+    # A cooling-off after the setting was shortened (domain.retention.next_hold): until
+    # `retention_hold_until` removal keeps working with `retention_held_days` (None: everything kept)
+    # and only counts what the new setting would remove.
+    retention_held_days: int | None = None
+    retention_hold_until: AwareDatetime | None = None
     schedule: dict[str, Any] | None = None
     # "high": the stream's fast-model asks go to the high-detail server (more image
     # tokens) when the install has one; "standard" is the default fast server.

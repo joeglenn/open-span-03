@@ -56,6 +56,7 @@ from openspan03.clock import Clock
 from openspan03.config import Settings
 from openspan03.domain.frame_side import FRAME_SIDE_STEPS, is_step
 from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind, Upload, new_id
+from openspan03.domain.retention import hold_update
 from openspan03.errors import (
     Conflict,
     FrameSizeInvalid,
@@ -266,6 +267,8 @@ def stream_out(
         has_uri=bool(stream.uri),
         cadence_preset=stream.cadence_preset,
         retention_days=stream.retention_days,
+        retention_hold_until=stream.retention_hold_until,
+        retention_held_days=stream.retention_held_days if stream.retention_hold_until else None,
         schedule=stream.schedule,
         created_at=stream.created_at,
         upload=upload_out(upload) if upload is not None else None,
@@ -603,6 +606,8 @@ async def update_stream(
     policy: StreamPolicy,
     links: Links,
     streams: Streams,
+    settings: AppSettings,
+    clock: AppClock,
 ) -> StreamOut:
     """Rename or edit a stream. A running stream keeps its source until the next start;
     `detail` is the exception: it applies to a running stream from its next beats, without
@@ -615,6 +620,10 @@ async def update_stream(
         if any(changes.get(key, "") is None for key in ("name", "cadence_preset", "detail")):
             raise ValidationFailed("name, cadence_preset and detail cannot be null")
         check_frame_side(changes.get("frame_max_side"))
+        if "retention_days" in changes:  # a shortened setting waits (cooling-off): domain.retention
+            changes |= hold_update(
+                stream, changes["retention_days"], clock.now(), settings.retention_grace_hours
+            )
         if "uri" in changes:
             if stream.kind is StreamKind.FILE:
                 raise ValidationFailed("the video of a file stream cannot change")

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from openspan03.adapters.persistence.fake import InMemoryStore, Tables
 from openspan03.adapters.persistence.memory_repo import partition_bounds
@@ -23,7 +23,7 @@ from openspan03.domain.memory import (
     window_floor,
 )
 from openspan03.domain.models import Decision, FrameRecord, MemoryNote
-from openspan03.domain.retention import RunTrim
+from openspan03.domain.retention import RunTrim, allows
 from openspan03.errors import NotFound
 from openspan03.ports.memory import (
     ExpiredNotes,
@@ -221,9 +221,25 @@ class InMemoryMemoryRepository:
 
     # --- retention ----------------------------------------------------------------------
 
+    def _allows(self, stream_id: str, before: datetime, now: datetime) -> bool:
+        """The check the SQL statements make themselves (retention_sql.STREAM_ALLOWS)."""
+        stream = self._t["streams"].get(stream_id)
+        return stream is not None and allows(stream, before, now)
+
     async def expire_scene_notes(
-        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+        self,
+        before: datetime,
+        *,
+        limit: int,
+        stream_id: str | None = None,
+        dry_run: bool = False,
+        now: datetime | None = None,
     ) -> ExpiredNotes:
+        if stream_id is not None and not dry_run:
+            if now is None:
+                raise ValueError("a stream's notes are removed with `now`: the statement checks its setting")
+            if not self._allows(stream_id, before, now):
+                return ExpiredNotes(deleted=0)
         live = self._live()
         covered = {(n.stream_id, n.wall_start) for n in live if n.level == NoteLevel.TEN_MINUTES}
         doomed = sorted(
@@ -264,14 +280,14 @@ class InMemoryMemoryRepository:
         used |= {n.keyframe_id for n in self._t["notes"].values() if n.keyframe_id}
         return {f.path for fid, f in frames.items() if fid in used and f.path in wanted}
 
-    async def runs_past_retention(self, now: datetime) -> list[str]:
-        days = {s.id: s.retention_days for s in self._t["streams"].values()}
-        out = []
-        for run in self._t["runs"].values():
-            keep = days.get(run.stream_id)
-            if keep is not None and run.ended_at is not None and run.ended_at < now - timedelta(days=keep):
-                out.append(run.id)
-        return sorted(out)
+    async def runs_past_retention(self, stream_id: str, *, before: datetime, now: datetime) -> list[str]:
+        if not self._allows(stream_id, before, now):
+            return []
+        return sorted(
+            r.id
+            for r in self._t["runs"].values()
+            if r.stream_id == stream_id and r.ended_at is not None and r.ended_at < before
+        )
 
     async def stream_retention(self) -> list[tuple[str, int | None]]:
         return sorted((s.id, s.retention_days) for s in self._t["streams"].values())
@@ -300,7 +316,9 @@ class InMemoryMemoryRepository:
                 del self._t["decisions"][key]
         self._mark(gone)
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
+    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
+        if not self._allows(stream_id, before, now):
+            return 0
         runs = {r.id for r in self._t["runs"].values() if getattr(r, "stream_id", None) == stream_id}
         doomed = sorted(
             (

@@ -155,6 +155,7 @@ class SqlStreams(_Repo):
     async def _to_row(self, s: Stream) -> dict[str, Any]:
         row = s.model_dump(mode="json", exclude={"uri"})
         row["created_at"] = s.created_at
+        row["retention_hold_until"] = s.retention_hold_until
         row["uri_encrypted"] = None if s.uri is None else await self._uow.box.aencrypt(s.uri)
         return row
 

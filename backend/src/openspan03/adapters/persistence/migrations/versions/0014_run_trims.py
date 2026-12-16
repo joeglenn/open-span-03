@@ -39,6 +39,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("run_id", name="pk_run_trims"),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], name="fk_run_trims_run_id_runs", ondelete="CASCADE"),
     )
+    # The cooling-off after a stream's retention was shortened (domain.retention.next_hold).
+    op.add_column("streams", sa.Column("retention_held_days", sa.Integer, nullable=True))
+    op.add_column("streams", sa.Column("retention_hold_until", _TS, nullable=True))
     # The newest standing change of each ask and state is kept: retention probes this index once
     # per candidate event instead of sorting every event of the stream.
     op.create_index(
@@ -51,4 +54,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_events_standing", table_name="events")
+    op.drop_column("streams", "retention_hold_until")
+    op.drop_column("streams", "retention_held_days")
     op.drop_table("run_trims")

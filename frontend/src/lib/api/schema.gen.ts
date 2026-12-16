@@ -3035,6 +3035,16 @@ export interface components {
             name: string;
             /** Retention Days */
             retention_days: number | null;
+            /**
+             * Retention Held Days
+             * @description The setting removal keeps using during the cooling-off (null: everything kept).
+             */
+            retention_held_days?: number | null;
+            /**
+             * Retention Hold Until
+             * @description The cooling-off after `retention_days` was shortened (or set where it was empty): until this time nothing more is removed than `retention_held_days` allows (null: nothing), and what the new setting would remove is only counted and logged; changing the setting back to `retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in the past: the cooling-off is over (docs/operations.md, Retention).
+             */
+            retention_hold_until?: string | null;
             schedule: components["schemas"]["MonitorSchedule"];
             /** Stream Id */
             stream_id: string;
@@ -3455,8 +3465,20 @@ export interface components {
              * @description The last pass stopped at its limits: the next one goes on.
              */
             backlog: boolean;
+            /**
+             * Cooling Off Hours
+             * @description How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).
+             * @default 24
+             */
+            cooling_off_hours: number;
             /** Dry Run */
             dry_run: boolean;
+            /**
+             * Dry Run Setting
+             * @description OPENSPAN03_RETENTION_DRY_RUN is on: removal only ever counts.
+             * @default false
+             */
+            dry_run_setting: boolean;
             /** Grace Until */
             grace_until?: string | null;
             /**
@@ -3468,6 +3490,11 @@ export interface components {
             last_at?: string | null;
             /** Passes */
             passes: number;
+            /**
+             * Paused Until
+             * @description Removal is paused until this time: the clock jumped forward (docs/operations.md, Retention).
+             */
+            paused_until?: string | null;
             /**
              * Removed
              * @description Rows per kind removed since the start, and `files`.
@@ -3840,6 +3867,16 @@ export interface components {
             name: string;
             /** Retention Days */
             retention_days: number | null;
+            /**
+             * Retention Held Days
+             * @description The setting removal keeps using during the cooling-off (null: everything kept).
+             */
+            retention_held_days?: number | null;
+            /**
+             * Retention Hold Until
+             * @description The cooling-off after `retention_days` was shortened (or set where it was empty): until this time nothing more is removed than `retention_held_days` allows (null: nothing), and what the new setting would remove is only counted and logged; changing the setting back to `retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in the past: the cooling-off is over (docs/operations.md, Retention).
+             */
+            retention_hold_until?: string | null;
             /** Schedule */
             schedule: {
                 [key: string]: unknown;
@@ -4079,9 +4116,14 @@ export interface components {
             per_day_bytes: number | null;
             /**
              * Retention Days
-             * @description The stream's retention; null: it keeps everything.
+             * @description The stream's retention now; null: it keeps everything.
              */
             retention_days: number | null;
+            /**
+             * Retention Hold Until
+             * @description Its cooling-off after the setting was shortened, as on the stream (a past time: over).
+             */
+            retention_hold_until?: string | null;
             /** Stream Id */
             stream_id: string;
             /** Total Bytes */

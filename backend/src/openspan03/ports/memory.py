@@ -156,21 +156,29 @@ class MemoryRepository(Protocol):
         ...
 
     async def expire_scene_notes(
-        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+        self,
+        before: datetime,
+        *,
+        limit: int,
+        stream_id: str | None = None,
+        dry_run: bool = False,
+        now: datetime | None = None,
     ) -> ExpiredNotes:
         """Delete up to `limit` scene notes older than `before` whose 10-minute window has
-        a rollup (`stream_id`: only that stream's). Keyframes no other note or event references
-        are deleted too; their frame store keys come back so the caller unpins (removes) the
-        files. `dry_run`: count the notes that would go, change nothing."""
+        a rollup (`stream_id`: only that stream's, and only while its own setting allows `before`
+        at `now`, which is then required). Keyframes no other note or event references are
+        deleted too; their frame store keys come back so the caller unpins (removes) the files.
+        `dry_run`: count the notes that would go, change nothing."""
         ...
 
     async def referenced_frame_paths(self, paths: Sequence[str]) -> set[str]:
         """Of these frame keys, the ones an event (so an alert) or a note's keyframe points to."""
         ...
 
-    async def runs_past_retention(self, now: datetime) -> list[str]:
-        """Ids of runs of streams with a `retention_days` that ended more than that many days
-        before `now`. A run without an end (active, or cut off by a crash) is never listed."""
+    async def runs_past_retention(self, stream_id: str, *, before: datetime, now: datetime) -> list[str]:
+        """Ids of the stream's runs that ended before `before` (the cutoff retention may use now:
+        services.retention_plan). A run without an end (active, or cut off by a crash) is never
+        listed, nor is any run of a stream whose own setting does not allow `before` at `now`."""
         ...
 
     async def stream_retention(self) -> list[tuple[str, int | None]]:
@@ -183,9 +191,10 @@ class MemoryRepository(Protocol):
 
     async def drop_decision_partition(self, name: str) -> None: ...
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
+    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
         """Delete up to `limit` decisions of the stream's runs with wall_time < before, oldest
-        first; in the same transaction each run's mark (domain.retention) moves up to the newest
+        first, only while the stream's own setting allows `before` at `now` (it checks the row
+        itself); in the same transaction each run's mark (domain.retention) moves up to the newest
         decision deleted from it. Dropping a partition moves the marks the same way."""
         ...
 

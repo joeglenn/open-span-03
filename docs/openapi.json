@@ -3954,6 +3954,31 @@
             ],
             "title": "Retention Days"
           },
+          "retention_held_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting removal keeps using during the cooling-off (null: everything kept).",
+            "title": "Retention Held Days"
+          },
+          "retention_hold_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cooling-off after `retention_days` was shortened (or set where it was empty): until this time nothing more is removed than `retention_held_days` allows (null: nothing), and what the new setting would remove is only counted and logged; changing the setting back to `retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in the past: the cooling-off is over (docs/operations.md, Retention).",
+            "title": "Retention Hold Until"
+          },
           "schedule": {
             "$ref": "#/components/schemas/MonitorSchedule"
           },
@@ -5047,8 +5072,20 @@
             "title": "Backlog",
             "type": "boolean"
           },
+          "cooling_off_hours": {
+            "default": 24.0,
+            "description": "How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).",
+            "title": "Cooling Off Hours",
+            "type": "number"
+          },
           "dry_run": {
             "title": "Dry Run",
+            "type": "boolean"
+          },
+          "dry_run_setting": {
+            "default": false,
+            "description": "OPENSPAN03_RETENTION_DRY_RUN is on: removal only ever counts.",
+            "title": "Dry Run Setting",
             "type": "boolean"
           },
           "grace_until": {
@@ -5087,6 +5124,19 @@
           "passes": {
             "title": "Passes",
             "type": "integer"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Removal is paused until this time: the clock jumped forward (docs/operations.md, Retention).",
+            "title": "Paused Until"
           },
           "removed": {
             "additionalProperties": {
@@ -5872,6 +5922,31 @@
             ],
             "title": "Retention Days"
           },
+          "retention_held_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting removal keeps using during the cooling-off (null: everything kept).",
+            "title": "Retention Held Days"
+          },
+          "retention_hold_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cooling-off after `retention_days` was shortened (or set where it was empty): until this time nothing more is removed than `retention_held_days` allows (null: nothing), and what the new setting would remove is only counted and logged; changing the setting back to `retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in the past: the cooling-off is over (docs/operations.md, Retention).",
+            "title": "Retention Hold Until"
+          },
           "schedule": {
             "anyOf": [
               {
@@ -6362,8 +6437,21 @@
                 "type": "null"
               }
             ],
-            "description": "The stream's retention; null: it keeps everything.",
+            "description": "The stream's retention now; null: it keeps everything.",
             "title": "Retention Days"
+          },
+          "retention_hold_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its cooling-off after the setting was shortened, as on the stream (a past time: over).",
+            "title": "Retention Hold Until"
           },
           "stream_id": {
             "title": "Stream Id",

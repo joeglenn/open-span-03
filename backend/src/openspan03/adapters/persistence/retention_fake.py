@@ -6,12 +6,20 @@ It reads and writes the InMemoryStore's committed tables (like memory_fake); wri
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from openspan03.adapters.persistence.fake import InMemoryStore, Tables
 from openspan03.domain.models import Decision, Event, EventKind, FrameRecord, Localization, Run
-from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun, event_is_kept, is_standing
+from openspan03.domain.retention import (
+    MAX_RETENTION_DAYS,
+    RunTrim,
+    TrimBatch,
+    TrimRun,
+    allows,
+    event_is_kept,
+    is_standing,
+)
 from openspan03.ports.retention import CountedTable, RunInfo, TableSize
 
 
@@ -43,7 +51,14 @@ class InMemoryRetentionRepository:
 
     # --- marks --------------------------------------------------------------------------
 
-    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime) -> int:
+    def _allows(self, stream_id: str, before: datetime, now: datetime) -> bool:
+        """The check the SQL statements make themselves (retention_sql.STREAM_ALLOWS)."""
+        stream = self._t["streams"].get(stream_id)
+        return stream is not None and allows(stream, before, now)
+
+    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime, now: datetime) -> int:
+        if not self._allows(stream_id, before, now):
+            return 0
         moved = 0
         for run_id in self._runs(stream_id):
             mark: RunTrim | None = self._t["run_trims"].get(run_id)
@@ -69,12 +84,18 @@ class InMemoryRetentionRepository:
             whole = run.ended_at is not None and run.ended_at < before
             if whole or (mark is not None and mark.trimmed_to_at < before):
                 candidate = TrimRun(run.id, whole, mark.trimmed_to_ms if mark else None)
-                # only runs a batch would find something in (the same rule as the SQL)
+                # only runs a batch would find something in (the same rule as the SQL; a probe, so
+                # with a `now` any setting allows `before` at)
+                probe = before + timedelta(days=MAX_RETENTION_DAYS)
                 ev = (
-                    await self.trim_events(stream_id, candidate, before=before, limit=1, dry_run=True)
+                    await self.trim_events(
+                        stream_id, candidate, before=before, now=probe, limit=1, dry_run=True
+                    )
                 ).count
                 locs = (
-                    await self.trim_localizations(stream_id, candidate, before=before, limit=1, dry_run=True)
+                    await self.trim_localizations(
+                        stream_id, candidate, before=before, now=probe, limit=1, dry_run=True
+                    )
                 ).count
                 if ev or locs:
                     out.append(TrimRun(run.id, whole, candidate.trimmed_to_ms, bool(ev), bool(locs)))
@@ -121,11 +142,12 @@ class InMemoryRetentionRepository:
         run: TrimRun,
         *,
         before: datetime,
+        now: datetime,
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
         row = self._runs(stream_id).get(run.run_id)
-        if row is None or limit <= 0:
+        if row is None or limit <= 0 or not self._allows(stream_id, before, now):
             return TrimBatch(0)
         newest = self._newest_standing(stream_id)
         mark: RunTrim | None = self._t["run_trims"].get(row.id)
@@ -151,10 +173,17 @@ class InMemoryRetentionRepository:
         return TrimBatch(self._take("events", [e.id for e in doomed[:limit]], dry_run=dry_run))
 
     async def trim_localizations(
-        self, stream_id: str, run: TrimRun, *, before: datetime, limit: int, dry_run: bool = False
+        self,
+        stream_id: str,
+        run: TrimRun,
+        *,
+        before: datetime,
+        now: datetime,
+        limit: int,
+        dry_run: bool = False,
     ) -> TrimBatch:
         row = self._runs(stream_id).get(run.run_id)
-        if row is None or limit <= 0:
+        if row is None or limit <= 0 or not self._allows(stream_id, before, now):
             return TrimBatch(0)
         mark: RunTrim | None = self._t["run_trims"].get(row.id)
         doomed: list[Localization] = [
@@ -167,10 +196,13 @@ class InMemoryRetentionRepository:
         return TrimBatch(self._take("localizations", [x.id for x in doomed[:limit]], dry_run=dry_run))
 
     async def trim_frames(
-        self, stream_id: str, *, before: datetime, limit: int, dry_run: bool = False
+        self, stream_id: str, *, before: datetime, now: datetime, limit: int, dry_run: bool = False
     ) -> TrimBatch:
-        if limit <= 0:
+        if limit <= 0 or not self._allows(stream_id, before, now):
             return TrimBatch(0)
+        return self._frames(stream_id, before=before, limit=limit, dry_run=dry_run)
+
+    def _frames(self, stream_id: str, *, before: datetime, limit: int, dry_run: bool) -> TrimBatch:
         runs = self._runs(stream_id)
         used = {e.frame_id for e in self._t["events"].values() if e.frame_id}
         used |= {n.keyframe_id for n in self._t["notes"].values() if n.keyframe_id}
@@ -184,6 +216,58 @@ class InMemoryRetentionRepository:
         )[:limit]
         count = self._take("frames", [f.id for f in doomed], dry_run=dry_run)
         return TrimBatch(count, [] if dry_run else sorted((f.run_id, f.path) for f in doomed))
+
+    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
+        runs = self._runs(stream_id)
+        out = {
+            "decisions": sum(
+                1
+                for d in self._t["decisions"].values()
+                if isinstance(d, Decision) and d.run_id in runs and d.wall_time < before
+            )
+        }
+        newest = self._newest_standing(stream_id)
+        events = locs = 0
+        for run in runs.values():
+            whole = run.ended_at is not None and run.ended_at < before
+            stored: RunTrim | None = self._t["run_trims"].get(run.id)
+            by_frames = [
+                f.t_media_ms
+                for f in self._t["frames"].values()
+                if f.run_id == run.id and f.wall_time < before
+            ]
+            estimate = (
+                max(by_frames) if by_frames else int((before - run.started_at) / timedelta(milliseconds=1))
+            )
+            mark = max(stored.trimmed_to_ms if stored else -1, estimate)
+            for e in self._t["events"].values():
+                if e.run_id != run.id or event_is_kept(e, e.id not in newest):
+                    continue
+                end = e.end_ms if e.end_ms is not None else e.start_ms
+                open_ = e.kind is EventKind.STATE_CHANGE and e.end_ms is None and e.confirmed is not False
+                if whole or (end <= mark and not open_):
+                    events += 1
+            locs += sum(
+                1
+                for x in self._t["localizations"].values()
+                if x.run_id == run.id and (whole or x.t_media_ms <= mark)
+            )
+        out["events"], out["localizations"] = events, locs
+        out["frames"] = self._frames(stream_id, before=before, limit=cap, dry_run=True).count
+        return {k: min(v, cap) for k, v in out.items()}
+
+    async def newest_data(self) -> dict[str, datetime]:
+        streams = {r.id: r.stream_id for r in self._t["runs"].values()}
+        out: dict[str, datetime] = {}
+        rows: list[Decision | FrameRecord] = [
+            *(d for d in self._t["decisions"].values() if isinstance(d, Decision)),
+            *self._t["frames"].values(),
+        ]
+        for x in rows:
+            sid = streams.get(x.run_id)
+            if sid is not None and (sid not in out or x.wall_time > out[sid]):
+                out[sid] = x.wall_time
+        return out
 
     async def existing_frame_keys(self, keys: Sequence[str]) -> set[str]:
         wanted = set(keys)

@@ -46,7 +46,7 @@ class TableSize:
 class RetentionRepository(Protocol):
     # --- the mark where a run's kept history starts ---------------------------------------
 
-    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime) -> int:
+    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime, now: datetime) -> int:
         """Move each run's mark of this stream up to its newest kept frame older than `before`
         (never back); returns the runs whose mark moved. Kept frames carry their wall time, so
         this also gives a mark to runs whose old decisions went before the mark existed."""
@@ -65,6 +65,9 @@ class RetentionRepository(Protocol):
         ...
 
     # --- deletes, one bounded statement each ------------------------------------------------
+    # Every deleting (or mark-writing) statement checks the stream's own row as well (S1): it
+    # removes nothing unless the stream still keeps a retention that allows `before` at `now`
+    # (domain.retention.allows; adapters/persistence/retention_sql.STREAM_ALLOWS).
 
     async def trim_events(
         self,
@@ -72,6 +75,7 @@ class RetentionRepository(Protocol):
         run: TrimRun,
         *,
         before: datetime,
+        now: datetime,
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
@@ -83,14 +87,32 @@ class RetentionRepository(Protocol):
         ...
 
     async def trim_localizations(
-        self, stream_id: str, run: TrimRun, *, before: datetime, limit: int, dry_run: bool = False
+        self,
+        stream_id: str,
+        run: TrimRun,
+        *,
+        before: datetime,
+        now: datetime,
+        limit: int,
+        dry_run: bool = False,
     ) -> TrimBatch: ...
 
     async def trim_frames(
-        self, stream_id: str, *, before: datetime, limit: int, dry_run: bool = False
+        self, stream_id: str, *, before: datetime, now: datetime, limit: int, dry_run: bool = False
     ) -> TrimBatch:
         """Kept-frame rows of the stream's runs with a wall time before `before` that no event and
         no note points to any more; `files` are their store keys, to remove after the rows."""
+        ...
+
+    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
+        """What retention would remove of the stream with the cutoff `before`, per kind
+        (decisions, events, localizations, frames), each counted up to `cap`; nothing is written.
+        A run without a mark is counted up to the newest kept frame older than `before` (where
+        its mark would be). Kept frames whose event would go in the same pass are not counted."""
+        ...
+
+    async def newest_data(self) -> dict[str, datetime]:
+        """Per stream, the wall time of its newest decision or kept frame (of its three newest runs)."""
         ...
 
     async def existing_frame_keys(self, keys: Sequence[str]) -> set[str]:

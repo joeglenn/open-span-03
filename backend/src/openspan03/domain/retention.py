@@ -26,21 +26,92 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
 
-from openspan03.domain.models import Event, EventKind
+from openspan03.domain.models import Event, EventKind, Stream
 
 MIN_RETENTION_DAYS = 1  # the floor: never below the low-disk pass's 24 h or an ask's window
+MAX_RETENTION_DAYS = 36500  # the API's ceiling; a larger value in a row is read as this
 GRACE_SETTING_KEY = "retention.live_since"  # when this version first ran (settings table)
+CLOCK_HOLD_KEY = "retention.clock_hold_until"  # retention paused after the clock jumped (settings)
+LAST_PASS_SETTING = "retention.last_pass"  # noqa: S105  # a settings key, not a secret; the last pass's time and cutoff per stream (settings)
+NEWEST_KEPT = timedelta(hours=24)  # a stream's newest day of data is kept, whatever the clock says
+CLOCK_HOLD = timedelta(hours=24)  # after a clock jump: removal waits this long on a steady clock
 
 TrimKind = Literal["events", "localizations", "frames", "notes"]
 TRIM_KINDS: tuple[TrimKind, ...] = ("notes", "events", "localizations", "frames")
 
 
-def retention_cutoff(retention_days: int | None, now: datetime) -> datetime | None:
-    """Data of a stream older than this goes; None: the stream keeps everything. A setting under
-    the floor (the API refuses it, an old row might hold one) is raised to the floor, never used."""
+def clamp_days(retention_days: int | None) -> int | None:
+    """A stored setting as retention reads it: under the floor raised to it, over the ceiling
+    lowered to it (a value the API refuses can only come from an old or hand-edited row; a huge one
+    must not make every pass fail)."""
     if retention_days is None:
         return None
-    return now - timedelta(days=max(int(retention_days), MIN_RETENTION_DAYS))
+    return min(max(int(retention_days), MIN_RETENTION_DAYS), MAX_RETENTION_DAYS)
+
+
+def retention_cutoff(retention_days: int | None, now: datetime) -> datetime | None:
+    """Data of a stream older than this goes; None: the stream keeps everything."""
+    days = clamp_days(retention_days)
+    return None if days is None else now - timedelta(days=days)
+
+
+def hold_active(hold_until: datetime | None, now: datetime) -> bool:
+    return hold_until is not None and now < hold_until
+
+
+def effective_days(
+    retention_days: int | None, held_days: int | None, hold_until: datetime | None, now: datetime
+) -> int | None:
+    """The days removal works with now. During a cooling-off (a shortened setting, `hold_until`)
+    removal keeps going at the setting it had before (`held_days`; None: it kept everything, so
+    nothing goes), never shorter than the new one."""
+    days = clamp_days(retention_days)
+    if days is None or not hold_active(hold_until, now):
+        return days
+    held = clamp_days(held_days)
+    return None if held is None else max(held, days)
+
+
+def removal_cutoff(
+    retention_days: int | None, held_days: int | None, hold_until: datetime | None, now: datetime
+) -> datetime | None:
+    """The cutoff removal may use now for a stream (its setting, its cooling-off): the bound every
+    delete statement also checks itself against the stream's row (adapters/persistence)."""
+    return retention_cutoff(effective_days(retention_days, held_days, hold_until, now), now)
+
+
+def allows(stream: Stream, before: datetime, now: datetime) -> bool:
+    """The check each deleting statement makes against the stream's own row (S1; the SQL is
+    adapters/persistence/retention_sql.STREAM_ALLOWS): its setting allows the cutoff `before` now."""
+    cut = removal_cutoff(stream.retention_days, stream.retention_held_days, stream.retention_hold_until, now)
+    return cut is not None and before <= cut
+
+
+def shortens(before: int | None, after: int | None) -> bool:
+    """True when `after` keeps less history than `before` (a number after none, or fewer days)."""
+    if after is None:
+        return False
+    return before is None or clamp_days(after) < clamp_days(before)  # type: ignore[operator]
+
+
+def next_hold(
+    *,
+    old_days: int | None,
+    held_days: int | None,
+    hold_until: datetime | None,
+    new_days: int | None,
+    now: datetime,
+    cooling_off_hours: float,
+) -> tuple[int | None, datetime | None]:
+    """The cooling-off after a change of a stream's setting: (held_days, hold_until), or (None,
+    None) for none. Shortening it (or setting a number where there was none) only counts and logs
+    what would go for `cooling_off_hours`; removal keeps the previous setting meanwhile. Compared
+    with the setting removal works with now (the held one during a cooling-off): a change still
+    shorter than that starts the period again; raising it to that or more, or clearing it, ends it."""
+    reference = held_days if hold_active(hold_until, now) else old_days
+    if cooling_off_hours <= 0 or not shortens(reference, new_days):
+        return None, None
+    return reference, now + timedelta(hours=cooling_off_hours)
 
 
 def note_cutoff(note_days: int, retention_days: int | None, now: datetime) -> datetime:
@@ -57,6 +128,31 @@ def in_grace(since: datetime | None, grace_hours: float, now: datetime) -> bool:
     if grace_hours <= 0:
         return False
     return since is None or now < since + timedelta(hours=grace_hours)
+
+
+def hold_update(
+    stream: Stream, new_days: int | None, now: datetime, cooling_off_hours: float
+) -> dict[str, object]:
+    """The fields of `stream` that change with a new `retention_days` (a PATCH of the stream or its
+    monitor): the setting and its cooling-off. The same value again changes nothing."""
+    if new_days == stream.retention_days:
+        return {}
+    held, until = next_hold(
+        old_days=stream.retention_days,
+        held_days=stream.retention_held_days,
+        hold_until=stream.retention_hold_until,
+        new_days=new_days,
+        now=now,
+        cooling_off_hours=cooling_off_hours,
+    )
+    return {"retention_days": new_days, "retention_held_days": held, "retention_hold_until": until}
+
+
+def active_hold(stream: Stream, now: datetime) -> tuple[int | None, datetime | None]:
+    """(held days, until) of the stream's cooling-off while it lasts, else (None, None)."""
+    if hold_active(stream.retention_hold_until, now):
+        return stream.retention_held_days, stream.retention_hold_until
+    return None, None
 
 
 def is_standing(event: Event) -> bool:

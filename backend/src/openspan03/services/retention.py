@@ -61,18 +61,17 @@ from openspan03.domain.memory import (
 )
 from openspan03.domain.models import new_id
 from openspan03.domain.retention import (
-    GRACE_SETTING_KEY,
     StreamTrimReport,
     TrimBatch,
     TrimRun,
-    in_grace,
+    clamp_days,
     note_cutoff,
-    retention_cutoff,
 )
 from openspan03.errors import InferenceError, NotFound
 from openspan03.ports.retention import RetentionRepository
 from openspan03.ports.storage import parse_frame_key
 from openspan03.services.memory import NOTES_TOPIC, MemoryDeps, notes_topic
+from openspan03.services.retention_plan import RetentionPlan, RetentionPlanner
 from openspan03.services.stream_runtime import DEEP
 
 _log = logging.getLogger(__name__)
@@ -136,6 +135,7 @@ class RetentionStats:
     would_remove: dict[str, int] = field(default_factory=dict)  # the last dry pass, kind -> rows
     dry_run: bool = False  # the last pass only reported
     grace_until: datetime | None = None
+    paused_until: datetime | None = None  # removal paused after a clock jump (services.retention_plan)
     backlog: bool = False  # the last pass stopped at its limits: more is waiting
     last_at: datetime | None = None
     last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
@@ -148,14 +148,24 @@ class MemoryMaintenance:
         config: MaintenanceConfig | None = None,
         *,
         retention: RetentionRepository | None = None,
+        planner: RetentionPlanner | None = None,
     ) -> None:
         self._deps = deps
         self.config = config or MaintenanceConfig()
         self._retention = retention
+        if planner is None and retention is not None and deps.store is not None:
+            planner = RetentionPlanner(
+                deps.store,
+                retention,
+                deps.clock,
+                grace_hours=self.config.grace_hours,
+                dry_run=self.config.dry_run,
+                slack_s=3 * self.config.interval_s + 3600.0,
+            )
+        self._planner = planner
         self.passes = 0
         self.last: MaintenanceReport | None = None
         self.retention_stats = RetentionStats()
-        self._since: datetime | None = None  # when this version first ran (the grace period)
 
     async def run(self, *, rounds: int | None = None) -> None:
         """A pass every `interval_s` on the clock, until cancelled (or `rounds` passes).
@@ -174,12 +184,14 @@ class MemoryMaintenance:
     async def run_once(self) -> MaintenanceReport:
         now = self._deps.clock.now()
         report = MaintenanceReport(at=now)
+        plan = await self._planner.plan() if self._planner is not None else None
         rolled_up = await self._rollups(now, report)
-        if rolled_up:
+        paused = plan is not None and plan.clock_hold_until is not None
+        if rolled_up and not paused:
             await self._expire_notes(now, report)
-        await self._expire_decisions(now, report)
-        if self._retention is not None:
-            await self._trim_streams(now, report, self._retention, notes=rolled_up)
+        await self._expire_decisions(now, report, plan)
+        if self._retention is not None and plan is not None:
+            await self._trim_streams(now, report, self._retention, plan, notes=rolled_up)
         self.passes += 1
         self.last = report
         return report
@@ -304,10 +316,16 @@ class MemoryMaintenance:
                 return
         report.complete = False
 
-    async def _expire_decisions(self, now: datetime, report: MaintenanceReport) -> None:
+    async def _expire_decisions(
+        self, now: datetime, report: MaintenanceReport, plan: RetentionPlan | None
+    ) -> None:
         repo = self._deps.repo
-        streams = await repo.stream_retention()
-        cutoffs = {stream_id: decision_cutoff(days, now) for stream_id, days in streams}
+        if plan is not None:  # the cutoff removal may use now (cooling-off, newest day, clock)
+            cutoffs = {s.stream_id: s.remove for s in plan.streams}
+        else:
+            cutoffs = {
+                sid: decision_cutoff(clamp_days(days), now) for sid, days in await repo.stream_retention()
+            }
         partitions = await repo.decision_partitions()
         for name in droppable_partitions(partitions, list(cutoffs.values())):
             await repo.drop_decision_partition(name)
@@ -316,7 +334,9 @@ class MemoryMaintenance:
             if cutoff is None:
                 continue
             for _ in range(self.config.max_batches):
-                deleted = await repo.delete_decisions(stream_id, before=cutoff, limit=self.config.batch)
+                deleted = await repo.delete_decisions(
+                    stream_id, before=cutoff, limit=self.config.batch, now=now
+                )
                 report.decisions_deleted += deleted
                 await asyncio.sleep(0)
                 if deleted < self.config.batch:
@@ -326,62 +346,66 @@ class MemoryMaintenance:
 
     # --- retention of the rest of a stream's history (step 4) ------------------------------------
 
-    async def _grace_since(self, now: datetime) -> datetime | None:
-        """When this version first ran: read from (or, the first time, written to) the settings
-        table, so a restart does not start the grace period again."""
-        if self._since is not None:
-            return self._since
-        store = self._deps.store
-        if store is None:
-            return None
-        async with store.unit_of_work() as uow:
-            raw = await uow.settings.get(GRACE_SETTING_KEY)
-            if isinstance(raw, str):
-                try:
-                    self._since = datetime.fromisoformat(raw)
-                except ValueError:
-                    self._since = None
-            if self._since is None:
-                self._since = now
-                await uow.settings.set(GRACE_SETTING_KEY, now.isoformat())
-                await uow.commit()
-        return self._since
-
     async def _trim_streams(
-        self, now: datetime, report: MaintenanceReport, repo: RetentionRepository, *, notes: bool
+        self,
+        now: datetime,
+        report: MaintenanceReport,
+        repo: RetentionRepository,
+        plan: RetentionPlan,
+        *,
+        notes: bool,
     ) -> None:
-        cfg = self.config
-        since = await self._grace_since(now)
-        dry = cfg.dry_run or in_grace(since, cfg.grace_hours, now)
         stats = self.retention_stats
-        stats.dry_run = dry
-        stats.grace_until = (
-            since + timedelta(hours=cfg.grace_hours) if since and cfg.grace_hours > 0 else None
-        )
+        stats.dry_run = plan.install_dry
+        stats.grace_until = plan.grace_until
+        stats.paused_until = plan.clock_hold_until
         stats.last, stats.backlog = [], False
-        if dry:
-            stats.would_remove = {}
-        for stream_id, days in await self._deps.repo.stream_retention():
-            cutoff = retention_cutoff(days, now)  # the one cutoff every statement below gets
-            if cutoff is None:
+        stats.would_remove = {}
+        cfg = self.config
+        cap = cfg.trim_batch * cfg.trim_max_batches
+        for sp in plan.streams:
+            if sp.target is None:
                 continue  # keeps everything: nothing of this stream is ever touched here
-            trim = StreamTrimReport(stream_id, cutoff, dry)
-            await self._trim_stream(now, trim, repo, days=days, notes=notes)
-            report.trims.append(trim)
-            if trim.more:
-                report.complete = False
-                stats.backlog = True
-            target = stats.would_remove if dry else stats.removed
-            for kind, n in trim.removed.items():
-                target[kind] = target.get(kind, 0) + n
-            if trim.files and not dry:
-                stats.removed["files"] = stats.removed.get("files", 0) + trim.files
-            if trim.total:
-                sentence = trim.sentence()
-                stats.last.append(sentence)
-                _log.info("retention: %s", sentence)
+            if sp.trim is not None:  # the one cutoff every statement below gets
+                trim = StreamTrimReport(sp.stream_id, sp.trim, False)
+                await self._trim_stream(now, trim, repo, days=sp.days, notes=notes)
+                self._record(report, trim)
+            if sp.counting:  # removal waits: say what the setting would remove
+                would = StreamTrimReport(sp.stream_id, sp.target, True)
+                counts = await repo.count_older(sp.stream_id, before=sp.target, cap=cap)
+                if sp.remove is not None and sp.remove >= sp.target:
+                    counts.pop("decisions", None)  # decisions go now (old behaviour)
+                for kind, n in counts.items():
+                    would.add(kind, n)
+                if notes:
+                    notes_before = note_cutoff(cfg.policy.note_days, sp.days, now)
+                    would.add(
+                        "notes",
+                        (
+                            await self._deps.repo.expire_scene_notes(
+                                notes_before, limit=cap, stream_id=sp.stream_id, dry_run=True
+                            )
+                        ).deleted,
+                    )
+                self._record(report, would)
         stats.passes += 1
         stats.last_at = now
+
+    def _record(self, report: MaintenanceReport, trim: StreamTrimReport) -> None:
+        stats = self.retention_stats
+        report.trims.append(trim)
+        if trim.more:
+            report.complete = False
+            stats.backlog = True
+        target = stats.would_remove if trim.dry_run else stats.removed
+        for kind, n in trim.removed.items():
+            target[kind] = target.get(kind, 0) + n
+        if trim.files and not trim.dry_run:
+            stats.removed["files"] = stats.removed.get("files", 0) + trim.files
+        if trim.total:
+            sentence = trim.sentence()
+            stats.last.append(sentence)
+            _log.info("retention: %s", sentence)
 
     async def _pause(self) -> None:
         await asyncio.sleep(self.config.trim_pause_s)  # rate limit: the app keeps answering
@@ -397,37 +421,26 @@ class MemoryMaintenance:
     ) -> None:
         cfg, stream_id, cutoff, dry = self.config, trim.stream_id, trim.cutoff, trim.dry_run
         if self.passes % cfg.frames_mark_every == 0:
-            await repo.advance_trims_from_frames(stream_id, before=cutoff)
-        cap = cfg.trim_batch * cfg.trim_max_batches  # a dry pass counts up to this, once
+            await repo.advance_trims_from_frames(stream_id, before=cutoff, now=now)
         # Scene notes, when this stream keeps fewer days than memory does (and rollups are done).
-        notes_before = note_cutoff(self.config.policy.note_days, days, now)
+        notes_before = min(note_cutoff(self.config.policy.note_days, days, now), cutoff)
         if notes and notes_before > now - timedelta(days=self.config.policy.note_days):
-            if dry:
-                trim.add(
-                    "notes",
-                    (
-                        await self._deps.repo.expire_scene_notes(
-                            notes_before, limit=cap, stream_id=stream_id, dry_run=True
-                        )
-                    ).deleted,
+            for _ in range(cfg.trim_max_batches):
+                expired = await self._deps.repo.expire_scene_notes(
+                    notes_before, limit=cfg.trim_batch, stream_id=stream_id, now=now
                 )
+                trim.add("notes", expired.deleted)
+                trim.files += await self._remove_files([(None, p) for p in expired.frame_paths])
+                if expired.deleted:
+                    await self._pause()
+                if expired.deleted < cfg.trim_batch:
+                    break
             else:
-                for _ in range(cfg.trim_max_batches):
-                    expired = await self._deps.repo.expire_scene_notes(
-                        notes_before, limit=cfg.trim_batch, stream_id=stream_id
-                    )
-                    trim.add("notes", expired.deleted)
-                    trim.files += await self._remove_files([(None, p) for p in expired.frame_paths])
-                    if expired.deleted:
-                        await self._pause()
-                    if expired.deleted < cfg.trim_batch:
-                        break
-                else:
-                    trim.more = True
+                trim.more = True
         # Only the runs with something left to remove (trim_runs checks that in one statement): a
         # run retention has emptied is not visited again, however old the install.
         runs = await repo.trim_runs(stream_id, before=cutoff)
-        target = _Target(repo, stream_id, cutoff, dry)
+        target = _Target(repo, stream_id, cutoff, now, dry)
         # One budget per kind for the whole stream in this pass, shared by its runs.
         budgets = {
             kind: _Budget(cfg.trim_max_batches, cfg.trim_batch * cfg.trim_max_batches) for kind in _RUN_KINDS
@@ -516,17 +529,20 @@ class _Target:
     repo: RetentionRepository
     stream_id: str
     before: datetime
+    now: datetime
     dry: bool
 
     async def events(self, run: TrimRun, limit: int) -> TrimBatch:
         return await self.repo.trim_events(
-            self.stream_id, run, before=self.before, limit=limit, dry_run=self.dry
+            self.stream_id, run, before=self.before, now=self.now, limit=limit, dry_run=self.dry
         )
 
     async def localizations(self, run: TrimRun, limit: int) -> TrimBatch:
         return await self.repo.trim_localizations(
-            self.stream_id, run, before=self.before, limit=limit, dry_run=self.dry
+            self.stream_id, run, before=self.before, now=self.now, limit=limit, dry_run=self.dry
         )
 
     async def frames(self, limit: int) -> TrimBatch:
-        return await self.repo.trim_frames(self.stream_id, before=self.before, limit=limit, dry_run=self.dry)
+        return await self.repo.trim_frames(
+            self.stream_id, before=self.before, now=self.now, limit=limit, dry_run=self.dry
+        )

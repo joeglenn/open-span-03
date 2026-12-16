@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from openspan03.api.deps import AppStore, Links, Monitors, Streams, problem_responses
+from openspan03.api.deps import AppClock, AppSettings, AppStore, Links, Monitors, Streams, problem_responses
 from openspan03.api.routers.streams import (
     StreamKindUnsupported,
     check_frame_side,
@@ -21,6 +21,7 @@ from openspan03.api.routers.streams import (
 )
 from openspan03.api.schemas import HealthNoteOut, MonitorHealthOut, MonitorOut, MonitorUpdateIn
 from openspan03.domain.models import Stream
+from openspan03.domain.retention import hold_update
 from openspan03.errors import ValidationFailed
 from openspan03.ports.repositories import UnitOfWork
 from openspan03.services.links import LinkService
@@ -50,6 +51,8 @@ async def monitor_out(
         schedule=config.schedule,
         cadence_preset=stream.cadence_preset,
         retention_days=stream.retention_days,
+        retention_hold_until=stream.retention_hold_until,
+        retention_held_days=stream.retention_held_days if stream.retention_hold_until else None,
         frame_max_side=stream.frame_max_side,
         frame_side_in_effect=streams.frame_side(stream.frame_max_side).side if streams is not None else 448,
         health=MonitorHealthOut(
@@ -110,6 +113,8 @@ async def update_monitor(
     monitors: Monitors,
     links: Links,
     streams: Streams,
+    settings: AppSettings,
+    clock: AppClock,
 ) -> MonitorOut:
     """Switch the monitor on or off, set its schedule, cadence preset, retention or picture
     size (`frame_max_side`; it applies from the stream's next start)."""
@@ -126,9 +131,13 @@ async def update_monitor(
             schedule=body.schedule if body.schedule is not None else before.schedule,
         )
         update: dict[str, Any] = {"schedule": config.stored()}
-        for key in ("cadence_preset", "retention_days", "frame_max_side"):
+        for key in ("cadence_preset", "frame_max_side"):
             if key in changes:
                 update[key] = changes[key]
+        if "retention_days" in changes:  # a shortened setting waits (cooling-off): domain.retention
+            update |= hold_update(
+                stream, changes["retention_days"], clock.now(), settings.retention_grace_hours
+            )
         stream = stream.model_copy(update=update)
         await uow.streams.update(stream)
         await uow.commit()

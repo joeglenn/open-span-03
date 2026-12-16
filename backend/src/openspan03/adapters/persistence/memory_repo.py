@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from openspan03.adapters.persistence import tables as t
 from openspan03.adapters.persistence.db import DEFAULT_PARTITION, PARTITION_LOCK_KEY
+from openspan03.adapters.persistence.retention_sql import STREAM_ALLOWS
 from openspan03.domain.memory import WINDOW_SECONDS, EmbeddedVector, EmbedderId, Note, NoteLevel
 from openspan03.domain.models import FrameRecord
 from openspan03.errors import DatabaseUnavailable, NotFound
@@ -467,15 +468,24 @@ class SqlMemoryRepository:
     # --- retention ----------------------------------------------------------------------
 
     async def expire_scene_notes(
-        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+        self,
+        before: datetime,
+        *,
+        limit: int,
+        stream_id: str | None = None,
+        dry_run: bool = False,
+        now: datetime | None = None,
     ) -> ExpiredNotes:
         if limit <= 0:
             return ExpiredNotes(deleted=0)
+        if stream_id is not None and now is None and not dry_run:
+            raise ValueError("a stream's notes are removed with `now`: the statement checks its setting")
         doomed = (
             "SELECT n.id, n.keyframe_id FROM memory_notes n "  # noqa: S608  # constant SQL, values bound
             "JOIN memory_note_meta m ON m.note_id = n.id "
             "WHERE m.level = 0 AND m.wall_start < :before "
             + ("AND m.stream_id = :s AND n.stream_id = :s " if stream_id is not None else "")
+            + (f"AND {STREAM_ALLOWS} " if stream_id is not None and not dry_run else "")
             + "AND EXISTS ("
             "SELECT 1 FROM memory_note_meta r WHERE r.stream_id = m.stream_id AND r.level = 1 "
             "AND r.wall_start = date_bin(:span, m.wall_start, :origin)) "
@@ -489,6 +499,7 @@ class SqlMemoryRepository:
         }
         if stream_id is not None:
             params["s"] = stream_id
+            params["now"] = now
         if dry_run:
             async with self._tx() as conn:
                 n = await conn.scalar(text(f"SELECT count(*) FROM ({doomed}) d"), params)  # noqa: S608  # constant SQL
@@ -535,16 +546,14 @@ class SqlMemoryRepository:
             )
             return set(rows.scalars())
 
-    async def runs_past_retention(self, now: datetime) -> list[str]:
+    async def runs_past_retention(self, stream_id: str, *, before: datetime, now: datetime) -> list[str]:
         async with self._tx() as conn:
             rows = await conn.execute(
                 text(
-                    "SELECT r.id FROM runs r JOIN streams s ON s.id = r.stream_id "
-                    "WHERE s.retention_days IS NOT NULL AND r.ended_at IS NOT NULL "
-                    "AND r.ended_at < CAST(:now AS timestamptz) - s.retention_days * interval '1 day' "
-                    "ORDER BY r.id"
+                    "SELECT r.id FROM runs r WHERE r.stream_id = :s AND r.ended_at IS NOT NULL "  # noqa: S608  # constant SQL, values bound
+                    f"AND r.ended_at < :before AND {STREAM_ALLOWS} ORDER BY r.id"
                 ),
-                {"now": now},
+                {"s": stream_id, "before": before, "now": now},
             )
             return list(rows.scalars())
 
@@ -584,7 +593,7 @@ class SqlMemoryRepository:
                 )
             await conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
+    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
         if limit <= 0:
             return 0
         async with self._tx() as conn:
@@ -595,7 +604,7 @@ class SqlMemoryRepository:
                 text(
                     "WITH k AS (SELECT x.run_id, x.ask_id, x.t_media_ms, x.wall_time FROM decisions x "  # noqa: S608  # constant SQL, values bound
                     "JOIN runs r ON r.id = x.run_id WHERE r.stream_id = :s AND x.wall_time < :before "
-                    "ORDER BY x.wall_time LIMIT :limit), "
+                    f"AND {STREAM_ALLOWS} ORDER BY x.wall_time LIMIT :limit), "
                     "gone AS (DELETE FROM decisions d USING k "
                     "WHERE d.run_id = k.run_id AND d.ask_id = k.ask_id AND d.t_media_ms = k.t_media_ms "
                     "AND d.wall_time = k.wall_time RETURNING d.run_id, d.t_media_ms, d.wall_time), "
@@ -604,7 +613,7 @@ class SqlMemoryRepository:
                     f"marked AS ({UPSERT_MARK.format(source='top')} RETURNING 1) "
                     "SELECT count(*) FROM gone"
                 ),
-                {"s": stream_id, "before": before, "limit": limit},
+                {"s": stream_id, "before": before, "limit": limit, "now": now},
             )
             return int(deleted or 0)
 

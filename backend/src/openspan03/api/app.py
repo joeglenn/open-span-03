@@ -89,6 +89,7 @@ from openspan03.services.monitors import MonitorService
 from openspan03.services.preview import PreviewTap
 from openspan03.services.providers import ProviderService
 from openspan03.services.retention import MaintenanceConfig, MemoryMaintenance
+from openspan03.services.retention_plan import RetentionPlanner
 from openspan03.services.source_factory import (
     SourceFactories,
     default_source_factories,
@@ -477,6 +478,7 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
         state.clock,
         active_runs=active_runs,
         retention=retention_repo,
+        planner=_retention_planner(app),
     )
     stack.push_async_callback(
         _cancel, asyncio.create_task(retention.run(), name="openspan03-frame-retention")
@@ -493,6 +495,25 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
     usage = StorageUsage(retention_repo, state.work_store, state.clock, files=disk, heads=heads)
     state.storage_usage = usage
     stack.push_async_callback(_cancel, asyncio.create_task(usage.run(), name="openspan03-storage-usage"))
+
+
+def _retention_planner(app: FastAPI) -> RetentionPlanner:
+    """One planner for the jobs that remove data (the maintenance pass and the frame age pass):
+    they share where each stream may be cut and the clock-jump check (services.retention_plan)."""
+    state = app.state
+    planner: RetentionPlanner | None = getattr(state, "retention_planner", None)
+    if planner is None:
+        settings: Settings = state.settings
+        planner = RetentionPlanner(
+            state.work_store,
+            _retention_repo(state.work_store),
+            state.clock,
+            grace_hours=settings.retention_grace_hours,
+            dry_run=settings.retention_dry_run,
+            slack_s=3 * settings.memory_maintenance_interval_s + 3600.0,
+        )
+        state.retention_planner = planner
+    return planner
 
 
 def _retention_repo(store: Store) -> RetentionRepository:
@@ -571,6 +592,7 @@ def _start_memory(
             dry_run=settings.retention_dry_run,
         ),
         retention=_retention_repo(state.work_store),
+        planner=_retention_planner(app),
     )
     stack.push_async_callback(memory.aclose)
     backfill = VectorBackfill(

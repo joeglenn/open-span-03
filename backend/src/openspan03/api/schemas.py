@@ -256,7 +256,11 @@ class StreamStorageOut(BaseModel):
 
     stream_id: str
     name: str
-    retention_days: int | None = Field(description="The stream's retention; null: it keeps everything.")
+    retention_days: int | None = Field(description="The stream's retention now; null: it keeps everything.")
+    retention_hold_until: AwareDatetime | None = Field(
+        default=None,
+        description="Its cooling-off after the setting was shortened, as on the stream (a past time: over).",
+    )
     frames_bytes: int = Field(description="Its frame files on disk (the recent ring and the kept frames).")
     frame_files: int
     database_bytes: int = Field(
@@ -290,6 +294,19 @@ class RetentionPassOut(BaseModel):
 
     passes: int
     dry_run: bool
+    dry_run_setting: bool = Field(
+        default=False, description="OPENSPAN03_RETENTION_DRY_RUN is on: removal only ever counts."
+    )
+    cooling_off_hours: float = Field(
+        default=24.0,
+        description="How long a shortened `retention_days` (or one set where it was empty) only counts "
+        "before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).",
+    )
+    paused_until: AwareDatetime | None = Field(
+        default=None,
+        description="Removal is paused until this time: the clock jumped forward "
+        "(docs/operations.md, Retention).",
+    )
     grace_until: AwareDatetime | None = None
     removed: dict[str, int] = Field(description="Rows per kind removed since the start, and `files`.")
     would_remove: dict[str, int] = Field(description="The last dry pass: rows per kind it would remove.")
@@ -857,6 +874,18 @@ class StreamOut(LinkFieldsOut):
     )
     cadence_preset_note: str = CADENCE_PRESET_NOTE
     retention_days: int | None
+    retention_hold_until: AwareDatetime | None = Field(
+        default=None,
+        description="The cooling-off after `retention_days` was shortened (or set where it was empty): "
+        "until this time nothing more is removed than `retention_held_days` allows (null: nothing), and "
+        "what the new setting would remove is only counted and logged; changing the setting back to "
+        "`retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in "
+        "the past: the cooling-off is over (docs/operations.md, Retention).",
+    )
+    retention_held_days: int | None = Field(
+        default=None,
+        description="The setting removal keeps using during the cooling-off (null: everything kept).",
+    )
     schedule: dict[str, Any] | None
     created_at: AwareDatetime
     upload: UploadOut | None = Field(description="The uploaded file of a `file` stream.")
@@ -1666,6 +1695,18 @@ class MonitorOut(LinkFieldsOut):
     )
     cadence_preset_note: str = CADENCE_PRESET_NOTE
     retention_days: int | None
+    retention_hold_until: AwareDatetime | None = Field(
+        default=None,
+        description="The cooling-off after `retention_days` was shortened (or set where it was empty): "
+        "until this time nothing more is removed than `retention_held_days` allows (null: nothing), and "
+        "what the new setting would remove is only counted and logged; changing the setting back to "
+        "`retention_held_days` or more (or clearing it) before then cancels it. Null: none. A time in "
+        "the past: the cooling-off is over (docs/operations.md, Retention).",
+    )
+    retention_held_days: int | None = Field(
+        default=None,
+        description="The setting removal keeps using during the cooling-off (null: everything kept).",
+    )
     frame_max_side: int | None = Field(
         default=None, description="The camera's own picture size, or null: the install default."
     )

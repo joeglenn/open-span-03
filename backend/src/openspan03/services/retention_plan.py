@@ -1,0 +1,205 @@
+"""Where retention may cut each stream's history now: one plan per pass, shared by the jobs that
+remove data (services.retention's maintenance pass and services.frame_retention's age pass).
+
+For every stream with a `retention_days`:
+
+- `target`: the cutoff of the setting itself (what will go: counted and logged while removal waits);
+- `remove`: the cutoff removal uses now, or None (nothing of the stream is removed this pass):
+  - during the stream's cooling-off (a shortened setting: `Stream.retention_hold_until`), the setting
+    it had before (domain.retention.effective_days; None when it kept everything);
+  - never later than the stream's newest data minus 24 hours (`NEWEST_KEPT`): a stream that stopped,
+    or a clock that runs ahead of the data, never costs the newest day the stream recorded;
+  - None while retention is paused after a clock jump (below);
+- `trim`: `remove` for the kinds this version added (events, heatmaps, kept frames, scene notes),
+  None during the install's grace period after the upgrade and with OPENSPAN03_RETENTION_DRY_RUN
+  (decisions and the frames of ended runs, which older versions removed already, keep `remove`).
+
+Clock jumps. Each plan compares how far the wall clock moved since the previous plan in this
+process with the monotonic clock. When the wall clock moved more than `slack` further (it jumped
+forward: a wrong NTP step, an RTC reset, a restored VM), removal pauses for 24 hours on a steady
+clock (`CLOCK_HOLD_KEY` in the settings table, so a restart keeps the pause), with a WARNING in the
+log and a note in the system status. A clock that goes back needs nothing: cutoffs only move back.
+A jump while the app was not running cannot be told from the time it was off; the newest-data rule
+above is what protects that case (the newest day the stream recorded is always kept).
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from openspan03.clock import Clock
+from openspan03.domain.retention import (
+    CLOCK_HOLD,
+    CLOCK_HOLD_KEY,
+    GRACE_SETTING_KEY,
+    LAST_PASS_SETTING,
+    NEWEST_KEPT,
+    clamp_days,
+    hold_active,
+    in_grace,
+    removal_cutoff,
+    retention_cutoff,
+)
+from openspan03.ports.repositories import Store
+from openspan03.ports.retention import RetentionRepository
+
+_log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class StreamPlan:
+    stream_id: str
+    days: int | None  # the setting, as retention reads it (domain.retention.clamp_days)
+    target: datetime | None  # the setting's own cutoff
+    remove: datetime | None  # decisions and ended runs' frames: the cutoff used now (None: none)
+    trim: datetime | None  # events, heatmaps, kept frames, scene notes: the cutoff used now
+    hold_until: datetime | None = None  # the stream's cooling-off, while it lasts
+    held_days: int | None = None
+
+    @property
+    def counting(self) -> bool:
+        """Removal waits (cooling-off, grace period, dry run, clock): what the setting would
+        remove is counted and logged."""
+        return self.target is not None and (self.trim is None or self.trim < self.target) and self.waits
+
+    waits: bool = False
+
+
+@dataclass(slots=True)
+class RetentionPlan:
+    now: datetime
+    streams: list[StreamPlan] = field(default_factory=list)
+    install_dry: bool = False  # the grace period after the upgrade, or the dry-run setting
+    grace_until: datetime | None = None
+    clock_hold_until: datetime | None = None  # removal paused after a clock jump
+
+    def of(self, stream_id: str) -> StreamPlan | None:
+        return next((s for s in self.streams if s.stream_id == stream_id), None)
+
+
+class RetentionPlanner:
+    def __init__(
+        self,
+        store: Store,
+        repo: RetentionRepository,
+        clock: Clock,
+        *,
+        grace_hours: float = 24.0,
+        dry_run: bool = False,
+        slack_s: float = 3 * 300.0 + 3600.0,
+    ) -> None:
+        self._store = store
+        self._repo = repo
+        self._clock = clock
+        self.grace_hours = grace_hours  # after the upgrade, and the cooling-off after a shortened setting
+        self.dry_run = dry_run
+        self.slack_s = slack_s
+        self._since: datetime | None = None
+        self._last: tuple[datetime, float] | None = None  # (wall, monotonic) of the previous plan
+        self.last: RetentionPlan | None = None
+
+    async def plan(self) -> RetentionPlan:
+        now = self._clock.now()
+        hold = await self._clock_hold(now, self._clock.monotonic())
+        since = await self._grace_since(now)
+        out = RetentionPlan(now=now, clock_hold_until=hold)
+        out.install_dry = self.dry_run or in_grace(since, self.grace_hours, now)
+        out.grace_until = (
+            since + timedelta(hours=self.grace_hours) if since and self.grace_hours > 0 else None
+        )
+        async with self._store.unit_of_work() as uow:
+            streams = await uow.streams.list_all()
+        newest = await self._repo.newest_data()
+        for s in streams:
+            days = clamp_days(s.retention_days)
+            if days is None:
+                out.streams.append(StreamPlan(s.id, None, None, None, None))
+                continue
+            target = retention_cutoff(days, now)
+            remove = removal_cutoff(days, s.retention_held_days, s.retention_hold_until, now)
+            cap = newest.get(s.id)
+            if cap is not None:
+                cap -= NEWEST_KEPT
+                target = min(target, cap) if target is not None else None
+                remove = min(remove, cap) if remove is not None else None
+            if hold is not None:
+                remove = None
+            held = hold_active(s.retention_hold_until, now)
+            trim = None if out.install_dry else remove
+            out.streams.append(
+                StreamPlan(
+                    s.id,
+                    days,
+                    target,
+                    remove,
+                    trim,
+                    hold_until=s.retention_hold_until if held else None,
+                    held_days=s.retention_held_days if held else None,
+                    waits=held or out.install_dry or hold is not None,
+                )
+            )
+        self.last = out
+        await self._remember(out)
+        return out
+
+    # --- the clock ----------------------------------------------------------------------------
+
+    async def _clock_hold(self, now: datetime, mono: float) -> datetime | None:
+        """When removal may start again after a clock jump (None: no pause)."""
+        jumped: float | None = None
+        if self._last is not None:
+            wall_s = (now - self._last[0]).total_seconds()
+            real_s = mono - self._last[1]
+            if wall_s - real_s > self.slack_s:
+                jumped = wall_s - real_s
+        self._last = (now, mono)
+        async with self._store.unit_of_work() as uow:
+            raw = await uow.settings.get(CLOCK_HOLD_KEY)
+            until = _parse(raw)
+            if jumped is not None:
+                until = now + CLOCK_HOLD
+                _log.warning(
+                    "retention: the clock moved %.0f s further than the time that passed; nothing is "
+                    "removed until %s (24 hours on a steady clock)",
+                    jumped,
+                    until.isoformat(timespec="seconds"),
+                )
+                await uow.settings.set(CLOCK_HOLD_KEY, until.isoformat())
+                await uow.commit()
+            elif until is not None and until - now > CLOCK_HOLD:
+                # the clock went back since (it was put right): 24 hours from now, not from the jump
+                until = now + CLOCK_HOLD
+                await uow.settings.set(CLOCK_HOLD_KEY, until.isoformat())
+                await uow.commit()
+        return until if until is not None and now < until else None
+
+    async def _grace_since(self, now: datetime) -> datetime | None:
+        """When this version first ran: read from (or, the first time, written to) the settings
+        table, so a restart does not start the grace period again."""
+        if self._since is not None:
+            return self._since
+        async with self._store.unit_of_work() as uow:
+            self._since = _parse(await uow.settings.get(GRACE_SETTING_KEY))
+            if self._since is None:
+                self._since = now
+                await uow.settings.set(GRACE_SETTING_KEY, now.isoformat())
+                await uow.commit()
+        return self._since
+
+    async def _remember(self, plan: RetentionPlan) -> None:
+        """The pass's time and the cutoff used per stream, for the system status and the log."""
+        cutoffs = {s.stream_id: s.remove.isoformat() for s in plan.streams if s.remove is not None}
+        async with self._store.unit_of_work() as uow:
+            await uow.settings.set(LAST_PASS_SETTING, {"at": plan.now.isoformat(), "cutoffs": cutoffs})
+            await uow.commit()
+
+
+def _parse(raw: object) -> datetime | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None

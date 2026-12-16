@@ -142,9 +142,9 @@ async def test_delete_plans_read_the_run_index_and_never_scan_a_whole_table(sql_
     before = NOW - timedelta(days=1)
     seen = _capture(engine)
     run = TrimRun(rid, whole=False, trimmed_to_ms=HOURS * 3_600_000 // 2 - 3_600_000)
-    assert (await repo.trim_events("plan-a", run, before=before, limit=50)).count == 50
-    assert (await repo.trim_localizations("plan-a", run, before=before, limit=50)).count == 50
-    assert (await repo.trim_frames("plan-a", before=before, limit=50)).count > 0
+    assert (await repo.trim_events("plan-a", run, before=before, now=NOW, limit=50)).count == 50
+    assert (await repo.trim_localizations("plan-a", run, before=before, now=NOW, limit=50)).count == 50
+    assert (await repo.trim_frames("plan-a", before=before, now=NOW, limit=50)).count > 0
     assert [r.run_id for r in await repo.trim_runs("plan-a", before=before)] == [rid]
     assert set(seen) >= {"events", "localizations", "frames", "trim_runs"}
     for table, (statement, parameters) in seen.items():

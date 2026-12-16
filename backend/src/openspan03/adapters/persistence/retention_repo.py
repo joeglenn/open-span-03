@@ -23,6 +23,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from openspan03.adapters.persistence.memory_repo import UPSERT_MARK
+from openspan03.adapters.persistence.retention_sql import STREAM_ALLOWS
 from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun
 from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.retention import CountedTable, RunInfo, TableSize
@@ -77,6 +78,30 @@ _EVENTS_PAST = (
 _LOCS_PAST = _past("x.t_media_ms <= w.trimmed_to_ms") + " AND x.t_media_ms <= {upto}"
 # A run's bound in trim_runs: the same as _upto, in SQL.
 _RUN_UPTO = "CASE WHEN r.ended_at IS NOT NULL AND r.ended_at < :before THEN :nobound ELSE w.trimmed_to_ms END"
+
+
+def _frames_doomed(*, guarded: bool, lock: bool) -> str:
+    """Kept-frame rows of stream `:s` older than `:before` that nothing points to, oldest first,
+    up to `:limit`. Per run of the stream, in the order of the run index (run_id, t_media_ms), up
+    to the first frame that is not older than the cutoff: only the run's old frames are read (a few
+    pinned ones once the backlog is gone), never every frame of the run, and each candidate is
+    checked against events and notes through their indexes, never by a scan of either table.
+    `guarded`: with the stream's own check (STREAM_ALLOWS); only a count may leave it out."""
+    return (
+        "SELECT f.id FROM runs r CROSS JOIN LATERAL (SELECT f.id, f.wall_time FROM frames f "  # noqa: S608  # constant SQL, values bound
+        "WHERE f.run_id = r.id AND f.wall_time < :before "
+        "AND f.t_media_ms < COALESCE((SELECT min(g.t_media_ms) FROM frames g "
+        "WHERE g.run_id = r.id AND g.wall_time >= :before), :nobound) "
+        # OFFSET 0 keeps each check a lookup per candidate (an index probe): as a join, the
+        # planner may hash the whole events table, every stream's, for each batch.
+        "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id OFFSET 0) "
+        "AND NOT EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id OFFSET 0) "
+        "ORDER BY f.t_media_ms LIMIT :limit"
+        + (" FOR UPDATE OF f SKIP LOCKED" if lock else "")
+        + ") f WHERE r.stream_id = :s"
+        + (f" AND {STREAM_ALLOWS}" if guarded else "")
+        + " ORDER BY f.wall_time, f.id LIMIT :limit"
+    )
 
 
 def _finish(select_doomed: str, delete: str, *, dry_run: bool) -> str:
@@ -160,7 +185,7 @@ class SqlRetentionRepository:
 
     # --- marks ------------------------------------------------------------------------------
 
-    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime) -> int:
+    async def advance_trims_from_frames(self, stream_id: str, *, before: datetime, now: datetime) -> int:
         # Per run: the first kept frame above the mark that is not older than the cutoff bounds the
         # search, so only the frames between the mark and the cutoff are read (one hour's worth at
         # a steady pass, the whole backlog once after an upgrade).
@@ -172,12 +197,12 @@ class SqlRetentionRepository:
             "AND f.wall_time < :before AND f.t_media_ms < COALESCE((SELECT min(g.t_media_ms) FROM frames g "
             "WHERE g.run_id = r.id AND g.t_media_ms > COALESCE(w.trimmed_to_ms, -1) "
             "AND g.wall_time >= :before), 9223372036854775807) "
-            "ORDER BY f.t_media_ms DESC LIMIT 1) x WHERE r.stream_id = :s), "
+            f"ORDER BY f.t_media_ms DESC LIMIT 1) x WHERE r.stream_id = :s AND {STREAM_ALLOWS}), "
             f"marked AS ({UPSERT_MARK.format(source='found')} RETURNING 1) "
             "SELECT count(*) FROM marked"
         )
         async with self._tx() as conn:
-            return int(await conn.scalar(text(sql), {"s": stream_id, "before": before}) or 0)
+            return int(await conn.scalar(text(sql), {"s": stream_id, "before": before, "now": now}) or 0)
 
     async def trim_runs(self, stream_id: str, *, before: datetime) -> list[TrimRun]:
         async with self._tx() as conn:
@@ -242,6 +267,7 @@ class SqlRetentionRepository:
         run: TrimRun,
         *,
         before: datetime,
+        now: datetime,
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
@@ -250,51 +276,58 @@ class SqlRetentionRepository:
         doomed = (
             "SELECT x.id FROM events x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
-            f"WHERE x.run_id = :r AND r.stream_id = :s AND {_EVENTS_PAST.format(upto=':upto')} "
+            f"WHERE x.run_id = :r AND r.stream_id = :s AND {STREAM_ALLOWS} "
+            f"AND {_EVENTS_PAST.format(upto=':upto')} "
             "ORDER BY x.start_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM events e USING doomed d WHERE e.id = d.id", dry_run=dry_run)
-        params = {"r": run.run_id, "s": stream_id, "before": before, "limit": limit, "upto": _upto(run)}
+        params = {
+            "r": run.run_id,
+            "s": stream_id,
+            "before": before,
+            "now": now,
+            "limit": limit,
+            "upto": _upto(run),
+        }
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
     async def trim_localizations(
-        self, stream_id: str, run: TrimRun, *, before: datetime, limit: int, dry_run: bool = False
+        self,
+        stream_id: str,
+        run: TrimRun,
+        *,
+        before: datetime,
+        now: datetime,
+        limit: int,
+        dry_run: bool = False,
     ) -> TrimBatch:
         if limit <= 0:
             return TrimBatch(0)
         doomed = (
             "SELECT x.id FROM localizations x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
-            f"WHERE x.run_id = :r AND r.stream_id = :s AND {_LOCS_PAST.format(upto=':upto')} "
+            f"WHERE x.run_id = :r AND r.stream_id = :s AND {STREAM_ALLOWS} "
+            f"AND {_LOCS_PAST.format(upto=':upto')} "
             "ORDER BY x.t_media_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM localizations l USING doomed d WHERE l.id = d.id", dry_run=dry_run)
-        params = {"r": run.run_id, "s": stream_id, "before": before, "limit": limit, "upto": _upto(run)}
+        params = {
+            "r": run.run_id,
+            "s": stream_id,
+            "before": before,
+            "now": now,
+            "limit": limit,
+            "upto": _upto(run),
+        }
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
     async def trim_frames(
-        self, stream_id: str, *, before: datetime, limit: int, dry_run: bool = False
+        self, stream_id: str, *, before: datetime, now: datetime, limit: int, dry_run: bool = False
     ) -> TrimBatch:
         if limit <= 0:
             return TrimBatch(0)
-        # Per run of the stream, in the order of the run index (run_id, t_media_ms), up to the first
-        # frame that is not older than the cutoff: only the run's old frames are read (a few pinned
-        # ones once the backlog is gone), never every frame of the run, and each candidate is checked
-        # against events and notes through their indexes, never by a scan of either table.
-        doomed = (
-            "SELECT f.id FROM runs r CROSS JOIN LATERAL (SELECT f.id, f.wall_time FROM frames f "  # noqa: S608  # constant SQL, values bound
-            "WHERE f.run_id = r.id AND f.wall_time < :before "
-            "AND f.t_media_ms < COALESCE((SELECT min(g.t_media_ms) FROM frames g "
-            "WHERE g.run_id = r.id AND g.wall_time >= :before), :nobound) "
-            # OFFSET 0 keeps each check a lookup per candidate (an index probe): as a join, the
-            # planner may hash the whole events table, every stream's, for each batch.
-            "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id OFFSET 0) "
-            "AND NOT EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id OFFSET 0) "
-            "ORDER BY f.t_media_ms LIMIT :limit"
-            + ("" if dry_run else " FOR UPDATE OF f SKIP LOCKED")
-            + ") f WHERE r.stream_id = :s ORDER BY f.wall_time, f.id LIMIT :limit"
-        )
-        params = {"s": stream_id, "before": before, "limit": limit, "nobound": _NO_BOUND}
+        doomed = _frames_doomed(guarded=True, lock=not dry_run)
+        params = {"s": stream_id, "before": before, "now": now, "limit": limit, "nobound": _NO_BOUND}
         if dry_run:
             return TrimBatch(await self._batch(_finish(doomed, "", dry_run=True), params, dry_run=True))
         sql = _finish(
@@ -305,6 +338,59 @@ class SqlRetentionRepository:
         async with self._tx() as conn:
             rows = (await conn.execute(text(sql), params)).all()
         return TrimBatch(len(rows), sorted((r.run_id, r.path) for r in rows))
+
+    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
+        params = {"s": stream_id, "before": before, "cap": cap, "nobound": _NO_BOUND}
+        # each run of the stream with its mark: the stored one, or where it would be: the newest kept
+        # frame older than the cutoff, else the media time the cutoff falls on (about: a run that
+        # had an outage is counted a little further than its mark will be)
+        runs = (
+            "WITH r AS (SELECT r.id, r.stream_id, r.started_at, r.ended_at, "
+            "(r.ended_at IS NOT NULL AND r.ended_at < :before) AS whole, "
+            "GREATEST(COALESCE(w.trimmed_to_ms, -1), COALESCE((SELECT f.t_media_ms FROM frames f "
+            "WHERE f.run_id = r.id AND f.wall_time < :before ORDER BY f.t_media_ms DESC LIMIT 1), "
+            "(EXTRACT(EPOCH FROM (CAST(:before AS timestamptz) - r.started_at)) * 1000)::bigint)) AS mark "
+            "FROM runs r LEFT JOIN run_trims w ON w.run_id = r.id WHERE r.stream_id = :s) "
+        )
+        upto = "CASE WHEN r.whole THEN :nobound ELSE r.mark END"
+        events = (
+            "SELECT count(*) FROM (SELECT 1 FROM r JOIN events x ON x.run_id = r.id "  # noqa: S608  # constant SQL
+            f"WHERE x.start_ms <= {upto} AND (r.whole OR COALESCE(x.end_ms, x.start_ms) <= r.mark) "
+            "AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
+            f"AND NOT r.whole) AND {_EVENT_REMOVABLE} LIMIT :cap) c"
+        )
+        localizations = (
+            "SELECT count(*) FROM (SELECT 1 FROM r JOIN localizations x "  # noqa: S608  # constant SQL
+            f"ON x.run_id = r.id WHERE x.t_media_ms <= {upto} LIMIT :cap) c"
+        )
+        sql = {
+            "decisions": "SELECT count(*) FROM (SELECT 1 FROM decisions x JOIN runs r ON r.id = x.run_id "
+            "WHERE r.stream_id = :s AND x.wall_time < :before LIMIT :cap) c",
+            "events": runs + events,
+            "localizations": runs + localizations,
+        }
+        out: dict[str, int] = {}
+        async with self._tx() as conn:
+            for kind, statement in sql.items():
+                out[kind] = int(await conn.scalar(text(statement), params) or 0)
+        frames = _finish(_frames_doomed(guarded=False, lock=False), "", dry_run=True)
+        async with self._tx() as conn:
+            out["frames"] = int(await conn.scalar(text(frames), params | {"limit": cap}) or 0)
+        return out
+
+    async def newest_data(self) -> dict[str, datetime]:
+        async with self._tx() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT r.stream_id, max(GREATEST((SELECT d.wall_time FROM decisions d "
+                    "WHERE d.run_id = r.id ORDER BY d.t_media_ms DESC LIMIT 1), (SELECT f.wall_time "
+                    "FROM frames f WHERE f.run_id = r.id ORDER BY f.t_media_ms DESC LIMIT 1))) "
+                    "AS newest FROM (SELECT id, stream_id, row_number() OVER "
+                    "(PARTITION BY stream_id ORDER BY started_at DESC, id DESC) AS k FROM runs) r "
+                    "WHERE r.k <= 3 GROUP BY r.stream_id"
+                )
+            )
+            return {r.stream_id: r.newest for r in rows if r.newest is not None}
 
     async def existing_frame_keys(self, keys: Sequence[str]) -> set[str]:
         if not keys:

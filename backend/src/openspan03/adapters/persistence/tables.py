@@ -108,6 +108,8 @@ streams = Table(
     Column("uri_encrypted", Text),
     Column("cadence_preset", Text, nullable=False),
     Column("retention_days", Integer),
+    Column("retention_held_days", Integer),
+    _ts("retention_hold_until", nullable=True),
     Column("schedule", JSONB),
     Column("detail", Text, nullable=False, server_default="standard"),
     Column("frame_max_side", Integer),

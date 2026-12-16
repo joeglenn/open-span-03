@@ -298,10 +298,10 @@ async def test_a_stream_without_retention_is_never_passed_to_a_statement() -> No
             return await super().trim_runs(stream_id, before=before)
 
         async def trim_frames(
-            self, stream_id: str, *, before: datetime, limit: int, dry_run: bool = False
+            self, stream_id: str, *, before: datetime, now: datetime, limit: int, dry_run: bool = False
         ) -> TrimBatch:
             self.streams.add(stream_id)
-            return await super().trim_frames(stream_id, before=before, limit=limit, dry_run=dry_run)
+            return await super().trim_frames(stream_id, before=before, now=now, limit=limit, dry_run=dry_run)
 
     keeps, forever = stream(retention_days=1), stream()
     async with store.unit_of_work() as u:

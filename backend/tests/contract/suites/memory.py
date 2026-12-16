@@ -304,7 +304,9 @@ class MemoryRepositoryContract:
             )
             await u.commit()
         now = T0 + timedelta(days=3)
-        assert await env.repo.runs_past_retention(now) == [old_run]
+        assert await env.repo.runs_past_retention(kept.id, before=now - timedelta(days=1), now=now) == [
+            old_run
+        ]
 
     # -- retention ------------------------------------------------------------------------------
 
@@ -374,9 +376,10 @@ class MemoryRepositoryContract:
         retention = dict(await env.repo.stream_retention())
         assert retention[keep.id] is None
         assert retention[short.id] == 10
-        assert await env.repo.delete_decisions(short.id, before=feb, limit=2) == 2
-        assert await env.repo.delete_decisions(short.id, before=feb, limit=10) == 1
-        assert await env.repo.delete_decisions(short.id, before=feb, limit=10) == 0
+        late = feb + timedelta(days=400)  # a `now` the stream's own setting allows `feb` at
+        assert await env.repo.delete_decisions(short.id, before=feb, limit=2, now=late) == 2
+        assert await env.repo.delete_decisions(short.id, before=feb, limit=10, now=late) == 1
+        assert await env.repo.delete_decisions(short.id, before=feb, limit=10, now=late) == 0
         assert (await env.repo.counts()).decisions == 7
         names = [p[0] for p in await env.repo.decision_partitions()]
         assert {"decisions_y2025m01", "decisions_y2025m02"} <= set(names)

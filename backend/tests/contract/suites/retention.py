@@ -39,7 +39,7 @@ from openspan03.domain.models import (
     Stream,
     new_id,
 )
-from openspan03.domain.retention import GRACE_SETTING_KEY, retention_cutoff
+from openspan03.domain.retention import GRACE_SETTING_KEY, NEWEST_KEPT, TrimRun, retention_cutoff
 from openspan03.ports.memory import MemoryRepository
 from openspan03.ports.repositories import Store
 from openspan03.ports.retention import RetentionRepository
@@ -338,6 +338,9 @@ class World:
                 continue
             cutoff = retention_cutoff(days, at)
             assert cutoff is not None
+            # the stream's newest day is kept whatever the setting (services.retention_plan)
+            newest = max(row.wall for row in w.rows if row.kind in ("decisions", "frames"))
+            cutoff = min(cutoff, newest - NEWEST_KEPT)
             for row in w.rows:
                 present = row.key in now[row.kind]
                 used = row.kind == "frames" and self.event_of_frame.get(row.key) in now["events"]
@@ -405,6 +408,7 @@ class RetentionContract:
         assert dry.would_remove["events"] > 0
         assert dry.would_remove["localizations"] > 0
         assert dry.would_remove["frames"] > 0
+        would = dict(dry.would_remove)  # the stats object is the job's: the next pass resets it
         after = await w.existing()
         for kind in ("events", "localizations", "frames"):
             assert after[kind] == before[kind], kind
@@ -418,9 +422,9 @@ class RetentionContract:
             for t in r.trims:
                 for kind, n in t.removed.items():
                     removed[kind] = removed.get(kind, 0) + n
-        assert not w.job.retention_stats.dry_run
+        assert not w.job.retention_stats.dry_run, w.job.retention_stats
         for kind in ("events", "localizations", "frames"):
-            assert removed[kind] >= dry.would_remove[kind], kind
+            assert removed.get(kind, 0) >= would[kind], (kind, removed, would)
 
     async def test_dry_run_setting_never_removes(self, env: RetentionEnv) -> None:
         w, before, _ = await make_world(env, {"short": 1}, dry_run=True)
@@ -452,8 +456,8 @@ class RetentionContract:
         w.clock.set(NOW + 3 * DAY)
         # A pass that died after removing frame rows, before their files: the mark moves with the
         # decisions, the rows go, the files stay.
-        await env.memory.delete_decisions(s, before=NOW + DAY, limit=100_000)
-        leftover = await env.retention.trim_frames(s, before=NOW + DAY, limit=100_000)
+        await env.memory.delete_decisions(s, before=NOW + DAY, limit=100_000, now=NOW + 3 * DAY)
+        leftover = await env.retention.trim_frames(s, before=NOW + DAY, now=NOW + 3 * DAY, limit=100_000)
         assert leftover.count > 0
         keys = {key for _, key in leftover.files}
         assert keys
@@ -497,14 +501,14 @@ class RetentionContract:
         w, _, _ = await make_world(env, {"short": 2})
         live = w.streams["short"].runs[1]
         moved = await env.retention.advance_trims_from_frames(
-            w.streams["short"].stream.id, before=NOW - 2 * DAY
+            w.streams["short"].stream.id, before=NOW - 2 * DAY, now=NOW
         )
         assert moved == 2
         mark = (await env.retention.run_trims([live.id]))[live.id]
         assert mark.trimmed_to_at < NOW - 2 * DAY
         assert mark.trimmed_to_at >= NOW - 2 * DAY - 6 * HOUR  # the newest kept frame before the cutoff
         again = await env.retention.advance_trims_from_frames(
-            w.streams["short"].stream.id, before=NOW - 2 * DAY
+            w.streams["short"].stream.id, before=NOW - 2 * DAY, now=NOW
         )
         assert again == 0  # never back, and no move without a newer frame
 
@@ -515,18 +519,87 @@ class RetentionContract:
         await w.passes(NOW)
         snap = await w.existing()
         short, forever = w.streams["short"], w.streams["forever"]
-        far = NOW + 100 * DAY
+        far, later = NOW + 100 * DAY, NOW + 1000 * DAY
         for r in await env.retention.trim_runs(short.stream.id, before=far):
             assert (
-                await env.retention.trim_events(forever.stream.id, r, before=far, limit=10_000)
+                await env.retention.trim_events(forever.stream.id, r, before=far, now=later, limit=10_000)
             ).count == 0
             assert (
-                await env.retention.trim_localizations(forever.stream.id, r, before=far, limit=10_000)
+                await env.retention.trim_localizations(
+                    forever.stream.id, r, before=far, now=later, limit=10_000
+                )
             ).count == 0
         assert await env.retention.trim_runs(short.stream.id, before=T0) == []
-        assert (await env.retention.trim_frames(short.stream.id, before=T0, limit=10_000)).count == 0
-        assert (await env.memory.expire_scene_notes(T0, limit=10_000, stream_id=short.stream.id)).deleted == 0
+        assert (await env.retention.trim_frames(short.stream.id, before=T0, now=NOW, limit=10_000)).count == 0
+        assert (
+            await env.memory.expire_scene_notes(T0, limit=10_000, stream_id=short.stream.id, now=NOW)
+        ).deleted == 0
         assert await w.existing() == snap
+
+    async def test_a_statement_called_for_a_keep_everything_stream_deletes_nothing(
+        self, env: RetentionEnv
+    ) -> None:
+        """S1: the stream that keeps everything, its own runs, a cutoff after all its data and a
+        `now` far later: every statement checks the stream's row itself and removes nothing."""
+        w, _, untouched = await make_world(env, {"short": 2, "forever": None})
+        forever = w.streams["forever"]
+        sid = forever.stream.id
+        far, later = NOW + 100 * DAY, NOW + 1000 * DAY
+        snap = await w.existing()
+        for r in forever.runs:
+            whole = TrimRun(r.id, True, None)
+            assert (
+                await env.retention.trim_events(sid, whole, before=far, now=later, limit=10_000)
+            ).count == 0
+            assert (
+                await env.retention.trim_localizations(sid, whole, before=far, now=later, limit=10_000)
+            ).count == 0
+        assert (await env.retention.trim_frames(sid, before=far, now=later, limit=10_000)).count == 0
+        assert await env.retention.advance_trims_from_frames(sid, before=far, now=later) == 0
+        assert await env.memory.delete_decisions(sid, before=far, limit=10_000, now=later) == 0
+        assert (await env.memory.expire_scene_notes(far, limit=10_000, stream_id=sid, now=later)).deleted == 0
+        assert await env.memory.runs_past_retention(sid, before=far, now=later) == []
+        assert await w.existing() == snap
+        assert w.files({r.id for r in forever.runs}) == untouched["forever"]
+        # a cutoff later than the stream's own setting allows at `now` is refused as well
+        short = w.streams["short"].stream.id
+        assert await env.memory.delete_decisions(short, before=NOW - DAY, limit=10_000, now=NOW) == 0
+        assert (await env.retention.trim_frames(short, before=NOW - DAY, now=NOW, limit=10_000)).count == 0
+
+    async def test_retention_cleared_mid_pass_stops_at_the_next_statement(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 1}, trim_batch=5, trim_max_batches=3)
+        sw = w.streams["short"]
+        w.clock.set(NOW + DAY)
+        await w.job.run_once()  # marks set, a first few batches gone: a backlog remains
+        before = await w.existing()
+        calls = {"n": 0}
+        original = env.retention.trim_localizations
+
+        async def clear_after_first(*args: Any, **kw: Any) -> Any:
+            out = await original(*args, **kw)
+            calls["n"] += 1
+            if (
+                out.count and not kw.get("dry_run") and not calls.get("cleared")
+            ):  # the user clears the field while the pass runs
+                calls["cleared"] = calls["n"]
+                async with env.store.unit_of_work() as u:
+                    current = await u.streams.get(sw.stream.id)
+                    assert current is not None
+                    await u.streams.update(current.model_copy(update={"retention_days": None}))
+                    await u.commit()
+            return out
+
+        env.retention.trim_localizations = clear_after_first  # type: ignore[method-assign]
+        try:
+            w.clock.set(NOW + DAY + timedelta(minutes=5))
+            await w.job.run_once()
+        finally:
+            env.retention.trim_localizations = original  # type: ignore[method-assign]
+        after = await w.existing()
+        gone = before["localizations"] - after["localizations"]
+        assert 0 < len(gone) <= 5, (len(gone), calls)  # one batch: the later ones checked the row
+        assert calls["n"] > calls["cleared"]  # the pass did go on calling; the statements removed nothing
+        assert after["frames"] == before["frames"]  # frames go last: none after the clearing
 
 
 async def many_old_runs(env: RetentionEnv, runs: int, *, per_run: int = 3) -> tuple[World, str, list[str]]:

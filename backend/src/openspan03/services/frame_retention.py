@@ -5,14 +5,18 @@ pinned keyframes until its stream is deleted, so a monitor that restarts often c
 disk, and retention never relieved a full one. Two passes, both in `FrameRetention.run`:
 
 **Age pass** (5 s after start-up, then every `age_pass_s`, default 1 hour). For each run of a
-stream with `retention_days` that ended more than that many days ago (a run with no recorded end
-is left alone): its frames are deleted, except the
+stream with `retention_days` that ended before the cutoff retention may use now (the same plan as
+the maintenance pass, services.retention_plan: the setting through domain.retention's one cutoff
+function, a cooling-off after it was shortened, the stream's newest day, a clock jump), a run
+with no recorded end being left alone: its frames are deleted, except the
 ones an event (so an alert) or a note's keyframe points to, which stay so the event keeps
 its picture. Streams without `retention_days` keep their frames (as they keep their decisions).
 The same pass repairs what a cut-short retention pass on a live run left behind
 (services.retention, step 4): kept frames at or before a run's mark (domain.retention) whose
-`frames` row is gone are removed. The rows go first there, so such a file is never one a reader
-can still reach; a file whose row still exists is left to that pass.
+`frames` row is gone are removed, only for streams whose retention removes now (never while it
+only counts: the grace period, the dry run, a cooling-off, a clock jump). The rows go first
+there, so such a file is never one a reader can still reach; a file whose row still exists is
+left to that pass.
 
 **Emergency pass** (every `check_s`, default 30 s, when free space is under the low-water mark,
 default min(5 %, 20 GB)): delete the oldest stored frames first, until the high-water mark
@@ -44,8 +48,10 @@ from typing import Protocol
 
 from openspan03.adapters.storage.disk_frames import FrameFile
 from openspan03.clock import Clock
+from openspan03.domain.retention import retention_cutoff
 from openspan03.ports.memory import MemoryRepository
 from openspan03.ports.retention import RetentionRepository
+from openspan03.services.retention_plan import RetentionPlanner
 from openspan03.services.storage_health import (
     OTHER_DATA,
     RECENT_FLOOR,
@@ -95,10 +101,12 @@ class FrameRetention:
         *,
         active_runs: Callable[[], Collection[str]] = lambda: (),
         retention: RetentionRepository | None = None,
+        planner: RetentionPlanner | None = None,
     ) -> None:
         self._files = files
         self._repo = repo
         self._retention = retention
+        self._planner = planner
         self._health = health
         self._clock = clock
         self._active = active_runs
@@ -140,15 +148,30 @@ class FrameRetention:
     # --- age ------------------------------------------------------------------------------
 
     async def age_pass(self) -> int:
-        """Delete the unreferenced frames of runs past their stream's retention; returns the count."""
+        """Delete the unreferenced frames of runs past their stream's retention; returns the count.
+        The cutoff of each stream is the one retention may use now (services.retention_plan: its
+        setting through domain.retention, its cooling-off, its newest day, the clock), the same
+        the maintenance pass uses; without a planner (tests), the setting's own cutoff."""
         active = set(self._active())
-        runs = [r for r in await self._repo.runs_past_retention(self._clock.now()) if r not in active]
+        now = self._clock.now()
+        plan = await self._planner.plan() if self._planner is not None else None
+        if plan is not None:
+            cutoffs = {s.stream_id: s.remove for s in plan.streams}
+            live = {s.stream_id for s in plan.streams if s.trim is not None}  # not counting only
+        else:
+            cutoffs = {sid: retention_cutoff(days, now) for sid, days in await self._repo.stream_retention()}
+            live = set(cutoffs)
+        runs: list[str] = []
+        for stream_id, cutoff in cutoffs.items():
+            if cutoff is not None:
+                runs += await self._repo.runs_past_retention(stream_id, before=cutoff, now=now)
+        runs = [r for r in runs if r not in active]
         deleted = freed = 0
         for run_id in runs:
             files = await self._files.scan(only_runs=[run_id])
             n, size = await self._delete_unreferenced(files)
             deleted, freed = deleted + n, freed + size
-        n, size = await self._repair_marked()
+        n, size = await self._repair_marked(live)
         deleted, freed = deleted + n, freed + size
         stats = self._health.age
         stats.passes += 1
@@ -165,15 +188,18 @@ class FrameRetention:
             )
         return deleted
 
-    async def _repair_marked(self) -> tuple[int, int]:
+    async def _repair_marked(self, streams: set[str]) -> tuple[int, int]:
         """Kept frames at or before their run's mark whose row is gone (a retention pass stopped
-        between removing the rows and the files): removed. Only runs of streams that keep a
-        retention have a mark; a file whose row exists stays (the retention pass decides)."""
+        between removing the rows and the files): removed. Only runs of `streams` (those whose
+        retention removes now: not while it only counts, in the grace period, the dry run, a
+        cooling-off or after a clock jump); a file whose row exists stays."""
         if self._retention is None:
             return 0, 0
         chunk = self._health.config.chunk
         deleted = freed = 0
-        for run_id, _stream_id, mark in await self._retention.marked_runs():
+        for run_id, stream_id, mark in await self._retention.marked_runs():
+            if stream_id not in streams:
+                continue
             files = [
                 f for f in await self._files.scan(only_runs=[run_id]) if f.pinned and f.t_media_ms <= mark
             ]

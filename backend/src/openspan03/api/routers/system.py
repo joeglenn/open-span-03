@@ -323,16 +323,19 @@ async def _storage(request: Request) -> StorageOut | None:
             enabled=snap.emergency_enabled, last_resort=snap.last_resort, **asdict(snap.emergency)
         ),
         age=StorageAgeOut(**asdict(snap.age)),
-        usage=_usage(request),
+        usage=await _usage(request),
         retention=_retention(request),
     )
 
 
-def _usage(request: Request) -> StorageUsageOut | None:
+async def _usage(request: Request) -> StorageUsageOut | None:
     usage: StorageUsage | None = getattr(request.app.state, "storage_usage", None)
     snap = None if usage is None else usage.snapshot
     if snap is None:
         return None
+    # the figures are as of `as_of`; each stream's setting and cooling-off are as of now
+    async with request.app.state.store.unit_of_work() as uow:
+        current = {s.id: s for s in await uow.streams.list_all()}
     return StorageUsageOut(
         as_of=snap.as_of,
         took_s=snap.took_s,
@@ -343,7 +346,12 @@ def _usage(request: Request) -> StorageUsageOut | None:
             StreamStorageOut(
                 stream_id=s.stream_id,
                 name=s.name,
-                retention_days=s.retention_days,
+                retention_days=current[s.stream_id].retention_days
+                if s.stream_id in current
+                else s.retention_days,
+                retention_hold_until=current[s.stream_id].retention_hold_until
+                if s.stream_id in current
+                else None,
                 frames_bytes=s.frames_bytes,
                 frame_files=s.frame_files,
                 database_bytes=s.database_bytes,
@@ -353,6 +361,7 @@ def _usage(request: Request) -> StorageUsageOut | None:
                 oldest_at=s.oldest_at,
             )
             for s in snap.streams
+            if s.stream_id in current  # a stream deleted since the refresh is not listed
         ],
     )
 
@@ -365,6 +374,9 @@ def _retention(request: Request) -> RetentionPassOut | None:
     return RetentionPassOut(
         passes=stats.passes,
         dry_run=stats.dry_run,
+        dry_run_setting=maintenance.config.dry_run,
+        cooling_off_hours=maintenance.config.grace_hours,
+        paused_until=stats.paused_until,
         grace_until=stats.grace_until,
         removed=dict(stats.removed),
         would_remove=dict(stats.would_remove),
