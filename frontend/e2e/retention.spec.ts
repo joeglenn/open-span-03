@@ -133,15 +133,24 @@ test("the System page lists the streams by disk use once the figures are worked 
   // is in them from the first refresh after it was created, so wait for a refresh newer than the
   // stream of the first test, whenever the stack started: the first refresh can come before any
   // test has made a stream (seen in CI: figures of 14:33:13 with no stream, the first upload at
-  // 14:33:15, and the next refresh 30 minutes later).
+  // 14:33:15, and the next refresh 30 minutes later). Rows of a run younger than a minute are counted
+  // at a later refresh, so on a stack whose only streams are new the first figures can be 0: wait for
+  // a refresh that has counted something too (asserted again below).
   const created = Date.parse((await api<{ created_at: string }>(page, `/streams/${encodeURIComponent(streamId)}`)).created_at);
   await expect
     .poll(
       async () => {
         const usage = (await api<{ storage: Storage }>(page, "/system/status")).storage.usage;
-        return usage !== null && Date.parse(usage.as_of) > created && usage.streams.some((s) => s.stream_id === streamId);
+        const top = usage?.streams[0];
+        return (
+          usage !== null &&
+          Date.parse(usage.as_of) > created &&
+          usage.streams.some((s) => s.stream_id === streamId) &&
+          top !== undefined &&
+          top.frames_bytes + top.database_bytes > 0
+        );
       },
-      { timeout: 120_000, intervals: [2000, 5000] },
+      { timeout: 150_000, intervals: [2000, 5000] },
     )
     .toBe(true);
   const storage = (await api<{ storage: Storage }>(page, "/system/status")).storage;
