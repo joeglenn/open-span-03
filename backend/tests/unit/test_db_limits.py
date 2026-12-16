@@ -94,10 +94,11 @@ def test_the_api_engine_has_every_limit_and_the_engine_of_the_runtime_has_none(
         "password": "pw",
         "timeout": 3.0,
         "command_timeout": 8.0,
-        "server_settings": {"statement_timeout": "6000", "lock_timeout": "4000"},
+        "server_settings": {"timezone": "UTC", "statement_timeout": "6000", "lock_timeout": "4000"},
     }
     assert "pool_timeout" not in plain
-    assert plain["connect_args"] == {"password": "pw"}  # the engine's writes and housekeeping wait
+    # the engine's writes and housekeeping wait; every connection is in UTC
+    assert plain["connect_args"] == {"password": "pw", "server_settings": {"timezone": "UTC"}}
 
 
 def test_limits_with_a_null_pool_do_not_pass_a_pool_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
