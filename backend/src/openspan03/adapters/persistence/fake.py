@@ -251,7 +251,7 @@ class _Streams:
         self._tx.unique("streams", "name", stream.name, stream.id)
         self._tx.insert("streams", stream.id, stream)
 
-    async def get(self, stream_id: str) -> Stream | None:
+    async def get(self, stream_id: str, *, for_update: bool = False) -> Stream | None:
         result: Stream | None = self._tx.get("streams", stream_id)
         return result
 

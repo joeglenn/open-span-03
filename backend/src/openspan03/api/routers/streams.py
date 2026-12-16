@@ -131,8 +131,8 @@ class StreamNoAsks(ValidationFailed):
 # --- helpers shared by the routers -----------------------------------------------------------
 
 
-async def load_stream(uow: UnitOfWork, stream_id: str) -> Stream:
-    stream = await uow.streams.get(stream_id)
+async def load_stream(uow: UnitOfWork, stream_id: str, *, for_update: bool = False) -> Stream:
+    stream = await uow.streams.get(stream_id, for_update=for_update)
     if stream is None:
         raise NotFound(f"stream {stream_id}")
     return stream
@@ -615,14 +615,14 @@ async def update_stream(
     when the source is built, so it applies from the stream's next start; the running stream's
     own size is `frame_side_in_effect` of its status."""
     async with store.unit_of_work() as uow:
-        stream = await load_stream(uow, stream_id)
+        stream = await load_stream(uow, stream_id, for_update=True)
         changes = body.model_dump(exclude_unset=True)
         if any(changes.get(key, "") is None for key in ("name", "cadence_preset", "detail")):
             raise ValidationFailed("name, cadence_preset and detail cannot be null")
         check_frame_side(changes.get("frame_max_side"))
         if "retention_days" in changes:  # a shortened setting waits (cooling-off): domain.retention
             changes |= hold_update(
-                stream, changes["retention_days"], clock.now(), settings.retention_grace_hours
+                stream, changes["retention_days"], clock.now(), settings.retention_hold_hours
             )
         if "uri" in changes:
             if stream.kind is StreamKind.FILE:

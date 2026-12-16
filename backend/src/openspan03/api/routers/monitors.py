@@ -123,7 +123,7 @@ async def update_monitor(
     if any(changes.get(k, "") is None for k in ("enabled", "schedule", "cadence_preset")):
         raise ValidationFailed("enabled, schedule and cadence_preset cannot be null")
     async with store.unit_of_work() as uow:
-        stream = await load_stream(uow, stream_id)
+        stream = await load_stream(uow, stream_id, for_update=True)
         _camera(stream)
         before = MonitorConfig.of(stream)
         config = MonitorConfig(
@@ -136,7 +136,7 @@ async def update_monitor(
                 update[key] = changes[key]
         if "retention_days" in changes:  # a shortened setting waits (cooling-off): domain.retention
             update |= hold_update(
-                stream, changes["retention_days"], clock.now(), settings.retention_grace_hours
+                stream, changes["retention_days"], clock.now(), settings.retention_hold_hours
             )
         stream = stream.model_copy(update=update)
         await uow.streams.update(stream)

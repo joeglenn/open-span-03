@@ -107,7 +107,10 @@ class Settings(BaseSettings):
     # version first runs, the new kinds of removal (events, localizations, kept frames and scene
     # notes of a stream's `retention_days`) only log what they would remove; 0: no grace.
     retention_grace_hours: float = Field(default=24.0, ge=0)
-    # Always only log what retention would remove from events, localizations, frames and notes.
+    # After a stream's retention is shortened (or set where it was empty), removal keeps the
+    # previous setting for this many hours (the user's undo window); 0: no wait.
+    retention_hold_hours: float = Field(default=24.0, ge=0)
+    # Retention removes nothing at all (decisions included); it only logs what it would remove.
     retention_dry_run: bool = False
     # Evidence thresholds of memory search: a hit is evidence when this share of the
     # query's words is in the note, or a vector is within this cosine distance.

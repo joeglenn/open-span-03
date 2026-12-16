@@ -167,8 +167,11 @@ class SqlStreams(_Repo):
     async def add(self, stream: Stream) -> None:
         await self._write(insert(t.streams).values(await self._to_row(stream)), what=f"stream {stream.id}")
 
-    async def get(self, stream_id: str) -> Stream | None:
-        row = await self._row(select(t.streams).where(t.streams.c.id == stream_id))
+    async def get(self, stream_id: str, *, for_update: bool = False) -> Stream | None:
+        query = select(t.streams).where(t.streams.c.id == stream_id)
+        if for_update:  # a read-modify-write: a second PATCH waits for this one and reads its result
+            query = query.with_for_update()
+        row = await self._row(query)
         return None if row is None else await self._from_row(row)
 
     async def list_all(self) -> list[Stream]:
