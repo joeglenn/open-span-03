@@ -7,8 +7,9 @@ For every stream with a `retention_days`:
 - `remove`: the cutoff removal uses now, or None (nothing of the stream is removed this pass):
   - during the stream's cooling-off (a shortened setting: `Stream.retention_hold_until`), the setting
     it had before (domain.retention.effective_days; None when it kept everything);
-  - never later than the stream's newest data minus its own retention period
-    (domain.retention.newest_cap), over all of its runs, nor later than now minus 24 hours: a
+  - never later than the stream's newest data minus the days removal works with (the held setting
+    during a cooling-off: every term of `remove` uses the effective days; `target` uses the stored
+    setting), over all of its runs, nor later than now minus 24 hours: a
     stream that stopped keeps its last N days of data, and a clock that runs ahead of the data
     never leaves less than N days of it; a stream with no data has nothing to remove;
   - None while retention is paused after a clock jump (below);
@@ -40,11 +41,9 @@ from openspan03.domain.retention import (
     LAST_PASS_SETTING,
     NEWEST_KEPT,
     clamp_days,
+    effective_days,
     hold_active,
     in_grace,
-    newest_cap,
-    removal_cutoff,
-    retention_cutoff,
 )
 from openspan03.ports.repositories import Store
 from openspan03.ports.retention import RetentionRepository
@@ -121,16 +120,22 @@ class RetentionPlanner:
             if days is None:
                 out.streams.append(StreamPlan(s.id, None, None, None, None))
                 continue
-            target = retention_cutoff(days, now)
-            remove = removal_cutoff(days, s.retention_held_days, s.retention_hold_until, now)
-            cap = newest_cap(newest.get(s.id), days)
-            if cap is None:  # no data at all: nothing to remove
+            # Two settings: `days` (the stored one) only for the "would remove" count (`target`);
+            # removal uses the EFFECTIVE days in every term (the held value during a wait, none at
+            # all after empty -> N), so the newest-data cap never cuts deeper than the held setting.
+            eff = effective_days(s.retention_days, s.retention_held_days, s.retention_hold_until, now)
+            newest_at = newest.get(s.id)
+            if newest_at is None:  # no data at all: nothing to remove
                 target = remove = None
             else:
                 # never within N days of the stream's newest data, nor within 24 h of now
-                cap = min(cap, now - NEWEST_KEPT)
-                target = min(target, cap) if target is not None else None
-                remove = min(remove, cap) if remove is not None else None
+                floor = now - NEWEST_KEPT
+                target = min(now - timedelta(days=days), newest_at - timedelta(days=days), floor)
+                remove = (
+                    None
+                    if eff is None
+                    else min(now - timedelta(days=eff), newest_at - timedelta(days=eff), floor)
+                )
             if hold is not None or out.install_dry:
                 # paused after a clock jump, or only counting (the grace period after the upgrade,
                 # the dry-run setting): nothing at all goes, decisions included, and no run's mark

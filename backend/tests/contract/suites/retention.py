@@ -791,10 +791,13 @@ async def hourly_stream(
     empty_runs: int = 0,
     held: int | None = None,
     hold_until: datetime | None = None,
+    pictures: bool = False,
 ) -> tuple[Stream, Run]:
     """A stream whose one run has a decision, a heatmap row and a kept frame row every hour from
     `start` for `hours` hours (`ended`: the run ended an hour after its last row), then
-    `empty_runs` later runs with no rows at all (a monitor retrying a dead camera)."""
+    `empty_runs` later runs with no rows at all (a monitor retrying a dead camera). `pictures`:
+    every frame row has its file on disk, and every 6 hours a standing change starts (closed by
+    the next one) with that hour's picture."""
     s = stream(name=name, retention_days=days_setting, created_at=start).model_copy(
         update={"retention_held_days": held, "retention_hold_until": hold_until}
     )
@@ -814,15 +817,33 @@ async def hourly_stream(
                     id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=h * 3_600_000, w=1, h=1, grid=b"\x00"
                 )
             )
-            await u.frames.put(
-                FrameRecord(
-                    id=new_id(),
-                    run_id=r.id,
-                    t_media_ms=h * 3_600_000,
-                    wall_time=start + h * HOUR,
-                    path=f"{r.id}/{h * 3_600_000:012d}.jpg",
-                )
+            frame = FrameRecord(
+                id=new_id(),
+                run_id=r.id,
+                t_media_ms=h * 3_600_000,
+                wall_time=start + h * HOUR,
+                path=f"{r.id}/{h * 3_600_000:012d}.jpg",
             )
+            if pictures:
+                disk = DiskFrameStore(env.root, clock=SetClock(start + h * HOUR))
+                key = await disk.put(r.id, h * 3_600_000, b"jpeg-" + str(h).encode())
+                await disk.pin(key)
+                frame = frame.model_copy(update={"path": key})
+            await u.frames.put(frame)
+            if pictures and h % 6 == 0:
+                await u.events.add(
+                    Event(
+                        id=new_id(),
+                        run_id=r.id,
+                        ask_id=a.id,
+                        kind=EventKind.STATE_CHANGE,
+                        from_state="off" if h % 12 == 0 else "on",
+                        to_state="on" if h % 12 == 0 else "off",
+                        start_ms=h * 3_600_000,
+                        end_ms=(h + 6) * 3_600_000 if h + 6 <= hours else None,
+                        frame_id=frame.id,
+                    )
+                )
         for i in range(empty_runs):
             at = end + (i + 1) * HOUR
             await u.runs.add(run(s.id, started_at=at, ended_at=at + 10 * timedelta(minutes=1)))
@@ -841,6 +862,19 @@ async def kept(env: RetentionEnv, r: Run) -> dict[str, list[datetime]]:
         "localizations": sorted(r.started_at + timedelta(milliseconds=x.t_media_ms) for x in ls),
         "frames": sorted(f.wall_time for f in fs),
     }
+
+
+async def kept_all(env: RetentionEnv, r: Run) -> dict[str, list[datetime]]:
+    """As `kept`, plus the run's events (by when they started) and its frame files on disk (by
+    their media time)."""
+    out = await kept(env, r)
+    async with env.store.unit_of_work() as u:
+        es = await u.events.list_for_run(r.id)
+    out["events"] = sorted(r.started_at + timedelta(milliseconds=e.start_ms) for e in es)
+    out["files"] = sorted(
+        r.started_at + timedelta(milliseconds=int(p.stem)) for p in (env.root / r.id).rglob("*.jpg")
+    )
+    return out
 
 
 def job_for(env: RetentionEnv, clock: SetClock, **cfg: Any) -> MemoryMaintenance:
@@ -948,13 +982,13 @@ class RetentionSafetyContract:
         job = job_for(env, clock)
         await caught_up(job)
         left = await kept(env, held_run)
-        for kind in ("decisions", "frames"):
-            assert now - 30 * DAY - HOUR <= left[kind][0] < now - 29 * DAY, kind
+        newest = T0 + 40 * DAY  # the data ends a day before `now`
+        for kind in ("decisions", "frames"):  # the held 30 days, counted back from the newest data too
+            assert left[kind][0] == newest - 30 * DAY, kind
         assert await kept(env, fresh_run) == before  # nothing, decisions included
         assert job.retention_stats.would_remove  # what the new setting would remove is counted
         clock.set(now + DAY)  # both waits are over
-        await caught_up(job)
-        newest = T0 + 40 * DAY  # the data ends a day before `now`: N days back from it stay
+        await caught_up(job)  # N days back from the newest data stay
         for r in (held_run, fresh_run):
             left = await kept(env, r)
             for kind in ("decisions", "frames"):
@@ -1027,3 +1061,69 @@ class RetentionSafetyContract:
         assert job.retention_stats.failures >= 1
         assert "a statement failed" in (job.retention_stats.last_failure or "")
         assert job.retention_stats.passes == 5  # every pass finished
+
+
+class RetentionWaitStoppedContract:
+    """B-1 (third review): during a stream's waiting period EVERY term of the removal cutoff uses
+    the effective days (the held setting; none after empty -> N), the newest-data cap included.
+    A stopped camera with 60 days of data ending at T, clock at T + 20 days."""
+
+    START = datetime(2026, 5, 2, tzinfo=UTC)
+    HOURS = 60 * 24
+    T = START + HOURS * HOUR  # the newest data
+    NOW = T + 20 * DAY
+
+    async def _stopped(self, env: RetentionEnv, name: str, *, held: int | None) -> Run:
+        await env.ensure_partitions(datetime(2026, 5, 1, tzinfo=UTC), 4)
+        _, r = await hourly_stream(
+            env,
+            name,
+            7,
+            start=self.START,
+            hours=self.HOURS,
+            ended=True,
+            held=held,
+            hold_until=self.NOW + 12 * HOUR,
+            pictures=True,
+        )
+        return r
+
+    async def test_held_30_new_7_keeps_30_days_back_from_the_newest_data(self, env: RetentionEnv) -> None:
+        r = await self._stopped(env, "stopped, 30 lowered to 7", held=30)
+        clock = SetClock(self.NOW)
+        job = job_for(env, clock, frames_mark_every=1)
+        plan = await job._planner.plan()  # type: ignore[union-attr]  # the job's own planner
+        sp = plan.of(r.stream_id)
+        assert sp is not None
+        assert sp.remove == self.T - 30 * DAY  # the held setting, counted back from the newest data
+        assert sp.target == self.T - 7 * DAY  # the new one: only counted
+        await caught_up(job)
+        left = await kept_all(env, r)
+        self._cut_at(left, self.T - 30 * DAY)
+        # the wait is over: removal at the new setting, counted back from the newest data
+        clock.set(self.NOW + DAY)
+        await caught_up(job)
+        self._cut_at(await kept_all(env, r), self.T - 7 * DAY)
+
+    @staticmethod
+    def _cut_at(left: dict[str, list[datetime]], cut: datetime) -> None:
+        for kind in ("decisions", "localizations"):
+            assert left[kind][0] == cut, kind  # cut there: not later, and not earlier
+        # an event that ends at or after the cutoff is kept with its picture (one starts every
+        # 6 hours); every other frame and file older than the cutoff goes
+        for kind in ("events", "frames", "files"):
+            older = [t for t in left[kind] if t < cut]
+            assert left[kind][0] >= cut - 6 * HOUR, (kind, left[kind][0])
+            assert len(older) <= 1, (kind, older)
+
+    async def test_empty_to_7_on_a_stopped_stream_removes_nothing(self, env: RetentionEnv) -> None:
+        r = await self._stopped(env, "stopped, empty set to 7", held=None)
+        before = await kept_all(env, r)
+        job = job_for(env, SetClock(self.NOW), frames_mark_every=1)
+        plan = await job._planner.plan()  # type: ignore[union-attr]
+        sp = plan.of(r.stream_id)
+        assert sp is not None
+        assert (sp.remove, sp.trim) == (None, None)
+        await caught_up(job)
+        assert await kept_all(env, r) == before
+        assert await env.retention.run_trims([r.id]) == {}

@@ -340,7 +340,8 @@ async def test_the_planner_gives_the_frame_age_pass_the_same_cutoffs() -> None:
     plan = await planner.plan()
     sp = plan.of(s.id)
     assert sp is not None
-    assert sp.remove == NOW - 30 * DAY  # the held setting
+    # the held setting in every term: 30 days back from now and from the newest data (NOW - 1 h)
+    assert sp.remove == NOW - HOUR - 30 * DAY
     assert sp.target is not None
     assert sp.target <= NOW - 2 * DAY
     assert sp.counting
