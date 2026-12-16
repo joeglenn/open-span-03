@@ -19,6 +19,7 @@ from tests.integration.flow import Agent, drive
 READ_TOOLS = {
     "list_streams",
     "list_public_cams",
+    "list_camera_templates",
     "list_asks",
     "get_answers",
     "wait_for",

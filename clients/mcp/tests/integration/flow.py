@@ -87,6 +87,33 @@ async def check_public_cams(agent: Agent) -> None:
         assert {c["cam_id"] for c in page2["cams"]}.isdisjoint({c["cam_id"] for c in cams["cams"]})
 
 
+async def check_camera_templates(agent: Agent, rtsp_url: str, streams_to_delete: list[str]) -> None:
+    """The four built-in camera templates, and using one on a new link: one stream, its asks, not started."""
+    listed = await agent.call("list_camera_templates", limit=10)
+    built_in = [t for t in listed["templates"] if t["builtin"]]
+    assert [t["template_id"] for t in built_in] == ["front-door", "driveway", "yard", "shop-office"]
+    door = built_in[0]
+    assert 3 <= len(door["asks"]) <= 5 and door["asks"][0]["number"] == 1 and door["untrusted_name"]
+    name = f"mcp-template-{uuid.uuid4().hex[:6]}"
+    used = await agent.call(
+        "use_camera_template",
+        template_id="front-door",
+        url=rtsp_url,
+        name=name,
+        question_numbers=[1, 2],
+    )
+    streams_to_delete.append(used["stream_id"])
+    assert used["created_stream"] is True and used["watching"] is False and used["name"] == name
+    assert [a["untrusted_question"] for a in used["asks_added"]] == [
+        a["untrusted_question"] for a in door["asks"][:2]
+    ]
+    assert "view-secret" not in json.dumps(used)  # the address's password is never echoed
+    asks = await agent.call("list_asks", stream_id=used["stream_id"])
+    assert asks["returned"] == 2
+    again = await agent.call("use_camera_template", template_id="front-door", stream_id=used["stream_id"])
+    assert len(again["skipped_already_asked"]) == 2 and len(again["asks_added"]) == len(door["asks"]) - 2
+
+
 async def drive(agent: Agent, rtsp_url: str, streams_to_delete: list[str]) -> None:
     """list -> add_stream -> ask yes/no and count -> get_answers -> wait_for -> events -> frame -> memory -> remove."""
     tools = {t.name for t in (await agent.session.list_tools()).tools}
@@ -114,6 +141,7 @@ async def drive(agent: Agent, rtsp_url: str, streams_to_delete: list[str]) -> No
     assert {a["ask_id"] for a in asks["asks"]} == {yes_no["ask_id"], count["ask_id"]}
 
     await check_public_cams(agent)
+    await check_camera_templates(agent, rtsp_url, streams_to_delete)
 
     started = await agent.call("start_watching", stream_id=sid)
     assert started["stream_id"] == sid
