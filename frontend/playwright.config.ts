@@ -126,6 +126,12 @@ export default defineConfig({
       dependencies: ["smoke"],
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "retention-firefox",
+      testMatch: /retention\.spec\.ts/,
+      dependencies: ["smoke"],
+      use: { ...devices["Desktop Firefox"] },
+    },
     // Manual, outside the gate: two real public cams through the real app (needs the internet and
     // E2E_REAL_CAMS=1; without it every test skips).
     {

@@ -29,6 +29,12 @@ async function api<T>(page: Page, path: string, init?: { method?: string; data?:
 type Usage = { stream_id: string; name: string; retention_days: number | null; frames_bytes: number; database_bytes: number };
 type Storage = { usage: { as_of: string; streams: Usage[] } | null; retention: { dry_run: boolean } | null };
 
+/** Axe runs in Chromium: in Firefox it has crashed busy pages (e2e/mobile.spec.ts); Firefox checks the flows and the layout. */
+async function a11y(page: Page) {
+  if (page.context().browser()?.browserType().name() === "firefox") return;
+  await expectNoSeriousA11yIssues(page);
+}
+
 async function noSideways(page: Page, what: string) {
   await page.waitForFunction(() => document.getAnimations().length === 0);
   const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
@@ -72,7 +78,7 @@ test("the Watch view's history setting: keeping everything is a note, not a mark
   await expect(setting.getByTestId("retention-note")).toHaveText("Keeping everything: the stored history grows for as long as the stream runs.");
   // a choice, not a problem: the Asks heading row shows no settings marker for it
   await expect(page.getByTestId("settings-marker")).toHaveCount(0);
-  await expectNoSeriousA11yIssues(page);
+  await a11y(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await setting.scrollIntoViewIfNeeded();
   await shot(page, "real-retention-watch-keeps-everything-1440", "stream-settings");
@@ -89,18 +95,33 @@ test("the Watch view's history setting: keeping everything is a note, not a mark
 
   await field.fill("7");
   await setting.getByRole("button", { name: "Save" }).click();
-  await expect(setting.getByRole("status")).toHaveText("Saved.");
+  // from keeping everything to 7 days removes history: a second, explicit step names it first
+  const confirm = setting.getByRole("alertdialog", { name: "Remove older history?" });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toContainText("will be removed: readings, events with their pictures, boxes and heatmaps, and frames. Unacknowledged alerts are kept.");
+  await expect(confirm).toContainText(/This cannot be undone\. Removal starts .+; change the setting back before then to keep it\./);
+  expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBeNull();
+  await shot(page, "real-retention-confirm-1440", "stream-settings");
+  await confirm.getByRole("button", { name: "Remove older history" }).click();
+  await expect(setting.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  // the server's cooling-off: shown next to the setting, and on the stream
+  const held = await api<{ retention_days: number | null; retention_hold_until: string | null }>(page, `/streams/${encodeURIComponent(streamId)}`);
+  expect(held.retention_hold_until).not.toBeNull();
   await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBe(7);
   await expect(setting.getByTestId("retention-note")).toContainText("History older than 7 days is removed");
   await page.reload();
   await expect(page.getByTestId("retention-setting").getByLabel("Keep history for (days)")).toHaveValue("7");
+  await expect(page.getByTestId("retention-hold")).toHaveText(/^Removal starts .+; change the setting back before then to keep it\.$/);
   await shot(page, "real-retention-watch-7-days-1440", "stream-settings");
 
   // back to keeping everything (empty)
   const again = page.getByTestId("retention-setting");
   await again.getByLabel("Keep history for (days)").fill("");
-  await again.getByRole("button", { name: "Save" }).click();
+  await again.getByRole("button", { name: "Save" }).click(); // clearing removes nothing: no second step
+  await expect(again.getByRole("alertdialog")).toHaveCount(0);
   await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBeNull();
+  expect((await api<{ retention_hold_until: string | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_hold_until).toBeNull(); // cancelled
 });
 
 test("the System page lists the streams by disk use once the figures are worked out", async ({ page }) => {
@@ -133,14 +154,14 @@ test("the System page lists the streams by disk use once the figures are worked 
   await expect(row.getByTestId("storage-use-keeps")).toHaveText(first.retention_days === null ? "everything" : `${String(first.retention_days)} day${first.retention_days === 1 ? "" : "s"}`);
   await expect(panel.getByTestId("storage-use-asof")).toContainText("As of");
   await expect(panel.getByRole("button")).toHaveCount(0); // nothing here deletes anything
-  await expectNoSeriousA11yIssues(page);
+  await a11y(page);
   await shot(page, "real-retention-storage-panel-1440", "storage-use");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(page.getByTestId("storage-use")).toBeVisible();
   await noSideways(page, "the System page with disk use per stream");
-  await expectNoSeriousA11yIssues(page);
+  await a11y(page);
   await shot(page, "real-retention-storage-panel-390", "storage-use");
 });
 
@@ -156,11 +177,18 @@ test("phone: the setting on the Watch view and the camera form's note, without s
   await noSideways(page, "the Watch view with the history setting");
   await shot(page, "real-retention-watch-390", "stream-settings");
 
-  // keyboard: the field and Save are reached with Tab, Enter saves
+  // keyboard: Enter in the field asks the second step, Tab reaches its button, Enter confirms
   await setting.getByLabel("Keep history for (days)").focus();
   await page.keyboard.type("30");
   await page.keyboard.press("Enter");
-  await expect(setting.getByRole("status")).toHaveText("Saved.");
+  const confirm = setting.getByRole("alertdialog", { name: "Remove older history?" });
+  await expect(confirm).toBeFocused();
+  await noSideways(page, "the second step on a phone");
+  await shot(page, "real-retention-confirm-390", "stream-settings");
+  await page.keyboard.press("Tab");
+  await expect(confirm.getByRole("button", { name: "Remove older history" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(setting.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBe(30);
 });
 
@@ -183,13 +211,20 @@ for (const [width, label] of [[1440, "desktop"], [390, "phone"]] as const) {
     const field = form.getByRole("textbox", { name: "Keep history for (days)" });
     await expect(field).toHaveValue("");
     await expect(form.getByTestId("retention-note")).toContainText("Keeping everything");
-    await expectNoSeriousA11yIssues(page);
+    await a11y(page);
     if (width < 600) await noSideways(page, "the camera form");
     await field.scrollIntoViewIfNeeded();
     await shot(page, `real-retention-monitor-form-${String(width)}`, "monitor-form");
     await field.fill("14");
     await expect(form.getByTestId("retention-note")).toContainText("History older than 14 days is removed");
     await form.getByRole("button", { name: /^Save/ }).click();
+    const confirm = form.getByRole("alertdialog", { name: "Remove older history?" });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText("Unacknowledged alerts are kept.");
+    await a11y(page);
+    if (width < 600) await noSideways(page, "the second step in the camera form");
+    await shot(page, `real-retention-monitor-confirm-${String(width)}`, "monitor-form");
+    await confirm.getByRole("button", { name: "Remove older history" }).click();
     await expect(form).toBeHidden();
     await expect(row.getByTestId("monitor-retention")).toHaveText("Keeps history 14 days");
     expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(created.id)}`)).retention_days).toBe(14);
