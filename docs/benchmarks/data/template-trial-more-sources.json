@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "note": "Source records of the four clips of docs/benchmarks/template-trial-more.md, in the shape of the clip sources in demos/manifest.json. The clips are not in the repository: fetch the whole AVI from the URL (HTTP range requests work), check the sha256, and cut it with the build below.",
+  "clips": [
+    {
+      "file": "driveway-1.mp4",
+      "shows": "a dark minivan drives onto the pad and parks; three cars drive along the road; a person walks up to the van",
+      "video": {
+        "codec": "h264",
+        "width": 1280,
+        "height": 720,
+        "duration_s": 150.0
+      },
+      "sha256": "3e997df89ddb20dfd6b814574c49ca251909c0d140cdc1eb8ef6bdfc4c314bd6",
+      "size": 19676766,
+      "build": {
+        "kind": "trim and scale",
+        "start_s": 0,
+        "duration_s": 150,
+        "ffmpeg": "ffmpeg -ss 0 -t 150 -i <source>.avi -an -vf scale=1280:-2 -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -movflags +faststart driveway-1.mp4"
+      },
+      "parts": [
+        {
+          "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/16/2018-03-07.16-50-00.16-55-00.bus.G340.r13.avi",
+          "size": 136422802,
+          "sha256": "6bc23fa59358bdf94d64898e3f7a8a5ff98390c88bce2371dbb82ec32eec227d"
+        }
+      ],
+      "sources": [
+        {
+          "title": "MEVA KF1, camera G340, 2018-03-07 16:50:00: a paved pad and a road strip with a car park behind",
+          "page_url": "https://mevadata.org/",
+          "author": "Kitware Inc. and IARPA (MEVA data set; staged by actors)",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "license_quote": "All MEVA data is available for use under a CC BY-4.0 license",
+          "checked": "2026-12-15",
+          "changes": "The whole 5-minute AVI is downloaded; 0 s to 150 s is re-encoded to H.264 at 1280 px wide, without audio."
+        }
+      ]
+    },
+    {
+      "file": "driveway-2.mp4",
+      "shows": "an SUV drives down the road, three cars and a pickup arrive later, the pickup stops and people put out cones",
+      "video": {
+        "codec": "h264",
+        "width": 1280,
+        "height": 720,
+        "duration_s": 120.0
+      },
+      "sha256": "e0df68a512d0d531e4ec26fd3ce6d240b1b543f5970c49f05e3e59d97bf5da00",
+      "size": 23433932,
+      "build": {
+        "kind": "trim and scale",
+        "start_s": 30,
+        "duration_s": 120,
+        "ffmpeg": "ffmpeg -ss 30 -t 120 -i <source>.avi -an -vf scale=1280:-2 -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -movflags +faststart driveway-2.mp4"
+      },
+      "parts": [
+        {
+          "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/16/2018-03-07.16-50-01.16-55-01.hospital.G436.r13.avi",
+          "size": 174786778,
+          "sha256": "37cd6b3d9122dd08cce4c6dda1234164047a28c54d727ca795d657413d8fe8a8"
+        }
+      ],
+      "sources": [
+        {
+          "title": "MEVA KF1, camera G436, 2018-03-07 16:50:01: a campus road seen from above",
+          "page_url": "https://mevadata.org/",
+          "author": "Kitware Inc. and IARPA (MEVA data set; staged by actors)",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "license_quote": "All MEVA data is available for use under a CC BY-4.0 license",
+          "checked": "2026-12-15",
+          "changes": "The whole 5-minute AVI is downloaded; 30 s to 150 s is re-encoded to H.264 at 1280 px wide, without audio."
+        }
+      ]
+    },
+    {
+      "file": "shop-1.mp4",
+      "shows": "a busy lobby: many people at the counter and tables, lights on, doors mostly shut",
+      "video": {
+        "codec": "h264",
+        "width": 1280,
+        "height": 714,
+        "duration_s": 120.0
+      },
+      "sha256": "c57eee021128e03769f52c3974e0e56f6859f2b99251056e9d5cbf5c556b3faf",
+      "size": 25427843,
+      "build": {
+        "kind": "trim and scale",
+        "start_s": 0,
+        "duration_s": 120,
+        "ffmpeg": "ffmpeg -ss 0 -t 120 -i <source>.avi -an -vf scale=1280:-2 -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -movflags +faststart shop-1.mp4"
+      },
+      "parts": [
+        {
+          "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/16/2018-03-07.16-50-00.16-55-00.school.G421.r13.avi",
+          "size": 146804198,
+          "sha256": "88b21714a672c9a9355ef79b311024b5e2dc5ba0ce9635c6d1dc25b53a726786"
+        }
+      ],
+      "sources": [
+        {
+          "title": "MEVA KF1, camera G421, 2018-03-07 16:50:00: a lobby with a refreshment counter and glass entrance doors",
+          "page_url": "https://mevadata.org/",
+          "author": "Kitware Inc. and IARPA (MEVA data set; staged by actors)",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "license_quote": "All MEVA data is available for use under a CC BY-4.0 license",
+          "checked": "2026-12-15",
+          "changes": "The whole 5-minute AVI is downloaded; 0 s to 120 s is re-encoded to H.264 at 1280 px wide, without audio."
+        }
+      ]
+    },
+    {
+      "file": "shop-2.mp4",
+      "shows": "an empty lobby; two people walk through it; two other people come to the glass doors",
+      "video": {
+        "codec": "h264",
+        "width": 1280,
+        "height": 714,
+        "duration_s": 130.0
+      },
+      "sha256": "9ac74d5869fc62e093c492ac447c490cf87daeb34ccbad81b3feda82af93a7c1",
+      "size": 15378206,
+      "build": {
+        "kind": "trim and scale",
+        "start_s": 100,
+        "duration_s": 130,
+        "ffmpeg": "ffmpeg -ss 100 -t 130 -i <source>.avi -an -vf scale=1280:-2 -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p -movflags +faststart shop-2.mp4"
+      },
+      "parts": [
+        {
+          "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-11/11/2018-03-11.11-40-01.11-45-01.school.G421.r13.avi",
+          "size": 103760540,
+          "sha256": "6da7880d1f420d96285ab7ba41cd02c9ea6f90ce4b42547ae33ba23c3e4d3bb7"
+        }
+      ],
+      "sources": [
+        {
+          "title": "MEVA KF1, camera G421, 2018-03-11 11:40:01: the same lobby, ceiling lights off",
+          "page_url": "https://mevadata.org/",
+          "author": "Kitware Inc. and IARPA (MEVA data set; staged by actors)",
+          "license": "CC-BY-4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "license_quote": "All MEVA data is available for use under a CC BY-4.0 license",
+          "checked": "2026-12-15",
+          "changes": "The whole 5-minute AVI is downloaded; 100 s to 230 s is re-encoded to H.264 at 1280 px wide, without audio."
+        }
+      ]
+    }
+  ]
+}
