@@ -15,6 +15,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi import WebSocket
+from sqlalchemy import text
 
 import openspan03.api.ws as ws_module
 from openspan03.adapters.eventbus.memory import InMemoryEventBus
@@ -169,15 +170,36 @@ def test_ended_run_sends_its_status(api: Api, clip: Path) -> None:
     )
 
 
+def _put_mark(api: Api, run_id: str, ms: int) -> None:
+    """A retention mark on the run, in whichever store the test runs on (memory or PostgreSQL)."""
+    store = api.store
+    if isinstance(store, InMemoryStore):
+        store.tables["run_trims"][run_id] = RunTrim(run_id, ms, T0)
+        return
+    engine = getattr(store, "engine")  # noqa: B009  # SqlStore
+
+    async def put() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO run_trims (run_id, trimmed_to_ms, trimmed_to_at, updated_at) "
+                    "VALUES (:r, :m, :a, now())"
+                ),
+                {"r": run_id, "m": ms, "a": T0},
+            )
+
+    portal = api.client.portal
+    assert portal is not None
+    portal.call(put)
+
+
 def test_the_socket_status_says_where_retention_cut_the_run(api: Api, clip: Path) -> None:
     """The WebSocket status carries the run's retention mark as GET /streams/{id}/status does
     (it used to be always null, which reads as "nothing removed")."""
     _, run_id, _ = api.run_clip(clip, (RED_Q,))
     with api.client.websocket_connect(f"/ws/runs/{run_id}") as ws:
         assert receive_json(ws)["kept_from_ms"] is None
-    store = api.store
-    assert isinstance(store, InMemoryStore)
-    store.tables["run_trims"][run_id] = RunTrim(run_id, 1200, T0)
+    _put_mark(api, run_id, 1200)
     with api.client.websocket_connect(f"/ws/runs/{run_id}") as ws:
         first = receive_json(ws)
     assert (first["kept_from_ms"], first["kept_from"]) == (1200, T0.isoformat().replace("+00:00", "Z"))
