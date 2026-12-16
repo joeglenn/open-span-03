@@ -179,7 +179,23 @@ about it.
   change of those streams' retention setting waits as long as the drop does.
 - **The downgrade of 0014 leaves the disk-use row-count cache** (`storage.row_counts`): after a
   downgrade and a later upgrade the disk-use figures start from old counts until runs are counted again.
-- **Errors of the hourly frame age pass are only logged**: they are not counted on the System page.
+- **A failing hourly frame age pass also skips the low-disk pass** of the same hour: both are in one
+  step, so while the age pass fails (shown on the System page) the low-disk safety net does not run.
+- **A pass that fails in the rollups or the scene-note rule publishes nothing**: the System page keeps
+  the previous pass's "no failure" (and its removal line) although retention did not run that pass;
+  only the log says "memory maintenance pass failed".
+- **The count of unacknowledged alerts that would go (the first 1.2.1 day) can read low** while a
+  pass is running: it is counted up again stream by stream during each pass.
+- **After a failed plan the System page keeps the last good pass's mode**: next to "Retention did not
+  run on the last pass" it can still say e.g. that retention only reports until a time.
+- **Webhook delivery copies of an alert are never pruned**: the outbox keeps every delivery's copy of
+  the alert for ever, and a delivery sent again later carries links to an alert (and picture) that
+  retention may have removed, which then answer "not found".
+- **Hand edits of the retention settings rows are not checked**: a `retention.unacked_since` (or
+  `retention.live_since`) value without a time zone makes every retention plan fail (shown as
+  "Retention did not run"); a value in the future makes its grace last longer.
+- **`OPENSPAN03_STORAGE_USAGE_INTERVAL_S` can be set as low as 10 s**, and every refresh walks the whole
+  frame directory: on a large install a low value keeps the disk busy almost all the time.
 - **The newest-data cap is checked in the app, not in the database**: the statements check the
   stream's setting and its wait themselves, but not "N days back from the newest data".
 - **If the retention plan fails, the scene-note rule runs without the clock-jump pause.**

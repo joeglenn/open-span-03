@@ -1013,7 +1013,9 @@ since the start and `last_failure_at` says when. `storage.age.last_failure` (wit
 is the error of the hourly frame age pass when its last pass failed (null after a clean one).
 `unacked_extra_days` is how many days unacknowledged alerts are kept past a stream's setting;
 `unacked_grace_until` is set during the first day of that rule on the database (such alerts are
-then only counted: `unacked_would_remove` in the last pass), null after.
+then only counted: `unacked_would_remove`, which reads low while a pass runs and stays 0 when 1.2.0's
+upgrade grace runs at the same time, the alerts then being counted in `would_remove.events`), null
+after and never set when `OPENSPAN03_RETENTION_GRACE_HOURS` is 0.
 `dry_run_setting` is true when that is the dry-run setting (it has no end);
 `paused_until` is set while removal pauses after the clock jumped forward; `cooling_off_hours` is how
 long a lowered setting only counts (`OPENSPAN03_RETENTION_HOLD_HOURS`, [Retention](#retention)); `backlog` is true while passes stop at

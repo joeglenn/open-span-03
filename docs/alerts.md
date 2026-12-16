@@ -64,7 +64,13 @@ An alert is an `events` row like a state change, and goes with its stream's hist
 - Its age is proven before it goes: its run ended more than N + 30 days ago, or a kept picture of
   the run at or after the alert is that old (its own picture, normally). An alert without a picture
   on a run that is still going stays until that run ends.
+- The first time this rule runs on a database (1.2.1) such alerts are only counted, for
+  `OPENSPAN03_RETENTION_GRACE_HOURS` hours (24 by default). With that set to 0 there is no counting
+  period: unacknowledged alerts older than N + 30 days go on the first pass, within about 5 minutes
+  of the upgrade ([upgrade.md](upgrade.md) says what to do first).
 - The webhook deliveries in the outbox are not part of this: they are a delivery log, not alerts.
+  Their copies of an alert are never removed, and a delivery sent again later carries links to an
+  alert that retention may have removed.
 
 ### The deep model and an alert
 

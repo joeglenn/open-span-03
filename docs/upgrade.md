@@ -48,11 +48,22 @@ such an alert 30 days past its stream's "Keep history for (days)" setting (`OPEN
 then removes it with its picture. Only streams with that setting and unacknowledged alerts older than
 N + 30 days are affected; streams that keep everything keep every alert.
 
-**The first day only counts, once per database.** The first time 1.2.1 runs against the database
-(the settings row `retention.unacked_since` records when) such alerts are only counted for
-`OPENSPAN03_RETENTION_GRACE_HOURS` (24 h): the log says `would remove N unacknowledged alerts older
-than ...`, the System page says how many and until when (`storage.retention.unacked_grace_until`,
-`unacked_would_remove`). Restarts do not start it again; `alembic downgrade 0013` removes the row.
+**The first day only counts, once per database, unless the grace hours are 0.** The first time
+1.2.1 runs against the database (the settings row `retention.unacked_since` records when) such
+alerts are only counted for `OPENSPAN03_RETENTION_GRACE_HOURS` hours (24 by default). **If your env
+file sets `OPENSPAN03_RETENTION_GRACE_HOURS=0`, there is no counting period: unacknowledged alerts
+older than N + 30 days are removed on the first retention pass, within about 5 minutes of the
+upgrade** (a small value gives a correspondingly short period). In that case, before upgrading,
+remove that line or set it back to 24, or set `OPENSPAN03_RETENTION_DRY_RUN=true`, or raise
+`OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`.
+
+During the counting period the System page says until when (`storage.retention.unacked_grace_until`).
+On a database that ran 1.2.0 the log also says `would remove N unacknowledged alerts older than ...`
+and the page says how many (`unacked_would_remove`); that number can read low while a pass is
+running. On a database that goes straight from 1.1.x to 1.2.1 this period and 1.2.0's upgrade grace
+below run together: retention removes nothing that day, the separate count stays 0 and that log line
+does not appear; those alerts are counted inside the events figure of what would be removed.
+Restarts do not start the period again; `alembic downgrade 0013` removes the row.
 To see the alerts: the Events page filtered to "Not acknowledged", or
 `GET /events?stream_id=<id>&kind=alert&acknowledged=false&until=<now minus N + 30 days>`.
 

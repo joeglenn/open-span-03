@@ -392,13 +392,19 @@ raise the stream's setting or `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`, or set
 disk use.
 
 **The first time this rule runs on a database (1.2.1) it only counts**, for
-`OPENSPAN03_RETENTION_GRACE_HOURS` (24 h): 1.2.0 said unacknowledged alerts were kept. The settings
-row `retention.unacked_since` records when it started (once per database; a restart does not start
-it again, `alembic downgrade 0013` removes the row). Meanwhile the rest of retention runs as before,
-the log says `retention: stream S: would remove N unacknowledged alerts older than T (kept until U:
-the first day of this rule on this database)`, and the System page (`storage.retention.unacked_grace_until`,
-`unacked_would_remove`) says until when and how many. On a database that 1.2.0 never ran on, this
-day is the same as the upgrade grace below.
+`OPENSPAN03_RETENTION_GRACE_HOURS` hours (24 by default): 1.2.0 said unacknowledged alerts were kept.
+With `OPENSPAN03_RETENTION_GRACE_HOURS=0` there is no counting period: unacknowledged alerts older
+than N + 30 days are removed on the first pass, within about 5 minutes of the upgrade (set the grace
+hours back, set `OPENSPAN03_RETENTION_DRY_RUN=true` or raise `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`
+before upgrading to avoid that). The settings row `retention.unacked_since` records when it started
+(once per database; a restart does not start it again, `alembic downgrade 0013` removes the row).
+Meanwhile the rest of retention runs as before, the log says `retention: stream S: would remove N
+unacknowledged alerts older than T (kept until U: the first day of this rule on this database)`,
+and the System page (`storage.retention.unacked_grace_until`, `unacked_would_remove`) says until when
+and how many; the number can read low while a pass is running. On a database that 1.2.0 never ran
+on, this day is the same as the upgrade grace below: retention removes nothing, the separate count stays 0
+and that log line does not appear; those alerts are counted inside the events figure of what would
+be removed.
 
 **N days are counted back from the stream's own newest data, not only from the clock.** The cutoff
 is never later than the newest data the stream has (over all of its runs) minus N days, nor later
