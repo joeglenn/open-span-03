@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, expectNoSeriousA11yIssues, signIn, test } from "./fixtures";
-import { TRUTH_CLIP, uploadAndWatch } from "./media";
+import { addAsks, TRUTH_CLIP, uploadAndWatch } from "./media";
 import { dir } from "./shots";
 
 /*
@@ -242,15 +242,24 @@ test("an earlier run takes its own retention mark, not the current run's", async
   test.setTimeout(300_000);
   await signIn(page);
   const id = await uploadAndWatch(page, TRUTH_CLIP ?? "", `${PREFIX}earlier run`);
-  const done = async () => {
+  // a file stream's run ends at the end of the clip
+  const ended = async (n: number) => {
     await expect
-      .poll(async () => (await api<{ state: string }>(page, `/streams/${encodeURIComponent(id)}/status`)).state, { timeout: 120_000, intervals: [1000] })
-      .toMatch(/stopped|failed/);
+      .poll(
+        async () => (await api<{ ended_at: string | null }[]>(page, `/streams/${encodeURIComponent(id)}/runs`)).filter((r) => r.ended_at !== null).length,
+        { timeout: 120_000, intervals: [1000] },
+      )
+      .toBeGreaterThanOrEqual(n);
   };
-  await done();
-  await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/stop`);
-  expect((await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/start`)).status()).toBe(200);
-  await done();
+  const run = async () => {
+    await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/stop`);
+    expect((await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/start`)).status()).toBe(200);
+  };
+  await addAsks(page, id, ["Is there a person in the frame?"]);
+  await run();
+  await ended(1);
+  await run();
+  await ended(2);
   const runs = await api<{ id: string; started_at: string }[]>(page, `/streams/${encodeURIComponent(id)}/runs`);
   expect(runs.length).toBeGreaterThanOrEqual(2);
   const sorted = [...runs].sort((a, b) => a.started_at.localeCompare(b.started_at));

@@ -55,10 +55,13 @@ export function RetentionSetting({
   const [loaded, setLoaded] = useState<number | null>(value);
   if (loaded !== value) {
     setLoaded(value);
-    setSaved(value);
-    setText(value === null ? "" : String(value));
-    setConfirm(null);
-    setDone(false);
+    if (value !== saved) {
+      // not this field's own save coming back
+      setSaved(value);
+      setText(value === null ? "" : String(value));
+      setConfirm(null);
+      setDone(false);
+    }
   }
   const form = useRef<HTMLFormElement>(null);
   // The Save button is disabled while saving and drops focus: a refusal puts it back on the field.

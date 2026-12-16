@@ -197,4 +197,17 @@ describe("the retention setting on the Watch view", () => {
     expect(within(setting).getByTestId("retention-hold")).toHaveTextContent("Removal starts");
     expect(within(setting).getByRole("button", { name: "Save" })).toBeDisabled();
   });
+
+  it("its own save coming back as the stream's new value keeps 'Saved.'", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<RetentionSetting value={30} onSave={() => Promise.resolve()} />);
+    const setting = screen.getByTestId("retention-setting");
+    await user.clear(within(setting).getByLabelText("Keep history for (days)"));
+    await user.type(within(setting).getByLabelText("Keep history for (days)"), "60");
+    await user.click(within(setting).getByRole("button", { name: "Save" })); // raising: no second step
+    expect(await within(setting).findByText("Saved.")).toBeInTheDocument();
+    rerender(<RetentionSetting value={60} onSave={() => Promise.resolve()} />);
+    expect(within(setting).getByText("Saved.")).toBeInTheDocument();
+    expect(within(setting).getByLabelText("Keep history for (days)")).toHaveValue("60");
+  });
 });
