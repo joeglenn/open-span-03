@@ -316,6 +316,12 @@ class DiskFrameStore:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._walker, functools.partial(self._usage, since))
 
+    def close(self) -> None:
+        """Stop the disk-use walk's thread (app shutdown): a walk in progress is not waited for."""
+        if self._walker is not None:
+            self._walker.shutdown(wait=False, cancel_futures=True)
+            self._walker = None
+
     async def remove_files(self, files: Sequence[FrameFile]) -> int:
         """Delete these frame files (retention); returns the bytes freed. A file that is
         gone already counts as nothing; emptied directories are removed."""

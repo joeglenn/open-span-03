@@ -275,6 +275,8 @@ async def _start_engine(
             lambda: DiskFrameStore(settings.data_dir / "frames", clock=clock, executor=executors.io)
         )
     disk = frames if isinstance(frames, DiskFrameStore) else None
+    if disk is not None:
+        stack.callback(disk.close)  # the disk-use walk's own thread
     # Every analysis frame passes the preview tap on its way to the store (/ws/preview).
     frames = PreviewTap(frames, clock, keep=settings.preview_frames)
     state.preview = frames

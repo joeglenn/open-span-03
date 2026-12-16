@@ -167,3 +167,16 @@ async def test_delete_run_counts_ring_and_pinned(tmp_path: Path) -> None:
     assert not (tmp_path / "run1").exists()
     assert store.ring_bytes("run1") == 0
     assert await store.delete_run("run1") == 0
+
+
+async def test_close_stops_the_disk_use_walk_thread(tmp_path: Path) -> None:
+    store = DiskFrameStore(tmp_path)
+    await store.usage(since=0.0)
+    walker = store._walker
+    assert walker is not None
+    store.close()
+    assert store._walker is None
+    assert walker._shutdown
+    store.close()  # twice is fine
+    await store.usage(since=0.0)  # a later walk starts a new one
+    store.close()
