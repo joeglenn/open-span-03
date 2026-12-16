@@ -3,6 +3,25 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.3]
+
+### Changed
+
+- The built-in Driveway / parking template asks "Is a vehicle driving?" in place of "Is a vehicle moving?". Streams already made from a template keep their asks.
+
+### Removed
+
+- "Are the lights on?" and "Is the entrance door open?" (Shop or office interior) and "Is the door open?" (Front door / entrance) are no longer in the built-in templates: they did not answer reliably on real footage. You can still write such questions yourself.
+
+### Added
+
+- A note on the Driveway / parking template that its questions count every vehicle in view, including a street or car park in the background.
+- The Use and Add to a stream dialogs of a template show the template's description.
+
+### Docs
+
+- A trial of the Driveway / parking and Shop or office interior templates on real footage ([docs/benchmarks/template-trial-more.md](docs/benchmarks/template-trial-more.md)).
+
 ## [1.1.2]
 
 ### Fixed

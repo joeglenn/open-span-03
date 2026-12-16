@@ -205,6 +205,8 @@ Counts of the samples in the tables below against the timeline. "Not counted" is
 
 These are counts of a handful of samples on four clips, one run each. They are not accuracy figures and say nothing about other cameras.
 
+> **Note on the counts.** These runs were made on version 1.1.0, before the count fix of 1.1.2 ([changelog](../../CHANGELOG.md#112)): the people and vehicle count states in these logs include the stale-count fault that release fixed, and the shop-2 count state that "stuck at 1" is that fault; the logs were not edited and the trial was not run again.
+
 ## The answers
 
 Cell = `answer (confidence), state S`; *no clear answer* is an abstention. The tables are the unedited output of
@@ -424,6 +426,8 @@ Two asks that a shop camera could use were run inside the Shop set on shop-1 and
 | Is someone waiting at the counter? (yes/no) | "Is a person standing at the counter, waiting?" | "yes" at 104 of 120 readings, 16 abstentions | "no" at 130 of 130 readings | No: it agrees with the timeline, but the timeline cannot tell "waiting" from "standing at the counter", the clips never show a person waiting at an otherwise empty counter, and it repeats "Is anyone at the counter or desk?"; it adds nothing that was shown to work |
 
 So the Shop set stays with two asks. "Is someone waiting at the counter?" is the one that could be added later if the owner wants it; it was not added because nothing here shows it answers a different question from the counter ask.
+
+*These runs were made on version 1.1.0, before the count fix of 1.1.2 ([changelog](../../CHANGELOG.md#112)): the people and vehicle count states in these logs include the stale-count fault that release fixed, and the shop-2 count state that "stuck at 1" is that fault; the logs were not edited and the trial was not run again.*
 
 ### Raw observation for the settled-state work (final shop-2 run, count ask)
 

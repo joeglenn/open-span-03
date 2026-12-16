@@ -75,6 +75,7 @@ about it.
   timeline made by eye ([benchmarks/template-trial-more.md](benchmarks/template-trial-more.md)); no accuracy is claimed for any of
   them. The Driveway questions count every vehicle in view, background included, and the window ask "Is a vehicle driving?" was
   tried on two clips only.
+- **A client that listed the built-in templates before an upgrade and applies one afterwards chooses asks by position**, so it could get a different ask: the built-in templates carry no version. Open the template again after an upgrade (1.1.3 removed asks from two of them).
 - **No export or import of templates.** A template lives in one install's database; there is no file
   to move it to another install (the backup carries it with everything else).
 - **The MCP tools list and use templates, but do not make, change or delete them.** `list_camera_templates` and

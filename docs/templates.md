@@ -105,6 +105,8 @@ told a driving vehicle from a parked one on both clips (with more abstentions wh
 "Is the door open?" from Front door / entrance. You can still write such asks yourself, but on these clips they did not work. The Shop set
 has two asks because the two replacements tried did not show they add anything. The page for the first trial shows the sets as they were in 1.1.0.
 
+These runs were made on version 1.1.0, before the count fix of 1.1.2 ([changelog](../CHANGELOG.md#112)): the people and vehicle count states in these logs include the stale-count fault that release fixed, and the shop-2 count state that "stuck at 1" is that fault; the logs were not edited and the trial was not run again.
+
 What was **not** tried: no alert was ticked, so none was seen to fire; the answers were compared with a timeline made by eye (not a
 label set); one run of each set per clip, and a second run of the same set gives different readings; the clips are not a home driveway or a shop till.
 
