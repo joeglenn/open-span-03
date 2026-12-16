@@ -235,13 +235,24 @@ test("a real YouTube link: whatever the server and the network make of it is wha
 test("the 429: past the preview limit the box says how long to wait", async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);
+  // The limit is a sliding window of 60 s per install, and the link checks of the tests before this one
+  // are still in it: the first 429 can come with a Retry-After of 1 s, and the form's own check a second
+  // later is then allowed (seen in CI: 429 with Retry-After 1, the form's check 1.0 s later a 200). So
+  // wait out the old entries and refill the window with this test's checks until the server says the
+  // limit holds long enough for the form to be opened and the link pasted.
   let limited: { retryAfter: string | null } | null = null;
-  for (let i = 0; i < 30 && !limited; i++) {
+  const deadline = Date.now() + 120_000;
+  for (let i = 0; Date.now() < deadline; i++) {
     const r = await check(page, `http://${ownAddress()}:${String(PORT)}/live?i=${String(i)}`);
-    if (r.status === 429) limited = { retryAfter: r.retryAfter };
+    if (r.status !== 429) continue;
+    limited = { retryAfter: r.retryAfter };
+    const wait = Number(r.retryAfter ?? "0");
+    if (wait >= 30) break;
+    await page.waitForTimeout(wait * 1000 + 200); // the oldest entry ages out; the next check takes its place
   }
-  expect(limited, "the preview limit is reached within 30 checks").not.toBeNull();
+  expect(limited, "the preview limit is reached").not.toBeNull();
   expect(limited?.retryAfter, "Retry-After is sent").toMatch(/^\d+$/);
+  expect(Number(limited?.retryAfter), "the limit holds for at least 30 s more").toBeGreaterThanOrEqual(30);
   await page.goto("/monitors");
   await page.getByRole("button", { name: /Add a camera/ }).first().click();
   const form = page.getByTestId("monitor-form");
