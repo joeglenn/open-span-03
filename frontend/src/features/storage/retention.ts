@@ -15,7 +15,7 @@ export type RetentionPass = NonNullable<NonNullable<SystemStatus["storage"]>["re
 
 export const RETENTION_LABEL = "Keep history for (days)";
 export const RETENTION_HINT =
-  "Decisions, events, heatmaps and boxes, pictures and notes older than this are removed by the regular upkeep, also while the stream runs. Empty: keep everything.";
+  "Readings, events with their pictures, boxes and heatmaps, frames and scene notes older than this are removed by the regular upkeep, also while the stream runs. Always kept: unacknowledged alerts and each question's latest change. After a shorter value is saved, removal starts a day later. Empty: keep everything.";
 export const MAX_RETENTION_DAYS = 36500;
 
 /** The figures of one stream, when the last refresh has them. */
@@ -57,9 +57,6 @@ export function keepsLine(days: number | null): string | null {
   return `History older than ${String(days)} day${days === 1 ? "" : "s"} is removed, oldest first, while the stream keeps running.`;
 }
 
-/** How long a shortened setting only counts before removal starts (the server's default). */
-export const DEFAULT_COOLING_OFF_HOURS = 24;
-
 /**
  * A save that removes existing history: the value goes down, or from empty (keep everything) to a
  * number. Raising the value or clearing it removes nothing and saves directly.
@@ -75,17 +72,18 @@ export type RemovalNotice = { title: string; lines: [string, string]; confirm: s
  * camera form. It names the date before which the stream's history goes, what goes and what stays,
  * that it cannot be undone, and when it starts (after the server's cooling-off).
  */
-export function removalNotice(days: number, now: Date, coolingOffHours: number = DEFAULT_COOLING_OFF_HOURS): RemovalNotice {
+export function removalNotice(days: number, now: Date, coolingOffHours: number | undefined): RemovalNotice {
   const hour = 3_600_000;
   const before = new Date(now.getTime() - days * 24 * hour);
+  // Only promise an undo window the install has (its status loaded and the wait not switched off).
   const starts =
-    coolingOffHours > 0
+    coolingOffHours !== undefined && coolingOffHours > 0
       ? `Removal starts ${formatDateTime(new Date(now.getTime() + coolingOffHours * hour).toISOString())}; change the setting back before then to keep it.`
-      : "Removal starts within a few minutes.";
+      : "Removal starts within minutes.";
   return {
     title: "Remove older history?",
     lines: [
-      `This stream's history from before ${formatDateTime(before.toISOString())} will be removed: readings, events with their pictures, boxes and heatmaps, and frames. Unacknowledged alerts are kept.`,
+      `This stream's history from before ${formatDateTime(before.toISOString())} will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Unacknowledged alerts and each question's latest change are kept.`,
       `This cannot be undone. ${starts} After that, history older than ${String(days)} day${days === 1 ? "" : "s"} keeps being removed as it ages.`,
     ],
     confirm: "Remove older history",

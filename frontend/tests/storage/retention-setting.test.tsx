@@ -107,7 +107,7 @@ describe("the retention setting on the Watch view", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); // its own button, not Save
     const text = confirm.textContent;
-    expect(text).toMatch(/This stream's history from before .*8.* will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\./);
+    expect(text).toMatch(/This stream's history from before .*8.* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\./);
     expect(text).toMatch(/This cannot be undone\. Removal starts .*11.*; change the setting back before then to keep it\./);
     // Escape goes back to the field, nothing saved
     await user.keyboard("{Escape}");
@@ -150,5 +150,51 @@ describe("the retention setting on the Watch view", () => {
     expect(screen.getByTestId("retention-hold")).toHaveTextContent(/^Removal starts .*; change the setting back before then to keep it\.$/);
     rerender(<RetentionSetting value={2} holdUntil="2026-12-09T12:00:00Z" onSave={() => Promise.resolve()} now={now} />);
     expect(screen.queryByTestId("retention-hold")).toBeNull(); // over
+  });
+
+  it("under the removal question the line describes the typed value, never 'keeping everything'", async () => {
+    const user = userEvent.setup();
+    render(<RetentionSetting value={null} coolingOffHours={24} onSave={() => Promise.resolve()} />);
+    const setting = screen.getByTestId("retention-setting");
+    await user.type(within(setting).getByLabelText("Keep history for (days)"), "7");
+    await user.click(within(setting).getByRole("button", { name: "Save" }));
+    await within(setting).findByRole("alertdialog", { name: "Remove older history?" });
+    expect(setting).not.toHaveTextContent("Keeping everything");
+    expect(within(setting).getByTestId("retention-note")).toHaveTextContent("History older than 7 days is removed");
+  });
+
+  it("promises no undo window when the install's wait is unknown or off", async () => {
+    const user = userEvent.setup();
+    for (const hours of [undefined, 0]) {
+      const { unmount } = render(<RetentionSetting value={30} coolingOffHours={hours} onSave={() => Promise.resolve()} />);
+      const setting = screen.getByTestId("retention-setting");
+      await user.clear(within(setting).getByLabelText("Keep history for (days)"));
+      await user.type(within(setting).getByLabelText("Keep history for (days)"), "7");
+      await user.click(within(setting).getByRole("button", { name: "Save" }));
+      const confirm = await within(setting).findByRole("alertdialog");
+      expect(confirm).toHaveTextContent("Removal starts within minutes.");
+      expect(confirm).not.toHaveTextContent("change the setting back");
+      unmount();
+    }
+  });
+
+  it("the hint says what is always kept and that removal after a shortening starts a day later", () => {
+    render(<RetentionSetting value={null} onSave={() => Promise.resolve()} />);
+    const setting = screen.getByTestId("retention-setting");
+    expect(setting).toHaveTextContent("Always kept: unacknowledged alerts and each question's latest change.");
+    expect(setting).toHaveTextContent("After a shorter value is saved, removal starts a day later.");
+  });
+
+  it("follows the stream when its value changes elsewhere, and keeps showing the wait after a raise", () => {
+    const until = new Date(Date.now() + 12 * 3_600_000).toISOString();
+    const { rerender } = render(<RetentionSetting value={7} holdUntil={until} onSave={() => Promise.resolve()} />);
+    const setting = screen.getByTestId("retention-setting");
+    expect(within(setting).getByLabelText("Keep history for (days)")).toHaveValue("7");
+    expect(within(setting).getByTestId("retention-hold")).toHaveTextContent("Removal starts");
+    // raised to 14 elsewhere while 30 is held: the server keeps the wait's end, the field follows
+    rerender(<RetentionSetting value={14} holdUntil={until} onSave={() => Promise.resolve()} />);
+    expect(within(setting).getByLabelText("Keep history for (days)")).toHaveValue("14");
+    expect(within(setting).getByTestId("retention-hold")).toHaveTextContent("Removal starts");
+    expect(within(setting).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });

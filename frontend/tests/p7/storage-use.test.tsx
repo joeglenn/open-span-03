@@ -80,9 +80,9 @@ describe("the confirmation and the cooling-off in words", () => {
   it("names the date, what goes, what stays and when it starts", () => {
     const n = removalNotice(1, new Date("2026-12-10T12:00:00Z"), 24);
     expect(n.title).toBe("Remove older history?");
-    expect(n.lines[0]).toMatch(/^This stream's history from before .+ will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\.$/);
+    expect(n.lines[0]).toMatch(/^This stream's history from before .+ will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\.$/);
     expect(n.lines[1]).toMatch(/^This cannot be undone\. Removal starts .+; change the setting back before then to keep it\. After that, history older than 1 day keeps being removed as it ages\.$/);
-    expect(removalNotice(3, new Date(), 0).lines[1]).toMatch(/Removal starts within a few minutes\./);
+    expect(removalNotice(3, new Date(), 0).lines[1]).toMatch(/Removal starts within minutes\./);
     expect(n.confirm).toBe("Remove older history");
   });
   it("the cooling-off next to the setting and in the panel", () => {
@@ -175,7 +175,7 @@ describe("Monitors: the retention setting covers all of the history", () => {
     await user.type(within(form).getByLabelText("Keep history for (days)"), "14");
     await user.click(within(form).getByRole("button", { name: /^Save/ }));
     const confirm = await within(form).findByRole("alertdialog", { name: "Remove older history?" });
-    expect(confirm).toHaveTextContent(/history from before .* will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\./);
+    expect(confirm).toHaveTextContent(/history from before .* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\./);
     expect(confirm).toHaveTextContent(/This cannot be undone\. Removal starts .*; change the setting back before then to keep it\./);
     expect(sent).toEqual([]);
     await user.click(within(confirm).getByRole("button", { name: "Remove older history" }));

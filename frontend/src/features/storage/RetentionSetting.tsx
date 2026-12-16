@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 
 import { RemovalConfirm } from "./RemovalConfirm";
 import {
-  DEFAULT_COOLING_OFF_HOURS,
   holdNote,
   keepingNote,
   keepsLine,
@@ -30,7 +29,7 @@ export function RetentionSetting({
   value,
   usage,
   holdUntil,
-  coolingOffHours = DEFAULT_COOLING_OFF_HOURS,
+  coolingOffHours,
   onSave,
   now = () => new Date(),
 }: {
@@ -39,7 +38,7 @@ export function RetentionSetting({
   usage?: StreamStorage | undefined;
   /** The stream's cooling-off after the setting was shortened (`retention_hold_until`). */
   holdUntil?: string | null | undefined;
-  /** How long a shortened setting only counts on this install (system status). */
+  /** How long a shortened setting only counts on this install (system status; undefined: not known). */
   coolingOffHours?: number | undefined;
   /** Saves the new value; throws with a sentence to show when the server refuses it. */
   onSave: (days: number | null) => Promise<void>;
@@ -51,6 +50,16 @@ export function RetentionSetting({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [confirm, setConfirm] = useState<RemovalNotice | null>(null);
+  // The stream changed elsewhere (the camera form, another tab): start again from its new value, so
+  // a shortening is always compared with what the server holds.
+  const [loaded, setLoaded] = useState<number | null>(value);
+  if (loaded !== value) {
+    setLoaded(value);
+    setSaved(value);
+    setText(value === null ? "" : String(value));
+    setConfirm(null);
+    setDone(false);
+  }
   const form = useRef<HTMLFormElement>(null);
   // The Save button is disabled while saving and drops focus: a refusal puts it back on the field.
   const refocus = () => {
@@ -59,7 +68,8 @@ export function RetentionSetting({
   };
   const parsed = parseRetention(text);
   const changed = !parsed.error && parsed.value !== saved;
-  const note = keepingNote(saved, usage) ?? keepsLine(saved);
+  // About the typed value, as in the camera form (never "keeping everything" under a removal question).
+  const note = parsed.error ? null : (keepingNote(parsed.value, usage) ?? keepsLine(parsed.value));
   const hold = holdNote(holdUntil, now());
   const save = async (days: number | null) => {
     setBusy(true);
