@@ -99,14 +99,36 @@ describe("the confirmation and the cooling-off in words", () => {
   });
   it("a stream whose retention failed in the last pass is said in every mode", () => {
     const failed = { failures: 2, last_failure: "stream s-yard: OperationalError", last_failure_at: "2026-12-10T07:55:00Z" };
-    const sentence = /Retention failed for 2 streams in the last pass \(the others went on\): stream s-yard: OperationalError \(.+\)\. The log says more\.$/;
+    const sentence = /Retention failed 2 times in the last pass \(the rest of the pass went on\): stream s-yard: OperationalError \(.+\)\. The log says more\.$/;
     expect(retentionPassLine({ ...RETENTION_PASSES, ...failed })).toMatch(/^Removed by retention since the app started: .+\. Retention failed/);
     expect(retentionPassLine({ ...RETENTION_PASSES, ...failed })).toMatch(sentence);
     expect(retentionPassLine({ ...RETENTION_GRACE, ...failed })).toMatch(/^Retention only reports for now until .+\. Nothing is removed yet\. Retention failed/);
     expect(retentionPassLine({ ...RETENTION_GRACE, ...failed })).toMatch(sentence);
     expect(retentionPassLine({ ...RETENTION_PASSES, ...failed, paused_until: "2026-12-11T12:00:00Z" })).toMatch(sentence);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...failed, failures: 1 })).toMatch(/Retention failed once in the last pass/);
     // a clean pass since: the count is 0, nothing is said
     expect(retentionPassLine({ ...RETENTION_PASSES, ...failed, failures: 0 })).not.toMatch(/failed/);
+  });
+  it("a failed plan is its own sentence, never 'one stream failed', in every mode", () => {
+    const plan = { plan_failure: "RuntimeError: the newest-data lookup timed out", last_failure: "the plan: RuntimeError: the newest-data lookup timed out", last_failure_at: "2026-12-10T07:55:00Z" };
+    const sentence = "Retention did not run on the last pass: RuntimeError: the newest-data lookup timed out; nothing was removed by retention. The log says more.";
+    for (const mode of [
+      RETENTION_PASSES,
+      RETENTION_GRACE,
+      { ...RETENTION_GRACE, dry_run_setting: true },
+      { ...RETENTION_PASSES, paused_until: "2026-12-11T12:00:00Z" },
+    ]) {
+      const line = retentionPassLine({ ...mode, ...plan }) ?? "";
+      expect(line.startsWith(sentence)).toBe(true);
+      expect(line).not.toMatch(/stream|the others went on|Retention failed/);
+    }
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...plan, plan_failure: null })).not.toMatch(/did not run/);
+  });
+  it("a failed hourly frame pass is said, and gone after a clean one", () => {
+    const age = { passes: 3, runs: 0, frames_deleted: 0, bytes_freed: 0, last_at: null, last_failure: "RuntimeError: boom", last_failure_at: "2026-12-10T07:00:00Z" };
+    expect(retentionPassLine(RETENTION_PASSES, age)).toMatch(/\. The hourly frame pass failed \(.+\): RuntimeError: boom\. The log says more\.$/);
+    expect(retentionPassLine(RETENTION_PASSES, { ...age, last_failure: null, last_failure_at: null })).not.toMatch(/hourly/);
+    expect(retentionPassLine(null, age)).toMatch(/^The hourly frame pass failed/);
   });
 });
 

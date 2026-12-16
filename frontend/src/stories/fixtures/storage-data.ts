@@ -87,6 +87,7 @@ export const RETENTION_PASSES = {
   last_at: "2026-12-10T07:55:00Z",
   last: [],
   failures: 0,
+  plan_failure: null as string | null,
   last_failure: null as string | null,
   last_failure_at: null as string | null,
 };

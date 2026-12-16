@@ -140,7 +140,13 @@ class RetentionStats:
     backlog: bool = False  # the last pass stopped at its limits: more is waiting
     last_at: datetime | None = None
     last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
-    failures: int = 0  # streams (or the plan) whose retention failed in the LAST pass (logged)
+    # What failed in the last COMPLETED pass (published when the pass ends, so a pass under way
+    # never hides the previous pass's failures): streams whose retention failed, plus a month
+    # partition drop that failed (each logged); 0 after a clean pass.
+    failures: int = 0
+    # The plan itself failed in the last completed pass: no retention ran for any stream (the
+    # error, None when the plan ran).
+    plan_failure: str | None = None
     last_failure: str | None = None  # "stream S: <error>" of the newest failure, kept after it
     last_failure_at: datetime | None = None  # when it happened
 
@@ -173,6 +179,7 @@ class MemoryMaintenance:
         self.passes = 0
         self.last: MaintenanceReport | None = None
         self.retention_stats = RetentionStats()
+        self._pass_failures = 0  # counted during a pass, published at its end
 
     async def run(self, *, rounds: int | None = None) -> None:
         """A pass every `interval_s` on the clock, until cancelled (or `rounds` passes).
@@ -189,7 +196,10 @@ class MemoryMaintenance:
             await self._deps.clock.sleep(self.config.interval_s)
 
     async def run_once(self) -> MaintenanceReport:
-        self.retention_stats.failures = 0  # counted per pass: a fixed failure stops showing
+        # Failures are counted during the pass and published when it ends: the status always
+        # shows the last pass that finished (a fixed failure stops showing after a clean pass).
+        self._pass_failures = 0
+        plan_failure: str | None = None
         plan: RetentionPlan | None = None
         planned = True
         if self._planner is not None:
@@ -197,7 +207,8 @@ class MemoryMaintenance:
                 plan = await self._planner.plan()
             except Exception as err:  # the rollups and the note rule do not depend on retention
                 planned = False
-                self._failed("(the plan)", err, None)
+                self._failed("the plan", err, None, count=False)
+                plan_failure = f"{type(err).__name__}: {err}"[:500]
         # one time for the whole pass: the cutoffs come from the plan's `now`, and every statement
         # checks its cutoff against the same `now` (a later reading would refuse them)
         now = plan.now if plan is not None else self._deps.clock.now()
@@ -217,6 +228,8 @@ class MemoryMaintenance:
             await self._trim_streams(now, report, self._retention, plan, notes=rolled_up)
         self.passes += 1
         self.last = report
+        stats = self.retention_stats
+        stats.failures, stats.plan_failure = self._pass_failures, plan_failure
         for listener in self.after_pass:
             try:
                 await listener()
@@ -354,9 +367,18 @@ class MemoryMaintenance:
             cutoffs = {
                 sid: decision_cutoff(clamp_days(days), now) for sid, days in await repo.stream_retention()
             }
-        partitions = await repo.decision_partitions()
+        try:
+            partitions = await repo.decision_partitions()
+        except Exception as err:  # the row-by-row deletes below still run
+            self._failed("the list of month partitions", err, report)
+            partitions = []
         for name in droppable_partitions(partitions, list(cutoffs.values())):
-            if not await repo.drop_decision_partition(name, now=now):
+            try:
+                dropped = await repo.drop_decision_partition(name, now=now)
+            except Exception as err:  # the other months and the row-by-row deletes go on
+                self._failed(f"the month partition drop {name}", err, report)
+                continue
+            if not dropped:
                 _log.info("retention: %s kept: a stream's setting no longer lets go of that month", name)
                 continue
             report.partitions_dropped.append(name)
@@ -367,7 +389,7 @@ class MemoryMaintenance:
             try:
                 await self._expire_stream_decisions(stream_id, cutoff, now, report)
             except Exception as err:  # one stream's failure does not stop the others
-                self._failed(stream_id, err, report)
+                self._failed(f"stream {stream_id}", err, report)
 
     async def _expire_stream_decisions(
         self, stream_id: str, cutoff: datetime, now: datetime, report: MaintenanceReport
@@ -386,14 +408,22 @@ class MemoryMaintenance:
                 return
         report.complete = False
 
-    def _failed(self, stream_id: str, err: Exception, report: MaintenanceReport | None) -> None:
+    def _failed(
+        self, what: str, err: Exception, report: MaintenanceReport | None, *, count: bool = True
+    ) -> str:
+        """Log a failure of one part of the pass (`what`: "stream S", a month partition drop, the
+        plan), keep it as the newest failure, and count it for this pass (published at its end).
+        Returns the sentence."""
         stats = self.retention_stats
-        stats.failures += 1
-        stats.last_failure = f"stream {stream_id}: {type(err).__name__}: {err}"[:500]
+        if count:
+            self._pass_failures += 1
+        sentence = f"{what}: {type(err).__name__}: {err}"[:500]
+        stats.last_failure = sentence
         stats.last_failure_at = self._deps.clock.now()
         if report is not None:
             report.complete = False
-        _log.exception("retention: stream %s failed in this pass; the other streams go on", stream_id)
+        _log.exception("retention: %s failed in this pass; the rest of the pass goes on", what)
+        return sentence
 
     # --- retention of the rest of a stream's history (step 4) ------------------------------------
 
@@ -421,7 +451,7 @@ class MemoryMaintenance:
             try:
                 await self._plan_stream(now, report, repo, sp, notes=notes, cap=cap, trimming=trimming)
             except Exception as err:  # one stream's failure does not stop the others
-                self._failed(sp.stream_id, err, report)
+                self._failed(f"stream {sp.stream_id}", err, report)
         self._trimming = trimming
         stats.passes += 1
         stats.last_at = now

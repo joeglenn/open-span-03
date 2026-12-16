@@ -122,6 +122,28 @@ async def test_frames_of_a_run_past_its_streams_retention_go_but_not_the_ones_an
     assert await env.retention.age_pass() == 0  # idempotent
 
 
+async def test_a_failing_age_pass_is_in_the_status_until_a_clean_one(tmp_path: Path) -> None:
+    """Fourth review L-5: an age pass whose planner fails is logged AND kept in the status
+    (`storage.age.last_failure`, shown on the System page); the next clean pass clears it."""
+    env = Env(tmp_path)
+
+    class Broken:
+        async def plan(self) -> Any:
+            raise RuntimeError("the newest-data lookup timed out")
+
+    env.retention._planner = Broken()  # type: ignore[assignment]
+    with pytest.raises(RuntimeError):
+        await env.retention._counted_age_pass()
+    assert "timed out" in (env.health.age.last_failure or "")
+    assert env.health.age.last_failure_at == env.clock.now()
+    assert env.health.age.passes == 0
+    env.retention._planner = None
+    assert await env.retention._counted_age_pass() == 0
+    assert env.health.age.last_failure is None
+    assert env.health.age.last_failure_at is None
+    assert env.health.age.passes == 1
+
+
 async def test_a_young_run_a_run_without_retention_and_a_live_run_are_left_alone(tmp_path: Path) -> None:
     env = Env(tmp_path)
     young = await env.stream_with_run(retention_days=7, ended_days_ago=3)

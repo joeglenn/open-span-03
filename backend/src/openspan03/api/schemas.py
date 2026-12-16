@@ -249,6 +249,10 @@ class StorageAgeOut(BaseModel):
     frames_deleted: int
     bytes_freed: int
     last_at: AwareDatetime | None = None
+    last_failure: str | None = Field(
+        default=None, description="The last age pass failed: its error (logged too); null after a clean pass."
+    )
+    last_failure_at: AwareDatetime | None = Field(default=None, description="When that pass failed.")
 
 
 class StreamStorageOut(BaseModel):
@@ -310,8 +314,15 @@ class RetentionPassOut(BaseModel):
     grace_until: AwareDatetime | None = None
     failures: int = Field(
         default=0,
-        description="Streams whose retention failed in the last pass (the others went on); 0 after a "
-        "clean pass.",
+        description="What failed in the last finished pass: streams whose retention failed (the others "
+        "went on) and month partition drops that failed; 0 after a clean pass. Published when a pass "
+        "ends, so a pass under way shows the previous pass's count.",
+    )
+    plan_failure: str | None = Field(
+        default=None,
+        description="The last finished pass could not work out where to cut (the plan failed): no "
+        "retention ran for any stream and nothing was removed by retention. The error; null when the "
+        "plan ran.",
     )
     last_failure: str | None = Field(
         default=None, description="The newest failure since the start: stream and error (kept after it)."

@@ -1062,6 +1062,46 @@ class RetentionSafetyContract:
         assert "a statement failed" in (job.retention_stats.last_failure or "")
         assert job.retention_stats.passes == 5  # every pass finished
 
+    async def test_a_stream_that_fails_every_pass_shows_while_the_next_pass_runs(
+        self, env: RetentionEnv
+    ) -> None:
+        """Fourth review S-2: the failure count is published at the end of a pass, so a reader during
+        the next pass (here at its rollups, which can take minutes) still sees the last finished
+        pass's failure instead of 0."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        bad, _ = await hourly_stream(env, "always broken", 7, start=T0, hours=40 * 24)
+        original = env.retention.trim_localizations
+        rollups = env.memory.rollup_candidates
+        seen: list[int] = []
+        job = job_for(env, SetClock(now))
+
+        async def broken(stream_id: str, *args: Any, **kw: Any) -> Any:
+            if stream_id == bad.id:
+                raise RuntimeError("a statement failed")
+            return await original(stream_id, *args, **kw)
+
+        async def reading(*args: Any, **kw: Any) -> Any:
+            seen.append(job.retention_stats.failures)  # what the System page reads meanwhile
+            return await rollups(*args, **kw)
+
+        env.retention.trim_localizations = broken  # type: ignore[method-assign]
+        env.memory.rollup_candidates = reading  # type: ignore[method-assign]
+        try:
+            await job.run_once()
+            first = len(seen)
+            await job.run_once()
+        finally:
+            env.retention.trim_localizations = original  # type: ignore[method-assign]
+            env.memory.rollup_candidates = rollups  # type: ignore[method-assign]
+        assert first > 0
+        assert set(seen[:first]) == {0}  # the first pass: nothing finished yet
+        assert len(seen) > first
+        assert set(seen[first:]) == {1}, seen  # the second: the first pass's failure
+        assert job.retention_stats.failures == 1
+        assert f"stream {bad.id}" in (job.retention_stats.last_failure or "")
+        assert job.retention_stats.plan_failure is None
+
 
 class RetentionWaitStoppedContract:
     """B-1 (third review): during a stream's waiting period EVERY term of the removal cutoff uses
@@ -1174,6 +1214,33 @@ class RetentionPartitionDropContract:
             async with env.store.unit_of_work() as u:
                 await u.streams.delete(s.id)
                 await u.commit()
+
+    async def test_a_failing_partition_drop_is_counted_and_the_pass_goes_on(self, env: RetentionEnv) -> None:
+        """Fourth review S-2: a month partition drop that raises is logged and counted in the status
+        (with what failed); the pass goes on and removes the month's rows one batch at a time."""
+        _, r, now = await self._world(env)
+        assert await self._may_rows(env, r) > 0
+        job = job_for(env, SetClock(now))
+        dropping = env.memory.drop_decision_partition
+
+        async def broken(name: str, *, now: datetime | None = None) -> bool:
+            raise RuntimeError(f"lock timeout on {name}")
+
+        env.memory.drop_decision_partition = broken  # type: ignore[method-assign]
+        try:
+            report = await job.run_once()
+        finally:
+            env.memory.drop_decision_partition = dropping  # type: ignore[method-assign]
+        assert report.partitions_dropped == []
+        assert not report.complete
+        stats = job.retention_stats
+        assert stats.failures >= 1
+        assert "the month partition drop decisions_y2026m0" in (stats.last_failure or "")
+        assert "lock timeout" in (stats.last_failure or "")
+        assert stats.plan_failure is None
+        assert report.decisions_deleted > 0  # the rows of the month went row by row instead
+        assert await self._may_rows(env, r) == 0
+        assert stats.passes == 1  # the rest of the pass (step 4) ran too
 
     async def test_the_drop_itself_checks_the_settings(self, env: RetentionEnv) -> None:
         s, r, now = await self._world(env)

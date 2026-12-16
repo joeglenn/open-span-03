@@ -135,7 +135,7 @@ class FrameRetention:
             try:
                 await self._health.refresh()
                 if self._clock.monotonic() >= next_age:
-                    await self.age_pass()
+                    await self._counted_age_pass()
                     next_age = self._clock.monotonic() + cfg.age_pass_s
                 if cfg.emergency:
                     await self.emergency_pass()
@@ -146,6 +146,21 @@ class FrameRetention:
             await asyncio.sleep(cfg.check_s if self._health.usage is not None else 5.0)
 
     # --- age ------------------------------------------------------------------------------
+
+    async def _counted_age_pass(self) -> int:
+        """The age pass, with its failure kept in the status (`storage.age.last_failure`, shown on
+        the System page) as well as logged; a clean pass clears it."""
+        stats = self._health.age
+        try:
+            deleted = await self.age_pass()
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            stats.last_failure = f"{type(err).__name__}: {err}"[:500]
+            stats.last_failure_at = self._clock.now()
+            raise
+        stats.last_failure = stats.last_failure_at = None
+        return deleted
 
     async def age_pass(self) -> int:
         """Delete the unreferenced frames of runs past their stream's retention; returns the count.

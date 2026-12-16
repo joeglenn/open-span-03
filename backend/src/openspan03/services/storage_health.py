@@ -136,6 +136,8 @@ class AgeStats:
     frames_deleted: int = 0
     bytes_freed: int = 0
     last_at: datetime | None = None
+    last_failure: str | None = None  # the last age pass failed: its error (None after a clean pass)
+    last_failure_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

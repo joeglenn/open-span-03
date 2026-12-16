@@ -3481,7 +3481,7 @@ export interface components {
             dry_run_setting: boolean;
             /**
              * Failures
-             * @description Streams whose retention failed in the last pass (the others went on); 0 after a clean pass.
+             * @description What failed in the last finished pass: streams whose retention failed (the others went on) and month partition drops that failed; 0 after a clean pass. Published when a pass ends, so a pass under way shows the previous pass's count.
              * @default 0
              */
             failures: number;
@@ -3511,6 +3511,11 @@ export interface components {
              * @description Removal is paused until this time: the clock jumped forward (docs/operations.md, Retention).
              */
             paused_until?: string | null;
+            /**
+             * Plan Failure
+             * @description The last finished pass could not work out where to cut (the plan failed): no retention ran for any stream and nothing was removed by retention. The error; null when the plan ran.
+             */
+            plan_failure?: string | null;
             /**
              * Removed
              * @description Rows per kind removed since the start, and `files`.
@@ -3607,6 +3612,16 @@ export interface components {
             frames_deleted: number;
             /** Last At */
             last_at?: string | null;
+            /**
+             * Last Failure
+             * @description The last age pass failed: its error (logged too); null after a clean pass.
+             */
+            last_failure?: string | null;
+            /**
+             * Last Failure At
+             * @description When that pass failed.
+             */
+            last_failure_at?: string | null;
             /** Passes */
             passes: number;
             /** Runs */

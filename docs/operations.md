@@ -439,6 +439,15 @@ points to any more, rows first and files last. Rows of a live run are removed up
 the cutoff, moved in the same transaction that deletes those decisions; media time and wall time
 grow together in a run, so everything at or before the mark is older than the cutoff too.
 
+**When a pass fails.** One stream's failure does not stop the others, and a month partition drop
+that fails is followed by the row-by-row deletes of that month; each is logged at ERROR and counted.
+The System page says what failed in the last *finished* pass ("Retention failed once in the last
+pass (the rest of the pass went on): stream S: ..."); a pass under way does not clear it. When the
+pass cannot work out its cutoffs at all (the plan failed), no stream's retention runs, and the page
+says so in its own words: "Retention did not run on the last pass: ⟨error⟩; nothing was removed by
+retention." (the scene-note rule of the memory runs as before). A failed hourly frame age pass is
+shown too ("The hourly frame pass failed ..."), until a pass runs clean.
+
 **A pass cut short.** Rows go before their files, so a crash between the two leaves files without
 a row, never a row without its file. The hourly frame age pass removes those files (a kept file at
 or before its run's mark whose row is gone) for streams whose retention removes now; a file whose

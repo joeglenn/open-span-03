@@ -136,22 +136,40 @@ export function retentionCell(days: number | null | undefined, holdUntil?: strin
   return `${cell} (removal starts ${formatDateTime(holdUntil)})`;
 }
 
-/** One sentence about the retention passes (removals since start, or a dry period). */
-export function retentionPassLine(pass: RetentionPass | null | undefined): string | null {
-  if (!pass) return null;
-  const line = passLine(pass);
-  const failed = failureLine(pass);
-  if (!failed) return line;
-  return line ? `${line} ${failed}` : failed;
+export type AgePass = NonNullable<NonNullable<SystemStatus["storage"]>["age"]>;
+
+/**
+ * Sentences about the retention passes: removals since start (or a counting period), and what went
+ * wrong in the last finished pass. A failed plan comes first and is said as such in every mode
+ * (removing, counting only, paused): no stream's retention ran then.
+ */
+export function retentionPassLine(pass: RetentionPass | null | undefined, age?: AgePass | null): string | null {
+  const parts = [pass ? planFailureLine(pass) : null, pass ? passLine(pass) : null, pass ? failureLine(pass) : null, age ? ageFailureLine(age) : null];
+  const out = parts.filter((p): p is string => p !== null);
+  return out.length ? out.join(" ") : null;
 }
 
-/** The last pass's failures (in every mode: counting only, paused or removing). */
+/** The last finished pass could not plan: nothing of retention ran, for any stream. */
+export function planFailureLine(pass: RetentionPass): string | null {
+  if (!pass.plan_failure) return null;
+  return `Retention did not run on the last pass: ${pass.plan_failure}; nothing was removed by retention. The log says more.`;
+}
+
+/** The last finished pass's failures (streams, a month partition drop), in every mode. */
 export function failureLine(pass: RetentionPass): string | null {
   if (pass.failures <= 0) return null;
-  const n = String(pass.failures);
+  const n = pass.failures;
   const when = pass.last_failure_at ? ` (${formatDateTime(pass.last_failure_at)})` : "";
   const what = pass.last_failure ? `: ${pass.last_failure}${when}` : "";
-  return `Retention failed for ${n} stream${pass.failures === 1 ? "" : "s"} in the last pass (the others went on)${what}. The log says more.`;
+  const times = n === 1 ? "once" : `${String(n)} times`;
+  return `Retention failed ${times} in the last pass (the rest of the pass went on)${what}. The log says more.`;
+}
+
+/** The hourly frame age pass failed (it removes the frames of runs past their stream's retention). */
+export function ageFailureLine(age: AgePass): string | null {
+  if (!age.last_failure) return null;
+  const when = age.last_failure_at ? ` (${formatDateTime(age.last_failure_at)})` : "";
+  return `The hourly frame pass failed${when}: ${age.last_failure}. The log says more.`;
 }
 
 function passLine(pass: RetentionPass): string | null {

@@ -1000,9 +1000,15 @@ history on, scaled to a day; null before); streams are listed largest first, at 
 `storage.retention` is what retention ([operations.md](operations.md#retention)) did since the app
 started: while `dry_run` is true (until `grace_until` after an upgrade, or with
 `OPENSPAN03_RETENTION_DRY_RUN`) retention removes nothing, decisions included, and only counts what it would
-remove (`would_remove`); `failures` counts the streams whose retention failed in the last pass (the
-other streams went on; 0 after a clean pass), `last_failure` names the newest failure since the start
-and `last_failure_at` says when; `dry_run_setting` is true when that is the dry-run setting (it has no end);
+remove (`would_remove`); `failures` counts what failed in the last finished pass: streams whose
+retention failed (the other streams went on) and month partition drops that failed (the pass went on
+and removed those decisions row by row); 0 after a clean pass. It is published when a pass ends, so
+while a pass runs it shows the previous pass. `plan_failure` is set (the error) when the last finished
+pass could not work out its cutoffs at all: then no stream's retention ran and retention removed
+nothing (`failures` does not count it); null when the plan ran. `last_failure` names the newest failure
+since the start and `last_failure_at` says when. `storage.age.last_failure` (with `last_failure_at`)
+is the error of the hourly frame age pass when its last pass failed (null after a clean one).
+`dry_run_setting` is true when that is the dry-run setting (it has no end);
 `paused_until` is set while removal pauses after the clock jumped forward; `cooling_off_hours` is how
 long a lowered setting only counts (`OPENSPAN03_RETENTION_HOLD_HOURS`, [Retention](#retention)); `backlog` is true while passes stop at
 their limits. Each entry of `storage.usage.streams` carries the stream's `retention_days` and

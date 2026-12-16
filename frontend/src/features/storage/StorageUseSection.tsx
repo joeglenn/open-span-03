@@ -16,7 +16,7 @@ export function StorageUseSection({ status }: { status: SystemStatus }) {
   const s = status.storage;
   if (!s) return null;
   const usage = s.usage ?? null;
-  const pass = retentionPassLine(s.retention);
+  const pass = retentionPassLine(s.retention, s.age);
   return (
     <section aria-labelledby="storage-use-heading" className="flex flex-col gap-3" data-testid="storage-use">
       <h2 id="storage-use-heading" className="text-base font-semibold text-text">

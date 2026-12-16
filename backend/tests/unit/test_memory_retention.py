@@ -354,11 +354,16 @@ async def test_a_failing_plan_does_not_stop_the_rollups_and_the_note_rule() -> N
     assert report.decisions_deleted == 0  # nothing of retention ran
     assert not report.trims
     stats = job.retention_stats
-    assert stats.failures == 1
+    # Fourth review S-3: a failed plan is its own state, not "1 stream failed": no stream's
+    # retention ran at all
+    assert stats.failures == 0
+    assert stats.plan_failure is not None
+    assert "timed out" in stats.plan_failure
     assert "timed out" in (stats.last_failure or "")
     assert stats.last_failure_at == w.clock.now()
     repo.newest_data = newest  # type: ignore[method-assign]
     w.clock.advance(300)
     await job.run_once()
     assert stats.failures == 0  # a clean pass: the count is per pass
+    assert stats.plan_failure is None  # the plan ran
     assert "timed out" in (stats.last_failure or "")  # the last one is kept, with its time
