@@ -93,13 +93,10 @@ def test_the_cooling_off_rules() -> None:
         None,
         None,
     )
-    # during one: compared with the held setting; still shorter starts it again, back to it ends it
+    # during one: compared with the held setting; back to it (or more) ends it
     assert next_hold(
         old_days=2, held_days=30, hold_until=later, new_days=10, now=NOW + HOUR, cooling_off_hours=24
-    ) == (
-        30,
-        NOW + HOUR + DAY,
-    )
+    ) == (30, later)  # raised, still shorter than the held setting: the wait keeps its end
     assert next_hold(
         old_days=2, held_days=30, hold_until=later, new_days=30, now=NOW + HOUR, cooling_off_hours=24
     ) == (
@@ -111,6 +108,20 @@ def test_the_cooling_off_rules() -> None:
     ) == (
         None,
         None,
+    )
+    # raised during a wait, still shorter than the held setting: the wait keeps its end
+    assert next_hold(
+        old_days=7, held_days=30, hold_until=later, new_days=14, now=NOW + HOUR, cooling_off_hours=24
+    ) == (
+        30,
+        later,
+    )
+    # lowered again during a wait: it starts again
+    assert next_hold(
+        old_days=7, held_days=30, hold_until=later, new_days=3, now=NOW + HOUR, cooling_off_hours=24
+    ) == (
+        30,
+        NOW + HOUR + DAY,
     )
     # no cooling-off configured
     assert next_hold(
@@ -222,7 +233,7 @@ async def test_a_cooling_off_from_keep_everything_removes_nothing_and_counts_the
     clock.advance(7 * 3600)
     third = _job(store, clock, grace_hours=24.0)
     await third.run_once()
-    cutoff = clock.now() - 2 * DAY
+    cutoff = min(clock.now(), NOW - HOUR) - 2 * DAY  # N days back from now, or from the newest data
     for table in before:
         oldest = _oldest(store, table)
         assert oldest is not None
@@ -273,12 +284,17 @@ async def test_a_clock_that_jumps_forward_pauses_removal(caplog: pytest.LogCaptu
     clock.advance(3600)
     await _job(store, clock).run_once()
     assert {t: len(store.tables[t]) for t in kept} == kept
-    # a day on a steady clock: removal goes on, with the new time
+    # a day on a steady clock, and the camera's data of that day: removal goes on, with the new time
     clock.advance(24 * 3600)
+    async with store.unit_of_work() as u:
+        r = next(iter(store.tables["runs"].values()))
+        a = next(iter(store.tables["asks"].values()))
+        await u.decisions.add_many([decision(r.id, a.id, 60 * 86_400_000, wall_time=clock.now())])
+        await u.commit()
     after = _job(store, clock)
     await after.run_once()
     assert after.retention_stats.paused_until is None
-    assert len(store.tables["decisions"]) < kept["decisions"]
+    assert len(store.tables["decisions"]) < kept["decisions"] + 1
 
 
 async def test_a_clock_put_back_after_a_jump_waits_a_day_from_then() -> None:
@@ -382,7 +398,7 @@ def test_patch_starts_and_cancels_a_cooling_off_on_both_routes(tmp_path: Path) -
             assert usage._ledger is maintenance.ledger
         status = client.get("/api/v1/system/status").json()["storage"]
         if status is not None and status["retention"] is not None:
-            assert status["retention"]["cooling_off_hours"] == 24.0
+            assert status["retention"]["cooling_off_hours"] == 24.0  # OPENSPAN03_RETENTION_HOLD_HOURS
 
 
 class TickingClock(JumpClock):
@@ -415,3 +431,13 @@ async def test_a_clock_that_moves_between_readings_still_removes() -> None:
     oldest = _oldest(store, "decisions")
     assert oldest is not None
     assert oldest >= NOW - 7 * DAY - HOUR
+
+
+async def test_a_jump_while_the_app_was_off_keeps_n_days_back_from_the_newest_data() -> None:
+    """S-B: a new process cannot tell a jump from the time it was off: the cap does it."""
+    clock = JumpClock(NOW)
+    store, _, _ = await _world(clock, retention_days=7, days=20)
+    clock.jump(60 * 86400)  # the app comes back two months later on the wall clock
+    await _job(store, clock).run_once()
+    oldest = _oldest(store, "decisions")
+    assert oldest == NOW - HOUR - 7 * DAY  # 7 days back from the newest decision (NOW - 1 h)

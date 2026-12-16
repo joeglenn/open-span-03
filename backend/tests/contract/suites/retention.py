@@ -339,9 +339,9 @@ class World:
                 continue
             cutoff = retention_cutoff(days, at)
             assert cutoff is not None
-            # the stream's newest day is kept whatever the setting (services.retention_plan)
+            # N days back from the stream's newest data are kept whatever the clock (services.retention_plan)
             newest = max(row.wall for row in w.rows if row.kind in ("decisions", "frames"))
-            cutoff = min(cutoff, newest - NEWEST_KEPT)
+            cutoff = min(cutoff, newest - timedelta(days=days), at - NEWEST_KEPT)
             for row in w.rows:
                 present = row.key in now[row.kind]
                 used = row.kind == "frames" and self.event_of_frame.get(row.key) in now["events"]
@@ -391,7 +391,8 @@ class RetentionContract:
         live = w.streams["short"].runs[1]
         marks = await env.retention.run_trims([live.id, w.streams["forever"].runs[1].id])
         assert set(marks) == {live.id}  # the stream without retention has no mark
-        cutoff = NOW - 2 * DAY
+        newest = max(row.wall for row in w.streams["short"].rows if row.kind in ("decisions", "frames"))
+        cutoff = min(NOW, newest) - 2 * DAY  # N days back from now or from the newest data
         mark = marks[live.id]
         assert mark.trimmed_to_at < cutoff <= mark.trimmed_to_at + HOUR
         assert mark.trimmed_to_ms == int((mark.trimmed_to_at - live.started_at) / timedelta(milliseconds=1))
@@ -534,7 +535,7 @@ class RetentionContract:
         assert fresh in keys  # the file after the mark stays
 
     async def test_a_partition_drop_moves_the_marks(self, env: RetentionEnv) -> None:
-        w, before, untouched = await make_world(env, {"a": 2, "b": 3})  # every stream has a retention
+        w, before, untouched = await make_world(env, {"a": 1, "b": 2})  # every stream has a retention
         reports = await w.passes(NOW)
         assert "decisions_y2026m05" in [p for r in reports for p in r.partitions_dropped]
         await w.check(NOW, before, untouched)
@@ -695,6 +696,9 @@ async def many_old_runs(env: RetentionEnv, runs: int, *, per_run: int = 3) -> tu
                         id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=k * 1000, w=1, h=1, grid=b"\x00"
                     )
                 )
+        today = run(s.id, started_at=NOW - HOUR)  # the camera's data of today: the stream has data
+        await u.runs.add(today)
+        await u.decisions.add_many([decision(today.id, a.id, 0, wall_time=NOW - HOUR)])
         await u.commit()
     return w, s.id, ids
 
@@ -774,3 +778,252 @@ class RetentionReadersContract:
         assert {e.ask_id for e in left if e.acknowledged is False and e.kind is EventKind.STATE_CHANGE} >= {
             w.streams["short"].asks["latch"]
         }
+
+
+async def hourly_stream(
+    env: RetentionEnv,
+    name: str,
+    days_setting: int | None,
+    *,
+    start: datetime,
+    hours: int,
+    ended: bool = False,
+    empty_runs: int = 0,
+    held: int | None = None,
+    hold_until: datetime | None = None,
+) -> tuple[Stream, Run]:
+    """A stream whose one run has a decision, a heatmap row and a kept frame row every hour from
+    `start` for `hours` hours (`ended`: the run ended an hour after its last row), then
+    `empty_runs` later runs with no rows at all (a monitor retrying a dead camera)."""
+    s = stream(name=name, retention_days=days_setting, created_at=start).model_copy(
+        update={"retention_held_days": held, "retention_hold_until": hold_until}
+    )
+    a = ask(s.id)
+    end = start + (hours + 1) * HOUR
+    r = run(s.id, started_at=start, ended_at=end if ended else None)
+    async with env.store.unit_of_work() as u:
+        await u.streams.add(s)
+        await u.asks.add(a)
+        await u.runs.add(r)
+        await u.decisions.add_many(
+            [decision(r.id, a.id, h * 3_600_000, wall_time=start + h * HOUR) for h in range(hours + 1)]
+        )
+        for h in range(hours + 1):
+            await u.localizations.add(
+                Localization(
+                    id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=h * 3_600_000, w=1, h=1, grid=b"\x00"
+                )
+            )
+            await u.frames.put(
+                FrameRecord(
+                    id=new_id(),
+                    run_id=r.id,
+                    t_media_ms=h * 3_600_000,
+                    wall_time=start + h * HOUR,
+                    path=f"{r.id}/{h * 3_600_000:012d}.jpg",
+                )
+            )
+        for i in range(empty_runs):
+            at = end + (i + 1) * HOUR
+            await u.runs.add(run(s.id, started_at=at, ended_at=at + 10 * timedelta(minutes=1)))
+        await u.commit()
+    return s, r
+
+
+async def kept(env: RetentionEnv, r: Run) -> dict[str, list[datetime]]:
+    """Wall times of the run's rows of each kind, oldest first."""
+    async with env.store.unit_of_work() as u:
+        ds = await u.decisions.in_range(r.id, ask_id=None, start_ms=0, end_ms=None)
+        ls = await u.localizations.list_for_run(r.id, ask_id=None, start_ms=0, end_ms=None)
+        fs = await u.frames.list_for_run(r.id)
+    return {
+        "decisions": sorted(d.wall_time for d in ds),
+        "localizations": sorted(r.started_at + timedelta(milliseconds=x.t_media_ms) for x in ls),
+        "frames": sorted(f.wall_time for f in fs),
+    }
+
+
+def job_for(env: RetentionEnv, clock: SetClock, **cfg: Any) -> MemoryMaintenance:
+    """A maintenance job with its own planner (a fresh process: no clock history)."""
+    deps = MemoryDeps(
+        repo=env.memory,
+        bus=InMemoryEventBus(),
+        frame_store=DiskFrameStore(env.root, clock=clock),
+        clock=clock,
+        store=env.store,
+    )
+    config = {"trim_pause_s": 0.0, "grace_hours": 0.0, "trim_max_batches": 1000, "max_batches": 1000} | cfg
+    return MemoryMaintenance(
+        deps, MaintenanceConfig(policy=RetentionPolicy(note_days=30), **config), retention=env.retention
+    )
+
+
+async def caught_up(job: MemoryMaintenance) -> None:
+    for _ in range(50):
+        if (await job.run_once()).complete:
+            return
+    raise AssertionError("retention did not catch up")
+
+
+class RetentionSafetyContract:
+    """The newest-data cap (S-B) and the waiting period checked inside the statements (S-D)."""
+
+    async def test_a_jump_across_a_restart_keeps_n_days_back_from_the_newest_data(
+        self, env: RetentionEnv
+    ) -> None:
+        """Real data in the first run, three later runs without rows, then the clock 30 days
+        ahead in a new process: N days counted back from the newest data stay."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        s, r = await hourly_stream(env, "dead camera", 7, start=T0, hours=20 * 24, ended=True, empty_runs=3)
+        nodata = stream(name="never saw a frame", retention_days=1, created_at=T0)
+        async with env.store.unit_of_work() as u:
+            await u.streams.add(nodata)
+            await u.runs.add(run(nodata.id, started_at=T0, ended_at=T0 + HOUR))
+            await u.commit()
+        newest = T0 + 20 * 24 * HOUR
+        clock = SetClock(newest + 30 * DAY)
+        job = job_for(env, clock)
+        plan = await job._planner.plan()  # type: ignore[union-attr]  # the job's own planner
+        sp = plan.of(s.id)
+        assert sp is not None
+        assert sp.remove == newest - 7 * DAY
+        empty = plan.of(nodata.id)
+        assert empty is not None
+        assert (empty.remove, empty.target) == (None, None)  # no data: nothing to remove
+        await caught_up(job)
+        left = await kept(env, r)
+        for kind, times in left.items():
+            assert times[0] == newest - 7 * DAY, kind  # exactly N days back from the newest data
+            assert times[-1] == newest, kind
+            assert len(times) == 7 * 24 + 1, kind
+
+    async def test_the_statements_refuse_the_shorter_cutoff_during_a_wait(self, env: RetentionEnv) -> None:
+        """Held 30, new 7, the wait not over: a statement called with the 7-day cutoff removes
+        nothing, with the 30-day cutoff it removes; empty -> 7: nothing at any cutoff; once the
+        wait is over, the 7-day cutoff removes."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        held, _ = await hourly_stream(
+            env, "held 30", 7, start=T0, hours=40 * 24, held=30, hold_until=now + 12 * HOUR
+        )
+        fresh, _ = await hourly_stream(
+            env, "was empty", 7, start=T0, hours=40 * 24, hold_until=now + 12 * HOUR
+        )
+        over, _ = await hourly_stream(
+            env, "wait over", 7, start=T0, hours=40 * 24, held=30, hold_until=now - HOUR
+        )
+        seven, thirty = now - 7 * DAY, now - 30 * DAY
+
+        async def remove(sid: str, before: datetime) -> dict[str, int]:
+            frames = await env.retention.trim_frames(sid, before=before, now=now, limit=10_000)
+            return {
+                "frames": frames.count,
+                "decisions": await env.memory.delete_decisions(sid, before=before, limit=10_000, now=now),
+                "marks": await env.retention.advance_trims_from_frames(sid, before=before, now=now),
+            }
+
+        assert await remove(held.id, seven) == {"frames": 0, "decisions": 0, "marks": 0}
+        got = await remove(held.id, thirty)
+        assert got["frames"] > 0
+        assert got["decisions"] > 0
+        for before in (seven, thirty, now - 400 * DAY):
+            assert await remove(fresh.id, before) == {"frames": 0, "decisions": 0, "marks": 0}
+        got = await remove(over.id, seven)
+        assert got["frames"] > 0
+        assert got["decisions"] > 0
+
+    async def test_a_full_pass_during_a_wait(self, env: RetentionEnv) -> None:
+        """Through the planner: held 30 / new 7 removes at 30 days only; empty -> 7 removes
+        nothing at all, decisions included; after the wait, removal at 7 days."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        _, held_run = await hourly_stream(
+            env, "held 30", 7, start=T0, hours=40 * 24, held=30, hold_until=now + 12 * HOUR
+        )
+        _, fresh_run = await hourly_stream(
+            env, "was empty", 7, start=T0, hours=40 * 24, hold_until=now + 12 * HOUR
+        )
+        before = await kept(env, fresh_run)
+        clock = SetClock(now)
+        job = job_for(env, clock)
+        await caught_up(job)
+        left = await kept(env, held_run)
+        for kind in ("decisions", "frames"):
+            assert now - 30 * DAY - HOUR <= left[kind][0] < now - 29 * DAY, kind
+        assert await kept(env, fresh_run) == before  # nothing, decisions included
+        assert job.retention_stats.would_remove  # what the new setting would remove is counted
+        clock.set(now + DAY)  # both waits are over
+        await caught_up(job)
+        newest = T0 + 40 * DAY  # the data ends a day before `now`: N days back from it stay
+        for r in (held_run, fresh_run):
+            left = await kept(env, r)
+            for kind in ("decisions", "frames"):
+                assert left[kind][0] == newest - 7 * DAY, kind
+
+    async def test_the_dry_run_setting_removes_nothing_not_even_decisions(self, env: RetentionEnv) -> None:
+        """S-F: OPENSPAN03_RETENTION_DRY_RUN=true is the careful user's switch: nothing at all goes,
+        decisions in the window included, and no mark moves; what would go is counted."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        _, r = await hourly_stream(env, "dry", 7, start=T0, hours=40 * 24)
+        before = await kept(env, r)
+        clock = SetClock(now)
+        job = job_for(env, clock, dry_run=True)
+        for at in (now, now + DAY, now + 10 * DAY):
+            clock.set(at)
+            await caught_up(job)
+            assert await kept(env, r) == before
+            assert await env.retention.run_trims([r.id]) == {}
+        assert job.retention_stats.would_remove["decisions"] > 0
+        assert job.retention_stats.dry_run
+
+    async def test_the_upgrade_grace_removes_nothing_and_moves_no_mark(self, env: RetentionEnv) -> None:
+        """S-F: during the grace period after the upgrade nothing is removed (for that one day the
+        decisions an older version removed wait too), so no mark moves and the Watch view hides
+        nothing that is kept. Once removal starts, the mark is set on the first pass."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        _, r = await hourly_stream(env, "had retention", 7, start=T0, hours=40 * 24)
+        before = await kept(env, r)
+        clock = SetClock(now)
+        job = job_for(env, clock, grace_hours=24.0)
+        await caught_up(job)
+        assert await kept(env, r) == before
+        assert await env.retention.run_trims([r.id]) == {}  # no mark: nothing looks removed
+        assert job.retention_stats.would_remove["decisions"] > 0
+        clock.set(now + DAY + HOUR)  # the grace is over
+        await job.run_once()
+        marks = await env.retention.run_trims([r.id])
+        assert r.id in marks  # set on the first pass that removes from the stream
+        await caught_up(job)
+        left = await kept(env, r)
+        newest = T0 + 40 * DAY  # N days back from the newest data (the clock is a day further)
+        for kind in ("decisions", "localizations", "frames"):
+            assert left[kind][0] == newest - 7 * DAY, kind
+
+    async def test_a_failing_stream_does_not_stop_the_others(self, env: RetentionEnv) -> None:
+        """LATER a: one stream's statement fails; the streams after it are trimmed, the failure is
+        logged and counted in the status."""
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        now = T0 + 41 * DAY
+        bad, _ = await hourly_stream(env, "a broken one", 7, start=T0, hours=40 * 24)
+        _, good_run = await hourly_stream(env, "b fine", 7, start=T0, hours=40 * 24)
+        original = env.retention.trim_localizations
+
+        async def broken(stream_id: str, *args: Any, **kw: Any) -> Any:
+            if stream_id == bad.id:
+                raise RuntimeError("a statement failed")
+            return await original(stream_id, *args, **kw)
+
+        env.retention.trim_localizations = broken  # type: ignore[method-assign]
+        try:
+            job = job_for(env, SetClock(now))
+            for _ in range(5):
+                await job.run_once()
+        finally:
+            env.retention.trim_localizations = original  # type: ignore[method-assign]
+        left = await kept(env, good_run)
+        assert left["localizations"][0] == T0 + 40 * DAY - 7 * DAY
+        assert job.retention_stats.failures >= 1
+        assert "a statement failed" in (job.retention_stats.last_failure or "")
+        assert job.retention_stats.passes == 5  # every pass finished

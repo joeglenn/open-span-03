@@ -15,10 +15,13 @@ from tests.contract.suites.retention import (
     RetentionContract,
     RetentionEnv,
     RetentionReadersContract,
+    RetentionSafetyContract,
 )
 
 
-class TestFakeRetention(RetentionContract, RetentionReadersContract, RetentionBudgetContract):
+class TestFakeRetention(
+    RetentionContract, RetentionReadersContract, RetentionBudgetContract, RetentionSafetyContract
+):
     @pytest.fixture(params=["fake"])
     def env(self, tmp_path: Path) -> RetentionEnv:
         store = InMemoryStore()

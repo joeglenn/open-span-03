@@ -72,7 +72,7 @@ from openspan03.errors import InferenceError, NotFound
 from openspan03.ports.retention import RetentionRepository
 from openspan03.ports.storage import parse_frame_key
 from openspan03.services.memory import NOTES_TOPIC, MemoryDeps, notes_topic
-from openspan03.services.retention_plan import RetentionPlan, RetentionPlanner
+from openspan03.services.retention_plan import RetentionPlan, RetentionPlanner, StreamPlan
 from openspan03.services.stream_runtime import DEEP
 
 _log = logging.getLogger(__name__)
@@ -140,6 +140,8 @@ class RetentionStats:
     backlog: bool = False  # the last pass stopped at its limits: more is waiting
     last_at: datetime | None = None
     last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
+    failures: int = 0  # streams whose retention failed in a pass, since the start (logged)
+    last_failure: str | None = None  # "stream S: <error>" of the newest one
 
 
 class MemoryMaintenance:
@@ -164,6 +166,7 @@ class MemoryMaintenance:
                 slack_s=3 * self.config.interval_s + 3600.0,
             )
         self._planner = planner
+        self._trimming: set[str] = set()  # streams step 4 removed from in the last pass
         self.ledger = RemovalLedger()  # rows removed per run, for the disk-use figures
         self.after_pass: list[Callable[[], Awaitable[None]]] = []  # e.g. the figures take the ledger
         self.passes = 0
@@ -344,19 +347,34 @@ class MemoryMaintenance:
         for stream_id, cutoff in cutoffs.items():
             if cutoff is None:
                 continue
-            for _ in range(self.config.max_batches):
-                per_run: dict[str, int] = {}
-                deleted = await repo.delete_decisions(
-                    stream_id, before=cutoff, limit=self.config.batch, now=now, per_run=per_run
-                )
-                for run_id, n in per_run.items():
-                    self.ledger.add("decisions", run_id, n)
-                report.decisions_deleted += deleted
-                await asyncio.sleep(0)
-                if deleted < self.config.batch:
-                    break
-            else:
-                report.complete = False
+            try:
+                await self._expire_stream_decisions(stream_id, cutoff, now, report)
+            except Exception as err:  # one stream's failure does not stop the others
+                self._failed(stream_id, err, report)
+
+    async def _expire_stream_decisions(
+        self, stream_id: str, cutoff: datetime, now: datetime, report: MaintenanceReport
+    ) -> None:
+        repo = self._deps.repo
+        for _ in range(self.config.max_batches):
+            per_run: dict[str, int] = {}
+            deleted = await repo.delete_decisions(
+                stream_id, before=cutoff, limit=self.config.batch, now=now, per_run=per_run
+            )
+            for run_id, n in per_run.items():
+                self.ledger.add("decisions", run_id, n)
+            report.decisions_deleted += deleted
+            await asyncio.sleep(0)
+            if deleted < self.config.batch:
+                return
+        report.complete = False
+
+    def _failed(self, stream_id: str, err: Exception, report: MaintenanceReport) -> None:
+        stats = self.retention_stats
+        stats.failures += 1
+        stats.last_failure = f"stream {stream_id}: {type(err).__name__}: {err}"[:500]
+        report.complete = False
+        _log.exception("retention: stream %s failed in this pass; the other streams go on", stream_id)
 
     # --- retention of the rest of a stream's history (step 4) ------------------------------------
 
@@ -377,33 +395,53 @@ class MemoryMaintenance:
         stats.would_remove = {}
         cfg = self.config
         cap = cfg.trim_batch * cfg.trim_max_batches
+        trimming: set[str] = set()
         for sp in plan.streams:
             if sp.target is None:
                 continue  # keeps everything: nothing of this stream is ever touched here
-            if sp.trim is not None:  # the one cutoff every statement below gets
-                trim = StreamTrimReport(sp.stream_id, sp.trim, False)
-                await self._trim_stream(now, trim, repo, days=sp.days, notes=notes)
-                self._record(report, trim)
-            if sp.counting:  # removal waits: say what the setting would remove
-                would = StreamTrimReport(sp.stream_id, sp.target, True)
-                counts = await repo.count_older(sp.stream_id, before=sp.target, cap=cap)
-                if sp.remove is not None and sp.remove >= sp.target:
-                    counts.pop("decisions", None)  # decisions go now (old behaviour)
-                for kind, n in counts.items():
-                    would.add(kind, n)
-                if notes:
-                    notes_before = note_cutoff(cfg.policy.note_days, sp.days, now)
-                    would.add(
-                        "notes",
-                        (
-                            await self._deps.repo.expire_scene_notes(
-                                notes_before, limit=cap, stream_id=sp.stream_id, dry_run=True
-                            )
-                        ).deleted,
-                    )
-                self._record(report, would)
+            try:
+                await self._plan_stream(now, report, repo, sp, notes=notes, cap=cap, trimming=trimming)
+            except Exception as err:  # one stream's failure does not stop the others
+                self._failed(sp.stream_id, err, report)
+        self._trimming = trimming
         stats.passes += 1
         stats.last_at = now
+
+    async def _plan_stream(
+        self,
+        now: datetime,
+        report: MaintenanceReport,
+        repo: RetentionRepository,
+        sp: StreamPlan,
+        *,
+        notes: bool,
+        cap: int,
+        trimming: set[str],
+    ) -> None:
+        cfg = self.config
+        if sp.trim is not None:  # the one cutoff every statement below gets
+            trimming.add(sp.stream_id)
+            trim = StreamTrimReport(sp.stream_id, sp.trim, False)
+            await self._trim_stream(now, trim, repo, days=sp.days, notes=notes)
+            self._record(report, trim)
+        if sp.counting and sp.target is not None:  # removal waits: say what the setting would remove
+            would = StreamTrimReport(sp.stream_id, sp.target, True)
+            counts = await repo.count_older(sp.stream_id, before=sp.target, cap=cap)
+            if sp.remove is not None and sp.remove >= sp.target:
+                counts.pop("decisions", None)  # decisions go now (old behaviour)
+            for kind, n in counts.items():
+                would.add(kind, n)
+            if notes:
+                notes_before = note_cutoff(cfg.policy.note_days, sp.days, now)
+                would.add(
+                    "notes",
+                    (
+                        await self._deps.repo.expire_scene_notes(
+                            notes_before, limit=cap, stream_id=sp.stream_id, dry_run=True
+                        )
+                    ).deleted,
+                )
+            self._record(report, would)
 
     def _record(self, report: MaintenanceReport, trim: StreamTrimReport) -> None:
         stats = self.retention_stats
@@ -434,7 +472,9 @@ class MemoryMaintenance:
         notes: bool,
     ) -> None:
         cfg, stream_id, cutoff, dry = self.config, trim.stream_id, trim.cutoff, trim.dry_run
-        if self.passes % cfg.frames_mark_every == 0:
+        # Marks from the kept frames: every few passes, and on the first pass that removes from this
+        # stream (a run whose old decisions an older version removed has no mark yet).
+        if self.passes % cfg.frames_mark_every == 0 or stream_id not in self._trimming:
             await repo.advance_trims_from_frames(stream_id, before=cutoff, now=now)
         # Scene notes, when this stream keeps fewer days than memory does (and rollups are done).
         notes_before = min(note_cutoff(self.config.policy.note_days, days, now), cutoff)

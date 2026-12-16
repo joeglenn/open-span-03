@@ -361,6 +361,11 @@ async def test_a_stream_without_retention_is_never_passed_to_a_statement() -> No
     async with store.unit_of_work() as u:
         await u.streams.add(keeps)
         await u.streams.add(forever)
+        for s in (keeps, forever):  # both have data (a stream with none has nothing to remove)
+            a, r = ask(s.id), run(s.id, started_at=NOW - 3 * DAY)
+            await u.asks.add(a)
+            await u.runs.add(r)
+            await u.decisions.add_many([decision(r.id, a.id, 0, wall_time=NOW - HOUR)])
         await u.commit()
     watch = Watch()
     deps = MemoryDeps(
@@ -468,6 +473,9 @@ async def test_a_caught_up_pass_issues_no_statement_for_emptied_runs() -> None:
             await u.localizations.add(
                 Localization(id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=0, w=1, h=1, grid=b"\x00")
             )
+        live = run(s.id, started_at=NOW - HOUR)  # the camera's data of today
+        await u.runs.add(live)
+        await u.decisions.add_many([decision(live.id, a.id, 0, wall_time=NOW - HOUR)])
         await u.commit()
     calls = Calls()
     deps = MemoryDeps(

@@ -390,9 +390,9 @@ class SqlRetentionRepository:
                     "SELECT r.stream_id, max(GREATEST((SELECT d.wall_time FROM decisions d "
                     "WHERE d.run_id = r.id ORDER BY d.t_media_ms DESC LIMIT 1), (SELECT f.wall_time "
                     "FROM frames f WHERE f.run_id = r.id ORDER BY f.t_media_ms DESC LIMIT 1))) "
-                    "AS newest FROM (SELECT id, stream_id, row_number() OVER "
-                    "(PARTITION BY stream_id ORDER BY started_at DESC, id DESC) AS k FROM runs) r "
-                    "WHERE r.k <= 3 GROUP BY r.stream_id"
+                    # over all of the stream's runs (runs without rows give NULL, which max skips):
+                    # two index probes per run
+                    "AS newest FROM runs r GROUP BY r.stream_id"
                 )
             )
             return {r.stream_id: r.newest for r in rows if r.newest is not None}

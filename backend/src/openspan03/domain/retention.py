@@ -33,7 +33,17 @@ MAX_RETENTION_DAYS = 36500  # the API's ceiling; a larger value in a row is read
 GRACE_SETTING_KEY = "retention.live_since"  # when this version first ran (settings table)
 CLOCK_HOLD_KEY = "retention.clock_hold_until"  # retention paused after the clock jumped (settings)
 LAST_PASS_SETTING = "retention.last_pass"  # noqa: S105  # a settings key, not a secret; the last pass's time and cutoff per stream (settings)
-NEWEST_KEPT = timedelta(hours=24)  # a stream's newest day of data is kept, whatever the clock says
+NEWEST_KEPT = timedelta(hours=24)  # never less than this, counted back from now, whatever the setting
+
+
+def newest_cap(newest: datetime | None, days: int) -> datetime | None:
+    """The latest cutoff a stream's own data allows: its newest data minus its retention period
+    (N x 24 h). A clock that runs ahead, even across a restart, never leaves less than N days of
+    the data the stream actually has; a stopped camera keeps its last N days until new data comes.
+    None: the stream has no data, so there is nothing to remove."""
+    return None if newest is None else newest - timedelta(days=days)
+
+
 CLOCK_HOLD = timedelta(hours=24)  # after a clock jump: removal waits this long on a steady clock
 
 TrimKind = Literal["events", "localizations", "frames", "notes"]
@@ -107,9 +117,16 @@ def next_hold(
     None) for none. Shortening it (or setting a number where there was none) only counts and logs
     what would go for `cooling_off_hours`; removal keeps the previous setting meanwhile. Compared
     with the setting removal works with now (the held one during a cooling-off): a change still
-    shorter than that starts the period again; raising it to that or more, or clearing it, ends it."""
-    reference = held_days if hold_active(hold_until, now) else old_days
-    if cooling_off_hours <= 0 or not shortens(reference, new_days):
+    shorter than that starts the period again, except a raise (7 -> 14 while 30 is held), which
+    keeps the period's end; raising it to that or more, or clearing it, ends it."""
+    active = hold_active(hold_until, now)
+    reference = held_days if active else old_days
+    if not shortens(reference, new_days):
+        return None, None
+    if active and old_days is not None and new_days is not None and new_days > old_days:
+        # raised during a wait, still shorter than the held setting: the wait keeps its end
+        return reference, hold_until
+    if cooling_off_hours <= 0:
         return None, None
     return reference, now + timedelta(hours=cooling_off_hours)
 

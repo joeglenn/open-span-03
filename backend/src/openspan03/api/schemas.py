@@ -300,7 +300,7 @@ class RetentionPassOut(BaseModel):
     cooling_off_hours: float = Field(
         default=24.0,
         description="How long a shortened `retention_days` (or one set where it was empty) only counts "
-        "before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).",
+        "before removal starts (OPENSPAN03_RETENTION_HOLD_HOURS; 0: at once, no undo window).",
     )
     paused_until: AwareDatetime | None = Field(
         default=None,
@@ -308,6 +308,11 @@ class RetentionPassOut(BaseModel):
         "(docs/operations.md, Retention).",
     )
     grace_until: AwareDatetime | None = None
+    failures: int = Field(
+        default=0,
+        description="Streams whose retention failed in a pass since the start (the others went on).",
+    )
+    last_failure: str | None = Field(default=None, description="The newest failure: stream and error.")
     removed: dict[str, int] = Field(description="Rows per kind removed since the start, and `files`.")
     would_remove: dict[str, int] = Field(description="The last dry pass: rows per kind it would remove.")
     backlog: bool = Field(description="The last pass stopped at its limits: the next one goes on.")

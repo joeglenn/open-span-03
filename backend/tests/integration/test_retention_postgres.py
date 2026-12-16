@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 from sqlalchemy import event, text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from openspan03.adapters.persistence.db import ensure_decision_partitions
 from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
@@ -25,10 +26,13 @@ from tests.contract.suites.retention import (
     RetentionContract,
     RetentionEnv,
     RetentionReadersContract,
+    RetentionSafetyContract,
 )
 
 
-class TestPostgresRetention(RetentionContract, RetentionReadersContract, RetentionBudgetContract):
+class TestPostgresRetention(
+    RetentionContract, RetentionReadersContract, RetentionBudgetContract, RetentionSafetyContract
+):
     @pytest.fixture(params=["postgres"])
     def env(self, sql_store: SqlStore, tmp_path: Path) -> RetentionEnv:
         async def ensure(start: datetime, months: int) -> None:
@@ -208,9 +212,134 @@ async def test_table_sizes_never_count_a_table_that_was_not_analysed(sql_store: 
         event.remove(engine.sync_engine, "before_cursor_execute", spy)
     seeded = sizes["localizations"].rows
     assert 0 < seeded <= UNANALYSED_COUNT_CAP  # counted, but only up to the cap
-    assert not [q for q in seen if re.search(r"count\(\*\) from (localizations|events|frames|decisions)", q.lower())]
+    assert not [
+        q for q in seen if re.search(r"count\(\*\) from (localizations|events|frames|decisions)", q.lower())
+    ]
     assert [q for q in seen if "limit" in q.lower() and "from localizations" in q.lower()]
     async with engine.connect() as plain:
         auto = await plain.execution_options(isolation_level="AUTOCOMMIT")
         await auto.execute(text("ANALYZE localizations"))
     assert (await SqlRetentionRepository(engine).table_sizes())["localizations"].rows > 0
+
+
+DST_NOW = datetime(2026, 11, 5, 18, 0, tzinfo=UTC)  # four days after the US autumn change
+
+
+async def _seed_hourly_decisions(engine: AsyncEngine, sid: str, *, days: int, retention: int) -> str:
+    rid = f"{sid}-run"
+    start = DST_NOW - timedelta(days=days)
+    async with engine.begin() as conn:
+        await ensure_decision_partitions(conn, start - timedelta(days=31), 3)
+        await conn.execute(
+            text(
+                "INSERT INTO streams (id, name, kind, cadence_preset, retention_days, created_at) "
+                "VALUES (:s, :s, 'rtsp', 'balanced', :d, :at)"
+            ),
+            {"s": sid, "d": retention, "at": start},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO asks (id, stream_id, question, enabled, position, created_at) VALUES (:a, :s, 'q?', true, 0, :at)"
+            ),
+            {"a": f"{sid}-ask", "s": sid, "at": start},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO runs (id, stream_id, mode, models, started_at, stats) VALUES (:r, :s, 'live', '{}'::jsonb, :at, '{}'::jsonb)"
+            ),
+            {"r": rid, "s": sid, "at": start},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO decisions (run_id, ask_id, t_media_ms, wall_time, answer, confidence, probs, state, "
+                "latency_ms, carried, covered_mass, readout_route, state_source) "
+                "SELECT :r, :a, h * 3600000, CAST(:at AS timestamptz) + h * interval '1 hour', 'no', 0.9, "
+                "'{\"no\": 0.9}'::jsonb, 'off', 40, false, 0.99, 'logit_bias', 'model' "
+                "FROM generate_series(0, :n) h"
+            ),
+            {"r": rid, "a": f"{sid}-ask", "at": start, "n": days * 24},
+        )
+    return rid
+
+
+async def test_the_app_talks_to_postgresql_in_utc(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SHOW timezone")) == "UTC"
+
+
+async def test_a_session_in_a_daylight_saving_zone_still_removes_after_the_autumn_change(
+    engine: AsyncEngine,
+) -> None:
+    """S-A: the statement's own bound is N x 24 h, like the Python cutoff. With `days =>` it was
+    an hour earlier for N days after the autumn change in America/Chicago, and every statement
+    refused its cutoff."""
+    rid = await _seed_hourly_decisions(engine, "dst", days=12, retention=7)
+    chicago = create_async_engine(
+        engine.url.render_as_string(hide_password=False),
+        poolclass=NullPool,
+        connect_args={"server_settings": {"timezone": "America/Chicago"}},
+    )
+    try:
+        async with chicago.connect() as conn:
+            assert await conn.scalar(text("SHOW timezone")) == "America/Chicago"
+        cutoff = DST_NOW - timedelta(days=7)
+        deleted = await SqlMemoryRepository(chicago).delete_decisions(
+            "dst", before=cutoff, limit=10_000, now=DST_NOW
+        )
+        assert deleted == 5 * 24  # every hour older than exactly 7 x 24 h, none newer
+        async with chicago.connect() as conn:
+            oldest = await conn.scalar(
+                text("SELECT min(wall_time) FROM decisions WHERE run_id = :r"), {"r": rid}
+            )
+        assert oldest == cutoff
+        # a cutoff one hour later than the setting allows is still refused
+        later = cutoff + timedelta(hours=1)
+        assert (
+            await SqlMemoryRepository(chicago).delete_decisions(
+                "dst", before=later, limit=10_000, now=DST_NOW
+            )
+            == 0
+        )
+    finally:
+        await chicago.dispose()
+
+
+async def test_two_patches_of_one_stream_do_not_lose_a_cancelled_wait(sql_store: SqlStore) -> None:
+    """L-c: the PATCH routes read the stream FOR UPDATE, so a second read-modify-write waits for
+    the first and starts from its result: a cancelled shortening cannot come back."""
+    import asyncio  # noqa: PLC0415
+
+    from openspan03.domain.retention import hold_update  # noqa: PLC0415
+    from tests.contract.suites.repositories import stream  # noqa: PLC0415
+
+    s = stream(name="race", retention_days=7).model_copy(
+        update={"retention_held_days": 30, "retention_hold_until": NOW + timedelta(hours=12)}
+    )
+    async with sql_store.unit_of_work() as u:
+        await u.streams.add(s)
+        await u.commit()
+    first_read = asyncio.Event()
+
+    async def cancel() -> None:  # the user sets it back to 30: the wait ends
+        async with sql_store.unit_of_work() as u:
+            cur = await u.streams.get(s.id, for_update=True)
+            assert cur is not None
+            first_read.set()
+            await asyncio.sleep(0.3)  # the other PATCH arrives meanwhile
+            await u.streams.update(cur.model_copy(update=hold_update(cur, 30, NOW, 24.0)))
+            await u.commit()
+
+    async def toggle() -> None:  # a monitor switch, from a model read after the first one
+        await first_read.wait()
+        async with sql_store.unit_of_work() as u:
+            cur = await u.streams.get(s.id, for_update=True)
+            assert cur is not None
+            await u.streams.update(cur.model_copy(update={"name": "race (renamed)"}))
+            await u.commit()
+
+    await asyncio.gather(cancel(), toggle())
+    async with sql_store.unit_of_work() as u:
+        final = await u.streams.get(s.id)
+    assert final is not None
+    assert final.name == "race (renamed)"
+    assert (final.retention_days, final.retention_held_days, final.retention_hold_until) == (30, None, None)

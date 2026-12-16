@@ -7,12 +7,15 @@ For every stream with a `retention_days`:
 - `remove`: the cutoff removal uses now, or None (nothing of the stream is removed this pass):
   - during the stream's cooling-off (a shortened setting: `Stream.retention_hold_until`), the setting
     it had before (domain.retention.effective_days; None when it kept everything);
-  - never later than the stream's newest data minus 24 hours (`NEWEST_KEPT`): a stream that stopped,
-    or a clock that runs ahead of the data, never costs the newest day the stream recorded;
+  - never later than the stream's newest data minus its own retention period
+    (domain.retention.newest_cap), over all of its runs, nor later than now minus 24 hours: a
+    stream that stopped keeps its last N days of data, and a clock that runs ahead of the data
+    never leaves less than N days of it; a stream with no data has nothing to remove;
   - None while retention is paused after a clock jump (below);
-- `trim`: `remove` for the kinds this version added (events, heatmaps, kept frames, scene notes),
-  None during the install's grace period after the upgrade and with OPENSPAN03_RETENTION_DRY_RUN
-  (decisions and the frames of ended runs, which older versions removed already, keep `remove`).
+- `trim`: `remove` for the kinds this version added (events, heatmaps, kept frames, scene notes);
+  during the install's grace period after the upgrade and with OPENSPAN03_RETENTION_DRY_RUN both
+  are None: nothing at all is removed (decisions included, which older versions removed already;
+  for the one day of the grace period they wait too), so no run's mark moves; it is only counted.
 
 Clock jumps. Each plan compares how far the wall clock moved since the previous plan in this
 process with the monotonic clock. When the wall clock moved more than `slack` further (it jumped
@@ -20,7 +23,7 @@ forward: a wrong NTP step, an RTC reset, a restored VM), removal pauses for 24 h
 clock (`CLOCK_HOLD_KEY` in the settings table, so a restart keeps the pause), with a WARNING in the
 log and a note in the system status. A clock that goes back needs nothing: cutoffs only move back.
 A jump while the app was not running cannot be told from the time it was off; the newest-data rule
-above is what protects that case (the newest day the stream recorded is always kept).
+above is what protects that case (N days back from the newest data the stream recorded are kept).
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from openspan03.domain.retention import (
     clamp_days,
     hold_active,
     in_grace,
+    newest_cap,
     removal_cutoff,
     retention_cutoff,
 )
@@ -119,12 +123,18 @@ class RetentionPlanner:
                 continue
             target = retention_cutoff(days, now)
             remove = removal_cutoff(days, s.retention_held_days, s.retention_hold_until, now)
-            cap = newest.get(s.id)
-            if cap is not None:
-                cap -= NEWEST_KEPT
+            cap = newest_cap(newest.get(s.id), days)
+            if cap is None:  # no data at all: nothing to remove
+                target = remove = None
+            else:
+                # never within N days of the stream's newest data, nor within 24 h of now
+                cap = min(cap, now - NEWEST_KEPT)
                 target = min(target, cap) if target is not None else None
                 remove = min(remove, cap) if remove is not None else None
-            if hold is not None:
+            if hold is not None or out.install_dry:
+                # paused after a clock jump, or only counting (the grace period after the upgrade,
+                # the dry-run setting): nothing at all goes, decisions included, and no run's mark
+                # (where its kept history starts) moves
                 remove = None
             held = hold_active(s.retention_hold_until, now)
             trim = None if out.install_dry else remove
