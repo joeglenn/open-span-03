@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     disk_pass_max_gb: float = Field(default=10.0, gt=0)
     disk_check_s: float = Field(default=30.0, gt=0)  # between looks at the disk
     disk_age_pass_s: float = Field(default=3600.0, gt=0)  # between passes of each stream's retention_days
+    # Retention on live runs (docs/operations.md, "Retention"): for this many hours after this
+    # version first runs, the new kinds of removal (events, localizations, kept frames and scene
+    # notes of a stream's `retention_days`) only log what they would remove; 0: no grace.
+    retention_grace_hours: float = Field(default=24.0, ge=0)
+    # Always only log what retention would remove from events, localizations, frames and notes.
+    retention_dry_run: bool = False
     # Evidence thresholds of memory search: a hit is evidence when this share of the
     # query's words is in the note, or a vector is within this cosine distance.
     memory_min_text_coverage: float = Field(default=0.5, ge=0, le=1)

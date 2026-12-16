@@ -28,11 +28,14 @@ from openspan03.api.schemas import (
     PerceptionModelOut,
     PerceptionOut,
     ReadyOut,
+    RetentionPassOut,
     StorageAgeOut,
     StorageEmergencyOut,
     StorageNoteOut,
     StorageOut,
+    StorageUsageOut,
     StreamShare,
+    StreamStorageOut,
     SystemStatusOut,
 )
 from openspan03.domain.frame_side import FRAME_SIDE_STEPS
@@ -40,7 +43,9 @@ from openspan03.metrics import render
 from openspan03.ports.repositories import Store
 from openspan03.services.inference_scheduler import EndpointUsage
 from openspan03.services.memory_backfill import VectorBackfill
+from openspan03.services.retention import MemoryMaintenance
 from openspan03.services.storage_health import StorageHealth
+from openspan03.services.storage_usage import StorageUsage
 from openspan03.services.stream_manager import StreamManager
 from openspan03.services.stream_runtime import FAST, HIGH_DETAIL, TERMINAL
 
@@ -318,6 +323,54 @@ async def _storage(request: Request) -> StorageOut | None:
             enabled=snap.emergency_enabled, last_resort=snap.last_resort, **asdict(snap.emergency)
         ),
         age=StorageAgeOut(**asdict(snap.age)),
+        usage=_usage(request),
+        retention=_retention(request),
+    )
+
+
+def _usage(request: Request) -> StorageUsageOut | None:
+    usage: StorageUsage | None = getattr(request.app.state, "storage_usage", None)
+    snap = None if usage is None else usage.snapshot
+    if snap is None:
+        return None
+    return StorageUsageOut(
+        as_of=snap.as_of,
+        took_s=snap.took_s,
+        frames_bytes=snap.frames_bytes,
+        unattributed_frames_bytes=snap.unattributed_frames_bytes,
+        database_bytes=snap.database_bytes,
+        streams=[
+            StreamStorageOut(
+                stream_id=s.stream_id,
+                name=s.name,
+                retention_days=s.retention_days,
+                frames_bytes=s.frames_bytes,
+                frame_files=s.frame_files,
+                database_bytes=s.database_bytes,
+                total_bytes=s.total_bytes,
+                per_day_bytes=s.per_day_bytes,
+                measured_hours=s.measured_hours,
+                oldest_at=s.oldest_at,
+            )
+            for s in snap.streams
+        ],
+    )
+
+
+def _retention(request: Request) -> RetentionPassOut | None:
+    maintenance: MemoryMaintenance | None = getattr(request.app.state, "memory_maintenance", None)
+    if maintenance is None:
+        return None
+    stats = maintenance.retention_stats
+    return RetentionPassOut(
+        passes=stats.passes,
+        dry_run=stats.dry_run,
+        grace_until=stats.grace_until,
+        removed=dict(stats.removed),
+        would_remove=dict(stats.would_remove),
+        backlog=stats.backlog,
+        last_at=stats.last_at,
+        last=list(stats.last),
     )
 
 

@@ -35,7 +35,7 @@ from pathlib import Path
 
 from openspan03.clock import Clock, SystemClock
 from openspan03.errors import NotFound, ValidationFailed
-from openspan03.ports.storage import frame_key
+from openspan03.ports.storage import RunFiles, frame_key
 
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _KEY = re.compile(r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]{0,63})/(?P<t>\d{12})\.jpg")
@@ -305,6 +305,11 @@ class DiskFrameStore:
             frozenset(skip_runs),
         )
 
+    async def usage(self, *, since: float) -> dict[str, RunFiles]:
+        """Bytes and files per run, and the bytes of kept frames written since `since` (clock
+        seconds), from one walk of the directory in a worker thread (the disk-use figures)."""
+        return await self._run(self._usage, since)
+
     async def remove_files(self, files: Sequence[FrameFile]) -> int:
         """Delete these frame files (retention); returns the bytes freed. A file that is
         gone already counts as nothing; emptied directories are removed."""
@@ -342,6 +347,34 @@ class DiskFrameStore:
                     )
         found.sort(key=lambda f: (f.mtime, f.key))
         return found
+
+    def _usage(self, since: float) -> dict[str, RunFiles]:
+        out: dict[str, RunFiles] = {}
+        for run_dir in self._root.iterdir():
+            run_id = run_dir.name
+            if not run_dir.is_dir() or not _RUN_ID.fullmatch(run_id):
+                continue
+            size = files = recent = 0
+            oldest: float | None = None
+            for area in (_RING, _PINNED):
+                try:
+                    entries = list(os.scandir(run_dir / area))
+                except FileNotFoundError:
+                    continue
+                for entry in entries:
+                    if _FRAME_NAME.fullmatch(entry.name) is None:
+                        continue
+                    try:
+                        st = entry.stat()
+                    except FileNotFoundError:
+                        continue
+                    size += st.st_size
+                    files += 1
+                    oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
+                    if area == _PINNED and st.st_mtime >= since:
+                        recent += st.st_size
+            out[run_id] = RunFiles(size, files, recent, oldest)
+        return out
 
     def _remove_files(self, files: tuple[FrameFile, ...]) -> int:
         freed = 0

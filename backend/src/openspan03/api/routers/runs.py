@@ -98,10 +98,14 @@ async def list_runs(stream_id: str, store: AppStore, streams: Streams) -> list[R
     async with store.unit_of_work() as uow:
         stream = await load_stream(uow, stream_id)
         runs = await uow.runs.list_for_stream(stream_id)
+        trims = await uow.runs.trims([r.id for r in runs])
     runtime = streams.runtime(stream_id)
     if runtime is not None and not runtime.done and all(r.id != runtime.run_id for r in runs):
         runs.insert(0, runtime.run)  # just started: its row is not written yet
-    return [RunOut.of(r, active=is_active(streams, r), source_kind=stream.kind) for r in runs]
+    return [
+        RunOut.of(r, active=is_active(streams, r), source_kind=stream.kind, trim=trims.get(r.id))
+        for r in runs
+    ]
 
 
 @router.get("/runs/{run_id}", response_model=RunOut, responses=problem_responses(404))
@@ -109,10 +113,13 @@ async def get_run(run_id: str, store: AppStore, streams: Streams) -> RunOut:
     async with store.unit_of_work() as uow:
         run = await load_run(uow, run_id, streams)
         stream = await uow.streams.get(run.stream_id)
+        trim = (await uow.runs.trims([run.id])).get(run.id)
     runtime = streams.runtime(run.stream_id)
     if runtime is not None and runtime.run_id == run.id and not runtime.done:
         run = run.model_copy(update={"stats": runtime.stats.as_dict()})  # fresher than the stored row
-    return RunOut.of(run, active=is_active(streams, run), source_kind=stream.kind if stream else None)
+    return RunOut.of(
+        run, active=is_active(streams, run), source_kind=stream.kind if stream else None, trim=trim
+    )
 
 
 def _series_of_rows(rows: Sequence[Decision], order: dict[str, int]) -> list[DecisionSeries]:

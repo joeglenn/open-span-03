@@ -1,0 +1,464 @@
+"""Contract suite for retention on live runs (ports.retention, services.retention step 4,
+services.frame_retention's repair, services.storage_usage).
+
+Subclass RetentionContract and provide an `env` fixture (a RetentionEnv on an empty database):
+the in-memory fake runs it in tests/contract, PostgreSQL in tests/integration. Both run the same
+generated history: three streams with different settings (one keeps everything), each with a run
+that ended and a run that is still live, hourly decisions, heatmaps, events (standing, rejected,
+alerts), kept frames with files on disk. After every pass at several clocks the suite checks:
+
+- safety: nothing inside a stream's window is gone, nothing of the stream without a retention is
+  touched (rows and the files of its runs, byte for byte), the newest standing event of each ask
+  and every event still going on are kept, and so are the frames kept events point to;
+- liveness: everything older than the window that is not protected is gone once the passes have
+  caught up, rows and files.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from openspan03.adapters.eventbus.memory import InMemoryEventBus
+from openspan03.adapters.storage.disk_frames import DiskFrameStore
+from openspan03.domain.memory import RetentionPolicy
+from openspan03.domain.models import Decision, Event, EventKind, FrameRecord, Localization, Run, Stream, new_id
+from openspan03.domain.retention import GRACE_SETTING_KEY, retention_cutoff
+from openspan03.ports.memory import MemoryRepository
+from openspan03.ports.repositories import Store
+from openspan03.ports.retention import RetentionRepository
+from openspan03.ports.storage import frame_key
+from openspan03.services.frame_retention import FrameRetention
+from openspan03.services.memory import MemoryDeps
+from openspan03.services.retention import MaintenanceConfig, MaintenanceReport, MemoryMaintenance
+from openspan03.services.storage_health import StorageHealth
+from tests.contract.suites.repositories import ask, decision, run, stream
+
+T0 = datetime(2026, 5, 27, 0, 0, tzinfo=UTC)  # the history spans the May/June partition boundary
+HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
+ENDED_HOURS = 36  # the first run of each stream: T0 .. T0+36 h, then it ended
+LIVE_START = T0 + 2 * DAY  # the second run starts two days in and is still live
+NOW = T0 + 8 * DAY
+
+
+class SetClock:
+    """A clock the test sets (the generator writes several streams' histories one after the
+    other, so its time goes back and forth); sleep returns at once."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def set(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
+    def monotonic(self) -> float:
+        return self.at.timestamp()
+
+    async def sleep(self, seconds: float) -> None:
+        return None
+
+
+@dataclass
+class RetentionEnv:
+    store: Store
+    memory: MemoryRepository
+    retention: RetentionRepository
+    ensure_partitions: Callable[[datetime, int], Awaitable[None]]
+    root: Path
+
+
+@dataclass
+class Row:
+    kind: str  # decisions, events, localizations, frames
+    key: Any
+    run_id: str
+    wall: datetime  # when it happened (an event: when it ended, or started if it has no end)
+    protected: bool = False  # never removed whatever its age
+
+
+@dataclass
+class StreamWorld:
+    stream: Stream
+    runs: list[Run]
+    rows: list[Row] = field(default_factory=list)
+    keep_events: set[str] = field(default_factory=set)
+
+
+class World:
+    """The generated history and the job under test."""
+
+    def __init__(self, env: RetentionEnv, settings: dict[str, int | None], **cfg: Any) -> None:
+        self.env = env
+        self.settings = settings
+        self.clock = SetClock(T0)
+        self.frames = DiskFrameStore(env.root, clock=self.clock)
+        self.deps = MemoryDeps(
+            repo=env.memory,
+            bus=InMemoryEventBus(),
+            frame_store=self.frames,
+            clock=self.clock,
+            store=env.store,
+        )
+        config = {"trim_pause_s": 0.0, "grace_hours": 0.0} | cfg
+        self.job = MemoryMaintenance(
+            self.deps,
+            MaintenanceConfig(policy=RetentionPolicy(note_days=30), **config),
+            retention=env.retention,
+        )
+        self.streams: dict[str, StreamWorld] = {}
+        self.frame_paths: dict[str, str] = {}  # every frame row ever written: id -> key
+        self.event_of_frame: dict[str, str] = {}  # frame id -> the event that used it
+
+    async def build(self) -> None:
+        await self.env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        for name, days in self.settings.items():
+            await self._stream(name, days)
+
+    async def _stream(self, name: str, days: int | None) -> None:
+        s = stream(name=name, retention_days=days, created_at=T0)
+        ended = run(s.id, started_at=T0, ended_at=T0 + ENDED_HOURS * HOUR)
+        live = run(s.id, started_at=LIVE_START)
+        door, latch, other = ask(s.id, position=0), ask(s.id, position=1), ask(s.id, position=2)
+        async with self.env.store.unit_of_work() as u:
+            await u.streams.add(s)
+            for a in (door, latch, other):
+                await u.asks.add(a)
+            await u.runs.add(ended)
+            await u.runs.add(live)
+            await u.commit()
+        world = StreamWorld(s, [ended, live])
+        self.streams[name] = world
+        await self._run(world, ended, door.id, other.id, ENDED_HOURS, latch_ask=latch.id)
+        hours = int((NOW - LIVE_START) / HOUR)
+        await self._run(world, live, door.id, other.id, hours, latch_ask=None)
+
+    async def _run(
+        self, w: StreamWorld, r: Run, door: str, other: str, hours: int, *, latch_ask: str | None
+    ) -> None:
+        decisions: list[Decision] = []
+        events: list[Event] = []
+        locs: list[Localization] = []
+        frames: list[FrameRecord] = []
+        previous: Event | None = None
+        for h in range(hours):
+            t = h * 3_600_000
+            at = r.started_at + h * HOUR
+            for ask_id in (door, other):
+                decisions.append(decision(r.id, ask_id, t, wall_time=at))
+                w.rows.append(Row("decisions", (r.id, ask_id, t), r.id, at))
+            loc = Localization(id=new_id(), run_id=r.id, ask_id=door, t_media_ms=t, w=2, h=2, grid=b"\x00\x01\x02\x03")
+            locs.append(loc)
+            w.rows.append(Row("localizations", loc.id, r.id, at))
+            if h % 6 == 0:  # a standing change of the door ask, with its picture
+                frame = await self._frame(r.id, t, at)
+                frames.append(frame)
+                event = Event(
+                    id=new_id(),
+                    run_id=r.id,
+                    ask_id=door,
+                    kind=EventKind.STATE_CHANGE,
+                    from_state="off" if h % 12 == 0 else "on",
+                    to_state="on" if h % 12 == 0 else "off",
+                    start_ms=t,
+                    frame_id=frame.id,
+                )
+                if previous is not None:
+                    closed = previous.model_copy(update={"end_ms": t})
+                    events[events.index(previous)] = closed
+                    self._replace(w, previous.id, at)
+                events.append(event)
+                previous = event
+                w.rows.append(Row("events", event.id, r.id, at, protected=True))  # open until closed
+                w.rows.append(Row("frames", frame.id, r.id, at))
+            if h % 6 == 3:  # a change the deep model rejected, and an alert: both have no end
+                for kind, confirmed in ((EventKind.STATE_CHANGE, False), (EventKind.ALERT, None)):
+                    e = Event(
+                        id=new_id(),
+                        run_id=r.id,
+                        ask_id=door,
+                        kind=kind,
+                        from_state="off",
+                        to_state="on",
+                        start_ms=t,
+                        confirmed=confirmed,
+                    )
+                    events.append(e)
+                    w.rows.append(Row("events", e.id, r.id, at))
+            if h % 4 == 1:  # a kept frame nothing points to any more (its note went)
+                frame = await self._frame(r.id, t, at)
+                frames.append(frame)
+                w.rows.append(Row("frames", frame.id, r.id, at))
+            if latch_ask is not None and h == 1:  # the only event of a latched ask: kept forever
+                latch = Event(
+                    id=new_id(),
+                    run_id=r.id,
+                    ask_id=latch_ask,
+                    kind=EventKind.STATE_CHANGE,
+                    from_state="off",
+                    to_state="on",
+                    start_ms=t,
+                    end_ms=t,
+                )
+                events.append(latch)
+                w.rows.append(Row("events", latch.id, r.id, at, protected=True))
+                w.keep_events.add(latch.id)
+        if previous is not None:
+            if r.ended_at is None:
+                w.keep_events.add(previous.id)  # the newest standing event of the door ask
+            else:  # the ended run's last door event has no end: it lasted until the run ended
+                self._replace(w, previous.id, r.ended_at)
+        async with self.env.store.unit_of_work() as u:
+            await u.decisions.add_many(decisions)
+            for e in events:
+                await u.events.put(e)
+            for f in frames:
+                await u.frames.put(f)
+            for x in locs:
+                await u.localizations.add(x)
+            await u.commit()
+        for f in frames:
+            self.frame_paths[f.id] = f.path
+        for e in events:
+            if e.frame_id:
+                self.event_of_frame[e.frame_id] = e.id
+
+    def _replace(self, w: StreamWorld, event_id: str, end: datetime) -> None:
+        for row in w.rows:
+            if row.kind == "events" and row.key == event_id:
+                row.wall, row.protected = end, False
+
+    async def _frame(self, run_id: str, t: int, at: datetime) -> FrameRecord:
+        self.clock.set(at)
+        key = await self.frames.put(run_id, t, b"jpeg-" + run_id.encode() + str(t).encode())
+        await self.frames.pin(key)
+        return FrameRecord(id=new_id(), run_id=run_id, t_media_ms=t, wall_time=at, path=key)
+
+    # --- what exists now ------------------------------------------------------------------
+
+    async def existing(self) -> dict[str, set[Any]]:
+        out: dict[str, set[Any]] = {"decisions": set(), "events": set(), "localizations": set(), "frames": set()}
+        async with self.env.store.unit_of_work() as u:
+            for w in self.streams.values():
+                for r in w.runs:
+                    out["decisions"] |= {
+                        (d.run_id, d.ask_id, d.t_media_ms)
+                        for d in await u.decisions.in_range(r.id, ask_id=None, start_ms=0, end_ms=None)
+                    }
+                    out["events"] |= {e.id for e in await u.events.list_for_run(r.id)}
+                    out["localizations"] |= {
+                        x.id for x in await u.localizations.list_for_run(r.id, ask_id=None, start_ms=0, end_ms=None)
+                    }
+                    out["frames"] |= {f.id for f in await u.frames.list_for_run(r.id)}
+        return out
+
+    def files(self, run_ids: set[str]) -> str:
+        """A checksum of the frame files of these runs: names, sizes and contents."""
+        digest = hashlib.sha256()
+        for path in sorted(self.env.root.rglob("*.jpg")):
+            if path.relative_to(self.env.root).parts[0] in run_ids:
+                digest.update(str(path.relative_to(self.env.root)).encode())
+                digest.update(path.read_bytes())
+        return digest.hexdigest()
+
+    def file_keys(self) -> set[str]:
+        return {f"{p.parent.parent.name}/{p.name}" for p in self.env.root.rglob("*.jpg")}
+
+    async def passes(self, at: datetime, *, limit: int = 50) -> list[MaintenanceReport]:
+        self.clock.set(at)
+        out = []
+        for _ in range(limit):
+            report = await self.job.run_once()
+            out.append(report)
+            if report.complete:
+                return out
+        raise AssertionError("retention did not catch up")
+
+    async def check(self, at: datetime, before: dict[str, set[Any]], untouched: dict[str, str]) -> None:
+        """Safety and liveness of every stream at `at` (after the passes caught up)."""
+        now = await self.existing()
+        files = self.file_keys()
+        for name, w in self.streams.items():
+            days = self.settings[name]
+            if days is None:
+                for kind in now:
+                    mine = {row.key for row in w.rows if row.kind == kind}
+                    assert mine & before[kind] == mine & now[kind], f"{name}: {kind} of a stream without retention"
+                assert self.files({r.id for r in w.runs}) == untouched[name], f"{name}: files of a stream without retention"
+                continue
+            cutoff = retention_cutoff(days, at)
+            assert cutoff is not None
+            for row in w.rows:
+                present = row.key in now[row.kind]
+                used = row.kind == "frames" and self.event_of_frame.get(row.key) in now["events"]
+                if row.wall >= cutoff or row.protected or row.key in w.keep_events or used:
+                    assert present, f"{name}: {row.kind} {row.key} at {row.wall} is inside the window or kept"
+                elif row.wall < cutoff - HOUR:  # one hour: the mark is the last decision before the cutoff
+                    assert not present, f"{name}: {row.kind} {row.key} at {row.wall} is past {cutoff}, still there"
+                if row.kind == "frames":
+                    key = self.frame_paths[row.key]
+                    assert (key in files) == present, f"{name}: frame row and file disagree ({key})"
+
+
+SETTINGS = [
+    {"short": 2, "long": 5, "forever": None},
+    {"short": 1, "long": 3, "forever": None},
+    {"a": 6, "b": 1, "forever": None},
+]
+
+
+async def make_world(env: RetentionEnv, settings: dict[str, int | None], **cfg: Any) -> tuple[World, dict[str, set[Any]], dict[str, str]]:
+    w = World(env, settings, **cfg)
+    await w.build()
+    before = await w.existing()
+    untouched = {name: w.files({r.id for r in sw.runs}) for name, sw in w.streams.items() if settings[name] is None}
+    return w, before, untouched
+
+
+class RetentionContract:
+    @pytest.mark.parametrize("settings", SETTINGS, ids=["2-5-none", "1-3-none", "6-1-none"])
+    async def test_live_and_ended_runs_trimmed_only_outside_the_window(
+        self, env: RetentionEnv, settings: dict[str, int | None]
+    ) -> None:
+        w, before, untouched = await make_world(env, settings)
+        for at in (NOW, NOW + 5 * HOUR, NOW + DAY):  # several clocks: the window moves on
+            await w.passes(at)
+            await w.check(at, before, untouched)
+
+    async def test_marks_are_where_the_kept_history_starts(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 2, "forever": None})
+        await w.passes(NOW)
+        live = w.streams["short"].runs[1]
+        marks = await env.retention.run_trims([live.id, w.streams["forever"].runs[1].id])
+        assert set(marks) == {live.id}  # the stream without retention has no mark
+        cutoff = NOW - 2 * DAY
+        mark = marks[live.id]
+        assert mark.trimmed_to_at < cutoff <= mark.trimmed_to_at + HOUR
+        assert mark.trimmed_to_ms == int((mark.trimmed_to_at - live.started_at) / timedelta(milliseconds=1))
+        async with env.store.unit_of_work() as u:
+            assert (await u.runs.trims([live.id]))[live.id] == mark
+        again = await w.passes(NOW)  # idempotent: a second pass at the same clock removes nothing
+        assert all(not t.total for r in again for t in r.trims)
+
+    async def test_dry_run_counts_what_a_pass_removes_and_changes_nothing(self, env: RetentionEnv) -> None:
+        w, before, _ = await make_world(env, {"short": 2, "forever": None}, grace_hours=24.0)
+        await w.passes(NOW)  # first run of this version: the grace period starts now
+        dry = w.job.retention_stats
+        assert dry.dry_run and dry.grace_until == NOW + DAY
+        assert dry.would_remove["events"] > 0 and dry.would_remove["localizations"] > 0
+        assert dry.would_remove["frames"] > 0
+        after = await w.existing()
+        for kind in ("events", "localizations", "frames"):
+            assert after[kind] == before[kind], kind
+        async with env.store.unit_of_work() as u:
+            assert await u.settings.get(GRACE_SETTING_KEY) == NOW.isoformat()
+        # The same history one grace period later: the real pass removes what the dry one counted
+        # (the window moved on by a day, so at least that much).
+        reports = await w.passes(NOW + DAY + HOUR)
+        removed: dict[str, int] = {}
+        for r in reports:
+            for t in r.trims:
+                for kind, n in t.removed.items():
+                    removed[kind] = removed.get(kind, 0) + n
+        assert not w.job.retention_stats.dry_run
+        for kind in ("events", "localizations", "frames"):
+            assert removed[kind] >= dry.would_remove[kind], kind
+
+    async def test_dry_run_setting_never_removes(self, env: RetentionEnv) -> None:
+        w, before, _ = await make_world(env, {"short": 1}, dry_run=True)
+        await w.passes(NOW + 3 * DAY)
+        after = await w.existing()
+        for kind in ("events", "localizations", "frames"):
+            assert after[kind] == before[kind], kind
+        assert w.job.retention_stats.would_remove
+
+    async def test_batches_are_bounded_and_later_passes_go_on(self, env: RetentionEnv) -> None:
+        w, before, untouched = await make_world(env, {"short": 1, "forever": None}, trim_batch=7, trim_max_batches=2)
+        w.clock.set(NOW)
+        first = await w.job.run_once()
+        trim = next(t for t in first.trims if t.stream_id == w.streams["short"].stream.id)
+        assert trim.more and not first.complete
+        per_run = len(w.streams["short"].runs)
+        assert trim.removed["localizations"] <= 7 * 2 * per_run
+        assert trim.removed["frames"] <= 7 * 2
+        await w.passes(NOW, limit=200)
+        await w.check(NOW, before, untouched)
+
+    async def test_crash_between_rows_and_files_is_repaired_by_the_age_pass(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 2, "forever": None})
+        await w.passes(NOW)
+        s = w.streams["short"].stream.id
+        w.clock.set(NOW + 3 * DAY)
+        # A pass that died after removing frame rows, before their files: the mark moves with the
+        # decisions, the rows go, the files stay.
+        await env.memory.delete_decisions(s, before=NOW + DAY, limit=100_000)
+        leftover = await env.retention.trim_frames(s, before=NOW + DAY, limit=100_000)
+        assert leftover.count > 0
+        keys = {key for _, key in leftover.files}
+        assert keys and keys <= w.file_keys()
+        forever = w.files({r.id for r in w.streams["forever"].runs})
+        health = StorageHealth(w.frames, w.clock, env.root)
+        repair = FrameRetention(w.frames, env.memory, health, w.clock, retention=env.retention)
+        await repair.age_pass()
+        assert not (keys & w.file_keys())  # the leftovers are gone ...
+        assert w.files({r.id for r in w.streams["forever"].runs}) == forever  # ... nothing else of others
+        rows = await w.existing()
+        files = w.file_keys()
+        for frame_id in rows["frames"]:  # and no row lost its file
+            assert w.frame_paths[frame_id] in files
+
+    async def test_a_partition_drop_moves_the_marks(self, env: RetentionEnv) -> None:
+        w, before, untouched = await make_world(env, {"a": 2, "b": 3})  # every stream has a retention
+        reports = await w.passes(NOW)
+        assert "decisions_y2026m05" in [p for r in reports for p in r.partitions_dropped]
+        await w.check(NOW, before, untouched)
+        ended = [sw.runs[0].id for sw in w.streams.values()]
+        marks = await env.retention.run_trims(ended)
+        assert set(marks) == set(ended)  # the ended runs' decisions went with the partition
+
+    async def test_a_raised_retention_stops_trimming_until_the_new_window_passes(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 1})
+        await w.passes(NOW - 3 * DAY)
+        sw = w.streams["short"]
+        async with env.store.unit_of_work() as u:
+            await u.streams.update(sw.stream.model_copy(update={"retention_days": 30}))
+            await u.commit()
+        held = await w.existing()
+        await w.passes(NOW)
+        assert await w.existing() == held  # the marks are newer than the 30-day cutoff: nothing goes
+
+    async def test_frames_scan_gives_a_mark_to_runs_trimmed_before_marks_existed(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 2})
+        live = w.streams["short"].runs[1]
+        moved = await env.retention.advance_trims_from_frames(w.streams["short"].stream.id, before=NOW - 2 * DAY)
+        assert moved == 2
+        mark = (await env.retention.run_trims([live.id]))[live.id]
+        assert mark.trimmed_to_at < NOW - 2 * DAY
+        assert mark.trimmed_to_at >= NOW - 2 * DAY - 6 * HOUR  # the newest kept frame before the cutoff
+        again = await env.retention.advance_trims_from_frames(w.streams["short"].stream.id, before=NOW - 2 * DAY)
+        assert again == 0  # never back, and no move without a newer frame
+
+    async def test_wrong_stream_or_inside_window_deletes_nothing(self, env: RetentionEnv) -> None:
+        """Each statement called with another stream's id, or with a cutoff before all the data,
+        removes nothing: the scope is in the statement, not only in the caller."""
+        w, _, _ = await make_world(env, {"short": 2, "forever": None})
+        await w.passes(NOW)
+        snap = await w.existing()
+        short, forever = w.streams["short"], w.streams["forever"]
+        far = NOW + 100 * DAY
+        for r in await env.retention.trim_runs(short.stream.id, before=far):
+            assert (await env.retention.trim_events(forever.stream.id, r, before=far, keep=[], limit=10_000)).count == 0
+            assert (await env.retention.trim_localizations(forever.stream.id, r, before=far, limit=10_000)).count == 0
+        assert await env.retention.trim_runs(short.stream.id, before=T0) == []
+        assert (await env.retention.trim_frames(short.stream.id, before=T0, limit=10_000)).count == 0
+        assert (await env.memory.expire_scene_notes(T0, limit=10_000, stream_id=short.stream.id)).deleted == 0
+        assert await w.existing() == snap

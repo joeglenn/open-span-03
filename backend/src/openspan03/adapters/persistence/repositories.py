@@ -64,6 +64,7 @@ from openspan03.domain.models import (
     User,
     Webhook,
 )
+from openspan03.domain.retention import RunTrim
 from openspan03.errors import Conflict, DatabaseUnavailable, NotFound
 from openspan03.ports.repositories import (
     ApiTokenRepository,
@@ -331,6 +332,13 @@ class SqlRuns(_Repo):
 
     async def delete(self, run_id: str) -> None:
         await self._write_one(delete(t.runs).where(t.runs.c.id == run_id), f"run {run_id}")
+
+    async def trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]:
+        if not run_ids:
+            return {}
+        c = t.run_trims.c
+        rows = await self._rows(select(t.run_trims).where(c.run_id.in_(list(run_ids))))
+        return {r["run_id"]: RunTrim(r["run_id"], int(r["trimmed_to_ms"]), r["trimmed_to_at"]) for r in rows}
 
 
 class SqlDecisions(_Repo):

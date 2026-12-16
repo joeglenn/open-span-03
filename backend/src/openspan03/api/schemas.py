@@ -28,6 +28,7 @@ from openspan03.domain.models import (
 from openspan03.domain.models import (
     AskBeat as DomainAskBeat,
 )
+from openspan03.domain.retention import RunTrim
 from openspan03.domain.scheduling import LimitedBy
 from openspan03.domain.vocabulary import browser_playable, value_of_state
 from openspan03.services.answers import AskAnswer
@@ -250,6 +251,53 @@ class StorageAgeOut(BaseModel):
     last_at: AwareDatetime | None = None
 
 
+class StreamStorageOut(BaseModel):
+    """One stream's disk use, from the last background refresh (`StorageUsageOut.as_of`)."""
+
+    stream_id: str
+    name: str
+    retention_days: int | None = Field(description="The stream's retention; null: it keeps everything.")
+    frames_bytes: int = Field(description="Its frame files on disk (the recent ring and the kept frames).")
+    frame_files: int
+    database_bytes: int = Field(
+        description="About: its rows of each table times that table's measured average row size."
+    )
+    total_bytes: int
+    per_day_bytes: int | None = Field(
+        description="What it added in the last 24 hours (scaled up when it has less history, from an "
+        "hour on); null: not measured yet."
+    )
+    measured_hours: float | None = Field(description="The hours `per_day_bytes` comes from (24 at most).")
+    oldest_at: AwareDatetime | None = Field(description="Its oldest kept decision or frame.")
+
+
+class StorageUsageOut(BaseModel):
+    """Disk use per stream, refreshed in the background every 30 minutes (docs/operations.md,
+    "Disk use per stream"): the figures are as of `as_of`, not of the request."""
+
+    as_of: AwareDatetime
+    took_s: float = Field(description="How long the refresh took.")
+    frames_bytes: int = Field(description="The whole frame directory.")
+    unattributed_frames_bytes: int = Field(description="Frame files of runs the database no longer has.")
+    database_bytes: int = Field(description="The whole database.")
+    streams: list[StreamStorageOut] = Field(max_length=1000, description="Largest first.")
+
+
+class RetentionPassOut(BaseModel):
+    """Retention of events, localizations, kept frames and scene notes (each stream's
+    `retention_days`) since the app started. While `dry_run` is true (the grace period after an
+    upgrade, or OPENSPAN03_RETENTION_DRY_RUN) passes only count what they would remove."""
+
+    passes: int
+    dry_run: bool
+    grace_until: AwareDatetime | None = None
+    removed: dict[str, int] = Field(description="Rows per kind removed since the start, and `files`.")
+    would_remove: dict[str, int] = Field(description="The last dry pass: rows per kind it would remove.")
+    backlog: bool = Field(description="The last pass stopped at its limits: the next one goes on.")
+    last_at: AwareDatetime | None = None
+    last: list[str] = Field(default_factory=list, max_length=1000, description="One sentence per stream.")
+
+
 class StorageNoteOut(BaseModel):
     """Why the emergency pass is not (or not fully) helping. `disk_full_other_data`: Open-Span-03's own
     frames are too few to reach the high-water mark, something else fills the disk, nothing is
@@ -292,6 +340,10 @@ class StorageOut(BaseModel):
     frames_skipped: int = Field(description="Frames not kept for lack of space since the app started.")
     emergency: StorageEmergencyOut
     age: StorageAgeOut
+    usage: StorageUsageOut | None = Field(
+        default=None, description="Disk use per stream; null until the first refresh (a minute after start)."
+    )
+    retention: RetentionPassOut | None = None
 
 
 class MemoryVectorsOut(BaseModel):
@@ -494,6 +546,15 @@ class StreamStatusOut(BaseModel):
     )
     dropped_rows: int
     head_ms: int = Field(description="Media time of the run's newest beat (0 before the first).")
+    kept_from_ms: int | None = Field(
+        default=None,
+        description="Retention removed this run's history up to this media time (inclusive): its "
+        "decisions, events, heatmaps and frames start after it. Null: nothing removed. Only in "
+        "`GET /streams/{id}/status` (not in lists or WebSocket messages).",
+    )
+    kept_from: AwareDatetime | None = Field(
+        default=None, description="The wall time of `kept_from_ms` (older than the stream's retention)."
+    )
     source_kind: StreamKind | None = Field(
         default=None, description="The stream's kind: file, rtsp, http, push or demo (null if unknown)."
     )
@@ -1041,14 +1102,27 @@ class RunOut(BaseModel):
     source_kind: StreamKind | None = Field(
         description="The stream's kind: file, rtsp, http, push or demo (null if the stream is gone)."
     )
+    kept_from_ms: int | None = Field(
+        default=None,
+        description="Retention (the stream's `retention_days`) removed this run's history up to this "
+        "media time (inclusive), also while the run is live: its decisions, events, heatmaps and "
+        "frames start after it. Null: nothing removed.",
+    )
+    kept_from: AwareDatetime | None = Field(
+        default=None, description="The wall time of `kept_from_ms` (older than the stream's retention)."
+    )
 
     @classmethod
-    def of(cls, run: Run, *, active: bool, source_kind: StreamKind | None = None) -> RunOut:
+    def of(
+        cls, run: Run, *, active: bool, source_kind: StreamKind | None = None, trim: RunTrim | None = None
+    ) -> RunOut:
         return cls(
             **run.model_dump(),
             active=active,
             followable=active and run.mode is RunMode.LIVE,
             source_kind=source_kind,
+            kept_from_ms=trim.trimmed_to_ms if trim else None,
+            kept_from=trim.trimmed_to_at if trim else None,
         )
 
 

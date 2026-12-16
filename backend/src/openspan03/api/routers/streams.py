@@ -173,7 +173,11 @@ async def status_of(store: Store, streams: StreamManager, stream_id: str) -> Str
     async with store.unit_of_work() as uow:
         run = await latest_run(uow, stream_id)
         stream = await uow.streams.get(stream_id)
-    return status_for(streams, stream_id, stream, run)
+        status = status_for(streams, stream_id, stream, run)
+        trim = (await uow.runs.trims([status.run_id])).get(status.run_id) if status.run_id else None
+    if trim is None:
+        return status
+    return status.model_copy(update={"kept_from_ms": trim.trimmed_to_ms, "kept_from": trim.trimmed_to_at})
 
 
 def check_frame_side(value: int | None) -> None:

@@ -7,7 +7,7 @@ from collections.abc import Set
 
 from openspan03.clock import Clock, SystemClock
 from openspan03.errors import NotFound
-from openspan03.ports.storage import frame_key
+from openspan03.ports.storage import RunFiles, frame_key
 
 _KEY = re.compile(r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]{0,63})/\d{12}\.jpg")
 
@@ -35,6 +35,19 @@ class InMemoryFrameStore:
         self._frames.pop(key, None)
         self._written.pop(key, None)
         self.pinned.discard(key)
+
+    async def usage(self, *, since: float) -> dict[str, RunFiles]:
+        out: dict[str, RunFiles] = {}
+        for key, data in self._frames.items():
+            run_id = key.split("/", 1)[0]
+            at = self._written.get(key, 0.0)
+            was = out.get(run_id, RunFiles())
+            recent = len(data) if key in self.pinned and at >= since else 0
+            oldest = at if was.oldest_mtime is None else min(was.oldest_mtime, at)
+            out[run_id] = RunFiles(
+                was.bytes + len(data), was.files + 1, was.recent_pinned_bytes + recent, oldest
+            )
+        return out
 
     async def delete_run(self, run_id: str) -> int:
         keys = [k for k in self._frames if k.startswith(f"{run_id}/")]

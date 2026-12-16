@@ -52,6 +52,14 @@ _PARTITION = re.compile(r"decisions_y(?P<y>\d{4})m(?P<m>\d{2})")
 _WORD = re.compile(r"[a-z0-9]+")
 _ORIGIN = datetime(2000, 1, 1, tzinfo=UTC)  # same alignment as domain.memory.window_floor
 _INDEX_LOCK_KEY = 0x6F73_7034  # "osp4": serialises vector index creation across processes
+# A run's mark (table run_trims, domain.retention) moves forward only.
+UPSERT_MARK = (
+    "INSERT INTO run_trims (run_id, trimmed_to_ms, trimmed_to_at, updated_at) "
+    "SELECT run_id, t_media_ms, wall_time, now() FROM {source} "
+    "ON CONFLICT (run_id) DO UPDATE SET trimmed_to_ms = EXCLUDED.trimmed_to_ms, "
+    "trimmed_to_at = EXCLUDED.trimmed_to_at, updated_at = EXCLUDED.updated_at "
+    "WHERE run_trims.trimmed_to_ms < EXCLUDED.trimmed_to_ms"
+)
 MAX_QUERY_WORDS = 32
 EF_SEARCH = 100
 
@@ -458,32 +466,45 @@ class SqlMemoryRepository:
 
     # --- retention ----------------------------------------------------------------------
 
-    async def expire_scene_notes(self, before: datetime, *, limit: int) -> ExpiredNotes:
+    async def expire_scene_notes(
+        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+    ) -> ExpiredNotes:
         if limit <= 0:
             return ExpiredNotes(deleted=0)
+        doomed = (
+            "SELECT n.id, n.keyframe_id FROM memory_notes n "  # noqa: S608  # constant SQL, values bound
+            "JOIN memory_note_meta m ON m.note_id = n.id "
+            "WHERE m.level = 0 AND m.wall_start < :before "
+            + ("AND m.stream_id = :s AND n.stream_id = :s " if stream_id is not None else "")
+            + "AND EXISTS ("
+            "SELECT 1 FROM memory_note_meta r WHERE r.stream_id = m.stream_id AND r.level = 1 "
+            "AND r.wall_start = date_bin(:span, m.wall_start, :origin)) "
+            "ORDER BY m.wall_start, n.id LIMIT :limit"
+        )
+        params: dict[str, Any] = {
+            "before": before,
+            "span": timedelta(seconds=WINDOW_SECONDS[NoteLevel.TEN_MINUTES]),
+            "origin": _ORIGIN,
+            "limit": limit,
+        }
+        if stream_id is not None:
+            params["s"] = stream_id
+        if dry_run:
+            async with self._tx() as conn:
+                n = await conn.scalar(text(f"SELECT count(*) FROM ({doomed}) d"), params)  # noqa: S608  # constant SQL
+            return ExpiredNotes(deleted=int(n or 0))
         async with self._tx() as conn:
             row = (
                 await conn.execute(
                     text(
-                        "WITH doomed AS ("
-                        "SELECT n.id, n.keyframe_id FROM memory_notes n "
-                        "JOIN memory_note_meta m ON m.note_id = n.id "
-                        "WHERE m.level = 0 AND m.wall_start < :before AND EXISTS ("
-                        "SELECT 1 FROM memory_note_meta r WHERE r.stream_id = m.stream_id AND r.level = 1 "
-                        "AND r.wall_start = date_bin(:span, m.wall_start, :origin)) "
-                        "ORDER BY m.wall_start, n.id LIMIT :limit FOR UPDATE OF n SKIP LOCKED), "
+                        f"WITH doomed AS ({doomed} FOR UPDATE OF n SKIP LOCKED), "  # noqa: S608  # constant SQL
                         "gone AS (DELETE FROM memory_notes n USING doomed d WHERE n.id = d.id "
                         "RETURNING d.keyframe_id) "
                         "SELECT count(*) AS deleted, "
                         "array_agg(DISTINCT keyframe_id) FILTER (WHERE keyframe_id IS NOT NULL) AS frames "
                         "FROM gone"
                     ),
-                    {
-                        "before": before,
-                        "span": timedelta(seconds=WINDOW_SECONDS[NoteLevel.TEN_MINUTES]),
-                        "origin": _ORIGIN,
-                        "limit": limit,
-                    },
+                    params,
                 )
             ).one()
             frames = list(row.frames or [])
@@ -549,24 +570,43 @@ class SqlMemoryRepository:
         partition_bounds(name)  # raises ValueError for anything but a monthly partition name
         async with self._tx() as conn:
             await conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PARTITION_LOCK_KEY})
+            exists = await conn.scalar(text("SELECT to_regclass(:n) IS NOT NULL"), {"n": name})
+            if exists:
+                # The runs' marks move past the rows this drop removes, in the same transaction
+                # (a partition is only dropped when every stream's cutoff is past its upper bound).
+                await conn.execute(
+                    text(
+                        UPSERT_MARK.format(
+                            source=f"(SELECT DISTINCT ON (run_id) run_id, t_media_ms, wall_time FROM {name} "  # noqa: S608  # constant SQL, values bound
+                            "ORDER BY run_id, t_media_ms DESC) top"
+                        )
+                    )
+                )
             await conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
 
     async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
         if limit <= 0:
             return 0
         async with self._tx() as conn:
-            result = await conn.execute(
+            # The newest deleted decision of each run (older than the cutoff) becomes the run's mark
+            # in the same statement: events, localizations and frames up to it may go next
+            # (domain.retention). A pass that stops after this leaves a mark that is never behind.
+            deleted = await conn.scalar(
                 text(
-                    "DELETE FROM decisions d USING ("
-                    "SELECT x.run_id, x.ask_id, x.t_media_ms, x.wall_time FROM decisions x "
+                    "WITH k AS (SELECT x.run_id, x.ask_id, x.t_media_ms, x.wall_time FROM decisions x "  # noqa: S608  # constant SQL, values bound
                     "JOIN runs r ON r.id = x.run_id WHERE r.stream_id = :s AND x.wall_time < :before "
-                    "ORDER BY x.wall_time LIMIT :limit) k "
+                    "ORDER BY x.wall_time LIMIT :limit), "
+                    "gone AS (DELETE FROM decisions d USING k "
                     "WHERE d.run_id = k.run_id AND d.ask_id = k.ask_id AND d.t_media_ms = k.t_media_ms "
-                    "AND d.wall_time = k.wall_time"
+                    "AND d.wall_time = k.wall_time RETURNING d.run_id, d.t_media_ms, d.wall_time), "
+                    "top AS (SELECT DISTINCT ON (run_id) run_id, t_media_ms, wall_time FROM gone "
+                    "ORDER BY run_id, t_media_ms DESC), "
+                    f"marked AS ({UPSERT_MARK.format(source='top')} RETURNING 1) "
+                    "SELECT count(*) FROM gone"
                 ),
                 {"s": stream_id, "before": before, "limit": limit},
             )
-            return max(result.rowcount, 0)
+            return int(deleted or 0)
 
     async def counts(self) -> MemoryCounts:
         async with self._tx() as conn:

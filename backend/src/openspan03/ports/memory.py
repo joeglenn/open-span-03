@@ -155,10 +155,13 @@ class MemoryRepository(Protocol):
         """Frame id -> frame store key, for the frames that exist."""
         ...
 
-    async def expire_scene_notes(self, before: datetime, *, limit: int) -> ExpiredNotes:
+    async def expire_scene_notes(
+        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+    ) -> ExpiredNotes:
         """Delete up to `limit` scene notes older than `before` whose 10-minute window has
-        a rollup. Keyframes no other note or event references are deleted too; their
-        frame store keys come back so the caller unpins (removes) the files."""
+        a rollup (`stream_id`: only that stream's). Keyframes no other note or event references
+        are deleted too; their frame store keys come back so the caller unpins (removes) the
+        files. `dry_run`: count the notes that would go, change nothing."""
         ...
 
     async def referenced_frame_paths(self, paths: Sequence[str]) -> set[str]:
@@ -181,7 +184,9 @@ class MemoryRepository(Protocol):
     async def drop_decision_partition(self, name: str) -> None: ...
 
     async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
-        """Delete up to `limit` decisions of the stream's runs with wall_time < before."""
+        """Delete up to `limit` decisions of the stream's runs with wall_time < before, oldest
+        first; in the same transaction each run's mark (domain.retention) moves up to the newest
+        decision deleted from it. Dropping a partition moves the marks the same way."""
         ...
 
     async def counts(self) -> MemoryCounts: ...

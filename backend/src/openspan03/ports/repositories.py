@@ -40,6 +40,7 @@ from openspan03.domain.models import (
     User,
     Webhook,
 )
+from openspan03.domain.retention import RunTrim
 
 # One row of the cross-stream event feed: the event, its stream id, and when it happened
 # (the run's start plus the event's media time).
@@ -85,6 +86,11 @@ class RunRepository(Protocol):
 
     async def update(self, run: Run) -> None: ...
     async def delete(self, run_id: str) -> None: ...
+
+    async def trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]:
+        """Where each run's kept history starts, for the runs retention has trimmed (table
+        run_trims, domain.retention); runs that keep everything are left out."""
+        ...
 
 
 class DecisionRepository(Protocol):

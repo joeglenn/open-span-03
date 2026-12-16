@@ -14,8 +14,17 @@ Each pass, at `now = clock.now()`:
    means removing it.
 3. Decisions older than each stream's retention: whole monthly partitions are dropped
    when every stream lets go of them; the rest are deleted in batches per stream.
-   Streams without a retention keep decisions forever (and keep partitions).
-4. Rollups are kept forever. The frame ring (L0) has its own bounds (storage.disk_frames).
+   Streams without a retention keep decisions forever (and keep partitions). Each delete
+   moves the run's mark (domain.retention) in the same transaction.
+4. The rest of a stream's history older than its retention, also on a run that is still live
+   (`_trim_streams`, with a RetentionRepository): scene notes (when the stream keeps fewer days
+   than `note_days`), events (never the newest standing one of an ask, never one still going
+   on), localizations, then kept-frame rows nothing points to any more, and last their files.
+   Rows go before files: a pass cut short between the two leaves files without a row, which
+   the frame retention's age pass removes (services.frame_retention); never a row without its
+   file. For `retention_grace_hours` after this version first ran (and always with
+   `retention_dry_run`) this step only logs what it would remove.
+5. Rollups are kept forever. The frame ring (L0) has its own bounds (storage.disk_frames).
 
 Every step works in bounded batches (`batch` rows per statement, `max_batches` per pass)
 and is idempotent: rollup windows are unique, deletes are by condition. A pass that is
@@ -29,7 +38,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from functools import partial
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -49,11 +59,24 @@ from openspan03.domain.memory import (
     window_end,
 )
 from openspan03.domain.models import new_id
+from openspan03.domain.retention import (
+    GRACE_SETTING_KEY,
+    StreamTrimReport,
+    TrimBatch,
+    TrimRun,
+    in_grace,
+    note_cutoff,
+    retention_cutoff,
+)
 from openspan03.errors import InferenceError, NotFound
+from openspan03.ports.retention import RetentionRepository
+from openspan03.ports.storage import parse_frame_key
 from openspan03.services.memory import NOTES_TOPIC, MemoryDeps, notes_topic
 from openspan03.services.stream_runtime import DEEP
 
 _log = logging.getLogger(__name__)
+
+_BatchCall = Callable[[int], Awaitable[TrimBatch]]  # one bounded statement, given its row limit
 
 LEVEL_NAMES = {NoteLevel.TEN_MINUTES: "10 minutes", NoteLevel.HOUR: "hour", NoteLevel.DAY: "day"}
 MAINTENANCE_STREAM = "memory-maintenance"  # the scheduler's queue name for rollup calls
@@ -67,12 +90,26 @@ class MaintenanceConfig:
     max_batches: int = 50  # per step and pass; the next pass carries on
     rollup_timeout_s: float = 120.0
     rollup_max_tokens: int = 300
+    # Retention of events, localizations, frames and notes (step 4): rows per statement, statements
+    # per kind and stream in one pass, and a pause between statements, so a first pass over months
+    # of history spreads over many passes instead of loading the database (about 20000 rows per
+    # kind and stream every 5 minutes at most).
+    trim_batch: int = 1000
+    trim_max_batches: int = 20
+    trim_pause_s: float = 0.05
+    frames_mark_every: int = 12  # passes between marks taken from kept frames (the first pass too)
+    grace_hours: float = 24.0  # after this version first ran, step 4 only reports (0: none)
+    dry_run: bool = False  # step 4 always only reports
 
     def __post_init__(self) -> None:
         if self.batch < 1 or self.max_batches < 1:
             raise ValueError("batch and max_batches must be >= 1")
         if self.interval_s <= 0:
             raise ValueError("interval_s must be positive")
+        if self.trim_batch < 1 or self.trim_max_batches < 1 or self.frames_mark_every < 1:
+            raise ValueError("trim_batch, trim_max_batches and frames_mark_every must be >= 1")
+        if self.trim_pause_s < 0 or self.grace_hours < 0:
+            raise ValueError("trim_pause_s and grace_hours must not be negative")
 
 
 @dataclass(slots=True)
@@ -84,15 +121,39 @@ class MaintenanceReport:
     frames_unpinned: int = 0
     decisions_deleted: int = 0
     partitions_dropped: list[str] = field(default_factory=list)
+    trims: list[StreamTrimReport] = field(default_factory=list)  # step 4, per stream with a retention
     complete: bool = True  # False: a limit cut the pass short; the next pass resumes
 
 
+@dataclass(slots=True)
+class RetentionStats:
+    """What step 4 has done since the app started (system status `storage.retention`)."""
+
+    passes: int = 0
+    removed: dict[str, int] = field(default_factory=dict)  # kind -> rows, plus "files"
+    would_remove: dict[str, int] = field(default_factory=dict)  # the last dry pass, kind -> rows
+    dry_run: bool = False  # the last pass only reported
+    grace_until: datetime | None = None
+    backlog: bool = False  # the last pass stopped at its limits: more is waiting
+    last_at: datetime | None = None
+    last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
+
+
 class MemoryMaintenance:
-    def __init__(self, deps: MemoryDeps, config: MaintenanceConfig | None = None) -> None:
+    def __init__(
+        self,
+        deps: MemoryDeps,
+        config: MaintenanceConfig | None = None,
+        *,
+        retention: RetentionRepository | None = None,
+    ) -> None:
         self._deps = deps
         self.config = config or MaintenanceConfig()
+        self._retention = retention
         self.passes = 0
         self.last: MaintenanceReport | None = None
+        self.retention_stats = RetentionStats()
+        self._since: datetime | None = None  # when this version first ran (the grace period)
 
     async def run(self, *, rounds: int | None = None) -> None:
         """A pass every `interval_s` on the clock, until cancelled (or `rounds` passes).
@@ -111,9 +172,12 @@ class MemoryMaintenance:
     async def run_once(self) -> MaintenanceReport:
         now = self._deps.clock.now()
         report = MaintenanceReport(at=now)
-        if await self._rollups(now, report):
+        rolled_up = await self._rollups(now, report)
+        if rolled_up:
             await self._expire_notes(now, report)
         await self._expire_decisions(now, report)
+        if self._retention is not None:
+            await self._trim_streams(now, report, self._retention, notes=rolled_up)
         self.passes += 1
         self.last = report
         return report
@@ -257,3 +321,167 @@ class MemoryMaintenance:
                     break
             else:
                 report.complete = False
+
+    # --- retention of the rest of a stream's history (step 4) ------------------------------------
+
+    async def _grace_since(self, now: datetime) -> datetime | None:
+        """When this version first ran: read from (or, the first time, written to) the settings
+        table, so a restart does not start the grace period again."""
+        if self._since is not None:
+            return self._since
+        store = self._deps.store
+        if store is None:
+            return None
+        async with store.unit_of_work() as uow:
+            raw = await uow.settings.get(GRACE_SETTING_KEY)
+            if isinstance(raw, str):
+                try:
+                    self._since = datetime.fromisoformat(raw)
+                except ValueError:
+                    self._since = None
+            if self._since is None:
+                self._since = now
+                await uow.settings.set(GRACE_SETTING_KEY, now.isoformat())
+                await uow.commit()
+        return self._since
+
+    async def _trim_streams(
+        self, now: datetime, report: MaintenanceReport, repo: RetentionRepository, *, notes: bool
+    ) -> None:
+        cfg = self.config
+        since = await self._grace_since(now)
+        dry = cfg.dry_run or in_grace(since, cfg.grace_hours, now)
+        stats = self.retention_stats
+        stats.dry_run = dry
+        stats.grace_until = (
+            since + timedelta(hours=cfg.grace_hours) if since and cfg.grace_hours > 0 else None
+        )
+        stats.last, stats.backlog = [], False
+        if dry:
+            stats.would_remove = {}
+        for stream_id, days in await self._deps.repo.stream_retention():
+            cutoff = retention_cutoff(days, now)  # the one cutoff every statement below gets
+            if cutoff is None:
+                continue  # keeps everything: nothing of this stream is ever touched here
+            trim = StreamTrimReport(stream_id, cutoff, dry)
+            await self._trim_stream(now, trim, repo, days=days, notes=notes)
+            report.trims.append(trim)
+            if trim.more:
+                report.complete = False
+                stats.backlog = True
+            target = stats.would_remove if dry else stats.removed
+            for kind, n in trim.removed.items():
+                target[kind] = target.get(kind, 0) + n
+            if trim.files and not dry:
+                stats.removed["files"] = stats.removed.get("files", 0) + trim.files
+            if trim.total:
+                sentence = trim.sentence()
+                stats.last.append(sentence)
+                _log.info("retention: %s", sentence)
+        stats.passes += 1
+        stats.last_at = now
+
+    async def _pause(self) -> None:
+        await asyncio.sleep(self.config.trim_pause_s)  # rate limit: the app keeps answering
+
+    async def _trim_stream(
+        self,
+        now: datetime,
+        trim: StreamTrimReport,
+        repo: RetentionRepository,
+        *,
+        days: int | None,
+        notes: bool,
+    ) -> None:
+        cfg, stream_id, cutoff, dry = self.config, trim.stream_id, trim.cutoff, trim.dry_run
+        if self.passes % cfg.frames_mark_every == 0:
+            await repo.advance_trims_from_frames(stream_id, before=cutoff)
+        cap = cfg.trim_batch * cfg.trim_max_batches  # a dry pass counts up to this, once
+        # Scene notes, when this stream keeps fewer days than memory does (and rollups are done).
+        notes_before = note_cutoff(self.config.policy.note_days, days, now)
+        if notes and notes_before > now - timedelta(days=self.config.policy.note_days):
+            if dry:
+                trim.add(
+                    "notes",
+                    (
+                        await self._deps.repo.expire_scene_notes(
+                            notes_before, limit=cap, stream_id=stream_id, dry_run=True
+                        )
+                    ).deleted,
+                )
+            else:
+                for _ in range(cfg.trim_max_batches):
+                    expired = await self._deps.repo.expire_scene_notes(
+                        notes_before, limit=cfg.trim_batch, stream_id=stream_id
+                    )
+                    trim.add("notes", expired.deleted)
+                    trim.files += await self._remove_files([(None, p) for p in expired.frame_paths])
+                    await self._pause()
+                    if expired.deleted < cfg.trim_batch:
+                        break
+                else:
+                    trim.more = True
+        keep = await repo.keep_events(stream_id)
+        runs = await repo.trim_runs(stream_id, before=cutoff)
+        for run in runs:
+            await self._loop(trim, "events", partial(self._events, repo, stream_id, run, cutoff, keep, dry))
+            await self._loop(
+                trim, "localizations", partial(self._localizations, repo, stream_id, run, cutoff, dry)
+            )
+        # Kept frames last: removing events above may have freed theirs. Rows first, then files.
+        await self._loop(trim, "frames", partial(self._frames, repo, stream_id, cutoff, dry))
+
+    @staticmethod
+    async def _events(
+        repo: RetentionRepository,
+        stream_id: str,
+        run: TrimRun,
+        before: datetime,
+        keep: list[str],
+        dry: bool,
+        limit: int,
+    ) -> TrimBatch:
+        return await repo.trim_events(stream_id, run, before=before, keep=keep, limit=limit, dry_run=dry)
+
+    @staticmethod
+    async def _localizations(
+        repo: RetentionRepository, stream_id: str, run: TrimRun, before: datetime, dry: bool, limit: int
+    ) -> TrimBatch:
+        return await repo.trim_localizations(stream_id, run, before=before, limit=limit, dry_run=dry)
+
+    @staticmethod
+    async def _frames(
+        repo: RetentionRepository, stream_id: str, before: datetime, dry: bool, limit: int
+    ) -> TrimBatch:
+        return await repo.trim_frames(stream_id, before=before, limit=limit, dry_run=dry)
+
+    async def _loop(self, trim: StreamTrimReport, kind: str, batch: _BatchCall) -> None:
+        cfg = self.config
+        if trim.dry_run:
+            trim.add(kind, (await batch(cfg.trim_batch * cfg.trim_max_batches)).count)
+            return
+        for _ in range(cfg.trim_max_batches):
+            done = await batch(cfg.trim_batch)
+            trim.add(kind, done.count)
+            if done.files:
+                trim.files += await self._remove_files(done.files)
+            await self._pause()
+            if done.count < cfg.trim_batch:
+                return
+        trim.more = True
+
+    async def _remove_files(self, files: Sequence[tuple[str | None, str]]) -> int:
+        """Remove frame files whose rows are gone. A key is used only when it is a well-formed
+        frame key (no directory part, no `..`) of the row's own run; the store confines it to
+        its frame directory again."""
+        removed = 0
+        for run_id, key in files:
+            parsed = parse_frame_key(key)
+            if parsed is None or (run_id is not None and parsed[0] != run_id):
+                _log.warning(
+                    "retention: frame key %r of run %s not removed (not a frame key of that run)", key, run_id
+                )
+                continue
+            await self._deps.frame_store.delete(key)
+            removed += 1
+        return removed

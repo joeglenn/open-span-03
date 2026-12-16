@@ -9,6 +9,10 @@ stream with `retention_days` that ended more than that many days ago (a run with
 is left alone): its frames are deleted, except the
 ones an event (so an alert) or a note's keyframe points to, which stay so the event keeps
 its picture. Streams without `retention_days` keep their frames (as they keep their decisions).
+The same pass repairs what a cut-short retention pass on a live run left behind
+(services.retention, step 4): kept frames at or before a run's mark (domain.retention) whose
+`frames` row is gone are removed. The rows go first there, so such a file is never one a reader
+can still reach; a file whose row still exists is left to that pass.
 
 **Emergency pass** (every `check_s`, default 30 s, when free space is under the low-water mark,
 default min(5 %, 20 GB)): delete the oldest stored frames first, until the high-water mark
@@ -41,6 +45,7 @@ from typing import Protocol
 from openspan03.adapters.storage.disk_frames import FrameFile
 from openspan03.clock import Clock
 from openspan03.ports.memory import MemoryRepository
+from openspan03.ports.retention import RetentionRepository
 from openspan03.services.storage_health import (
     OTHER_DATA,
     RECENT_FLOOR,
@@ -89,9 +94,11 @@ class FrameRetention:
         clock: Clock,
         *,
         active_runs: Callable[[], Collection[str]] = lambda: (),
+        retention: RetentionRepository | None = None,
     ) -> None:
         self._files = files
         self._repo = repo
+        self._retention = retention
         self._health = health
         self._clock = clock
         self._active = active_runs
@@ -141,6 +148,8 @@ class FrameRetention:
             files = await self._files.scan(only_runs=[run_id])
             n, size = await self._delete_unreferenced(files)
             deleted, freed = deleted + n, freed + size
+        n, size = await self._repair_marked()
+        deleted, freed = deleted + n, freed + size
         stats = self._health.age
         stats.passes += 1
         stats.runs += len(runs)
@@ -155,6 +164,28 @@ class FrameRetention:
                 human_bytes(freed),
             )
         return deleted
+
+    async def _repair_marked(self) -> tuple[int, int]:
+        """Kept frames at or before their run's mark whose row is gone (a retention pass stopped
+        between removing the rows and the files): removed. Only runs of streams that keep a
+        retention have a mark; a file whose row exists stays (the retention pass decides)."""
+        if self._retention is None:
+            return 0, 0
+        chunk = self._health.config.chunk
+        deleted = freed = 0
+        for run_id, _stream_id, mark in await self._retention.marked_runs():
+            files = [
+                f for f in await self._files.scan(only_runs=[run_id]) if f.pinned and f.t_media_ms <= mark
+            ]
+            for i in range(0, len(files), chunk):
+                part = files[i : i + chunk]
+                rows = await self._retention.existing_frame_keys([f.key for f in part])
+                victims = [f for f in part if f.key not in rows and f.run_id == run_id]
+                freed += await self._files.remove_files(victims)
+                deleted += len(victims)
+        if deleted:
+            _log.info("frame retention: %d leftover frame file(s) of trimmed runs removed", deleted)
+        return deleted, freed
 
     async def _delete_unreferenced(self, files: Sequence[FrameFile]) -> tuple[int, int]:
         chunk = self._health.config.chunk

@@ -23,6 +23,7 @@ from openspan03.domain.memory import (
     window_floor,
 )
 from openspan03.domain.models import Decision, FrameRecord, MemoryNote
+from openspan03.domain.retention import RunTrim
 from openspan03.errors import NotFound
 from openspan03.ports.memory import (
     ExpiredNotes,
@@ -220,7 +221,9 @@ class InMemoryMemoryRepository:
 
     # --- retention ----------------------------------------------------------------------
 
-    async def expire_scene_notes(self, before: datetime, *, limit: int) -> ExpiredNotes:
+    async def expire_scene_notes(
+        self, before: datetime, *, limit: int, stream_id: str | None = None, dry_run: bool = False
+    ) -> ExpiredNotes:
         live = self._live()
         covered = {(n.stream_id, n.wall_start) for n in live if n.level == NoteLevel.TEN_MINUTES}
         doomed = sorted(
@@ -229,10 +232,13 @@ class InMemoryMemoryRepository:
                 for n in live
                 if n.level == NoteLevel.SCENE
                 and n.wall_start < before
+                and (stream_id is None or n.stream_id == stream_id)
                 and (n.stream_id, window_floor(n.wall_start, NoteLevel.TEN_MINUTES)) in covered
             ),
             key=lambda n: (n.wall_start, n.id),
         )[: max(limit, 0)]
+        if dry_run:
+            return ExpiredNotes(deleted=len(doomed))
         for n in doomed:
             self._t["notes"].pop(n.id, None)
             del self._notes[n.id]
@@ -277,11 +283,22 @@ class InMemoryMemoryRepository:
         names = {f"decisions_y{d.wall_time.year:04d}m{d.wall_time.month:02d}" for d in self._decisions()}
         return sorted((name, *partition_bounds(name)) for name in names)
 
+    def _mark(self, gone: Sequence[Decision]) -> None:
+        """Each run's mark moves up to the newest decision removed from it (never back)."""
+        marks = self._t["run_trims"]
+        for d in gone:
+            mark = marks.get(d.run_id)
+            if (mark is None or mark.trimmed_to_ms < d.t_media_ms) and d.run_id in self._t["runs"]:
+                marks[d.run_id] = RunTrim(d.run_id, d.t_media_ms, d.wall_time)
+
     async def drop_decision_partition(self, name: str) -> None:
         lower, upper = partition_bounds(name)
+        gone = []
         for key, d in list(self._t["decisions"].items()):
             if isinstance(d, Decision) and lower <= d.wall_time < upper:
+                gone.append(d)
                 del self._t["decisions"][key]
+        self._mark(gone)
 
     async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int) -> int:
         runs = {r.id for r in self._t["runs"].values() if getattr(r, "stream_id", None) == stream_id}
@@ -293,6 +310,7 @@ class InMemoryMemoryRepository:
             ),
             key=lambda k: self._t["decisions"][k].wall_time,
         )[: max(limit, 0)]
+        self._mark([self._t["decisions"][key] for key in doomed])
         for key in doomed:
             del self._t["decisions"][key]
         return len(doomed)

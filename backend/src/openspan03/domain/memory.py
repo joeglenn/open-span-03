@@ -31,6 +31,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from openspan03.domain.asks import AskSpec, HysteresisAggregate
 from openspan03.domain.model_names import MODEL_NAME
 from openspan03.domain.models import Event, EventKind
+from openspan03.domain.retention import retention_cutoff
 
 if TYPE_CHECKING:
     from openspan03.domain.change import ChangeConfig, ChangeResult
@@ -564,8 +565,8 @@ class RetentionPolicy:
 
 
 def decision_cutoff(retention_days: int | None, now: datetime) -> datetime | None:
-    """Decisions before this go; None: the stream keeps them forever."""
-    return None if retention_days is None else now - timedelta(days=retention_days)
+    """Decisions before this go; None: the stream keeps them forever (domain.retention)."""
+    return retention_cutoff(retention_days, now)
 
 
 def droppable_partitions(

@@ -406,6 +406,19 @@ frame_vectors = Table(
     CheckConstraint("vector_dims(embedding) = dim", name="dim"),
 )
 
+# Retention on live runs (migration 0014): a run's data with media time <= `trimmed_to_ms` may have
+# been removed by its stream's `retention_days`; `trimmed_to_at` is the wall time of that point
+# (always older than the cutoff that removed it). Written in the transaction that deletes the
+# decisions, so it is never behind what is gone. Readers show the run as starting there.
+run_trims = Table(
+    "run_trims",
+    metadata,
+    Column("run_id", Text, ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True),
+    Column("trimmed_to_ms", BigInteger, nullable=False),
+    _ts("trimmed_to_at"),
+    _ts("updated_at"),
+)
+
 # Retention looks up which notes and events still use a keyframe before deleting it.
 Index("ix_memory_notes_keyframe_id", memory_notes.c.keyframe_id)
 Index("ix_events_frame_id", events.c.frame_id)

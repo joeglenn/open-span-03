@@ -36,6 +36,7 @@ from openspan03.domain.models import (
     User,
     Webhook,
 )
+from openspan03.domain.retention import RunTrim
 from openspan03.errors import Conflict, DatabaseUnavailable, NotFound
 from openspan03.ports.repositories import (
     ApiTokenRepository,
@@ -67,6 +68,7 @@ _TABLES = (
     "events",
     "frames",
     "localizations",
+    "run_trims",
     "notes",
     "users",
     "sessions",
@@ -150,7 +152,7 @@ class _Tx:
     # cascades (ON DELETE CASCADE in PostgreSQL)
     def delete_run(self, run_id: str) -> None:
         self.drop("runs", run_id)
-        for table in ("decisions", "events", "frames", "localizations"):
+        for table in ("decisions", "events", "frames", "localizations", "run_trims"):
             self.remove_where(table, lambda row: row.run_id == run_id)
         for key, row in list(self.work["notes"].items()):  # ON DELETE SET NULL
             if row.run_id == run_id:
@@ -320,6 +322,14 @@ class _Runs:
 
     async def delete(self, run_id: str) -> None:
         self._tx.delete_run(run_id)
+
+    async def trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]:
+        out: dict[str, RunTrim] = {}
+        for run_id in run_ids:
+            mark: RunTrim | None = self._tx.get("run_trims", run_id)
+            if mark is not None:
+                out[run_id] = mark
+        return out
 
 
 class _Decisions:

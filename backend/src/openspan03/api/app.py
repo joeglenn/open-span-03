@@ -29,6 +29,8 @@ from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.persistence.memory_fake import InMemoryMemoryRepository
 from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
+from openspan03.adapters.persistence.retention_fake import InMemoryRetentionRepository
+from openspan03.adapters.persistence.retention_repo import SqlRetentionRepository
 from openspan03.adapters.sources.egress import EgressProxy
 from openspan03.adapters.sources.ffmpeg import FfmpegOptions
 from openspan03.adapters.sources.network import NetworkOptions
@@ -72,6 +74,7 @@ from openspan03.ports.memory import ImageEmbedder, MemoryRepository, TextEmbedde
 from openspan03.ports.notify import WebhookSender
 from openspan03.ports.perception import PerceptionClient
 from openspan03.ports.repositories import Store
+from openspan03.ports.retention import RetentionRepository
 from openspan03.ports.storage import FrameStore
 from openspan03.services.alerts import AlertService, DispatcherConfig, WebhookDispatcher
 from openspan03.services.auth import CREDENTIAL_ENDED_TOPIC, AuthService
@@ -92,6 +95,7 @@ from openspan03.services.source_factory import (
     set_default_source_factories,
 )
 from openspan03.services.storage_health import StorageConfig, StorageHealth
+from openspan03.services.storage_usage import StorageUsage
 from openspan03.services.stream_manager import StreamManager, ask_compiler, deep_chat
 from openspan03.services.stream_runtime import TERMINAL, HighDetail, RuntimeConfig, SourceFactory
 from openspan03.services.thumbnails import RequestLimiter, ThumbnailCache
@@ -454,6 +458,7 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
     by age and when space runs low (services/frame_retention.py). Only for the disk frame store."""
     state = app.state
     state.storage = None
+    state.storage_usage = None
     if disk is None:
         return
     settings: Settings = state.settings
@@ -464,12 +469,38 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
     def active_runs() -> set[str]:
         return {s.run_id for s in state.streams.statuses() if s.state not in TERMINAL}
 
+    retention_repo = _retention_repo(state.work_store)
     retention = FrameRetention(
-        disk, _memory_repo(state.work_store), health, state.clock, active_runs=active_runs
+        disk,
+        _memory_repo(state.work_store),
+        health,
+        state.clock,
+        active_runs=active_runs,
+        retention=retention_repo,
     )
     stack.push_async_callback(
         _cancel, asyncio.create_task(retention.run(), name="openspan03-frame-retention")
     )
+
+    def heads() -> dict[str, int]:
+        out: dict[str, int] = {}
+        for s in state.streams.statuses():
+            head = s.stats.get("last_t_media_ms")
+            if isinstance(head, int):
+                out[s.run_id] = head
+        return out
+
+    usage = StorageUsage(retention_repo, state.work_store, state.clock, files=disk, heads=heads)
+    state.storage_usage = usage
+    stack.push_async_callback(_cancel, asyncio.create_task(usage.run(), name="openspan03-storage-usage"))
+
+
+def _retention_repo(store: Store) -> RetentionRepository:
+    if isinstance(store, SqlStore):
+        return SqlRetentionRepository(store.engine)  # the retention job's pool: it waits, never 503s
+    if isinstance(store, InMemoryStore):
+        return InMemoryRetentionRepository(store)
+    raise TypeError(f"no retention repository for {type(store).__name__}")
 
 
 def _memory_repo(store: Store) -> MemoryRepository:
@@ -536,7 +567,10 @@ def _start_memory(
         MaintenanceConfig(
             policy=RetentionPolicy(note_days=settings.memory_note_days),
             interval_s=settings.memory_maintenance_interval_s,
+            grace_hours=settings.retention_grace_hours,
+            dry_run=settings.retention_dry_run,
         ),
+        retention=_retention_repo(state.work_store),
     )
     stack.push_async_callback(memory.aclose)
     backfill = VectorBackfill(
