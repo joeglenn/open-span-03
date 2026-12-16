@@ -18,6 +18,7 @@ from openspan03.adapters.inference.memory_embedders import WordTextEmbedder
 from openspan03.adapters.inference.prompts_memory import ROLLUP_INSTRUCTION
 from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.persistence.memory_fake import InMemoryMemoryRepository
+from openspan03.adapters.persistence.retention_fake import InMemoryRetentionRepository
 from openspan03.adapters.storage.fake import InMemoryFrameStore
 from openspan03.clock import FakeClock
 from openspan03.domain.memory import NoteLevel, RetentionPolicy
@@ -283,3 +284,81 @@ async def test_event_loop_stays_responsive_during_a_rollup_and_retention_pass() 
     # is about 20-30 ms, nearly all of it the in-memory repository's scans).
     assert max(gaps) < 0.1
     assert frame_key(run_id, 0) not in w.frames.pinned
+
+
+# --- the three counting modes and a failing plan (third review S-2, S-5, L-3) ---------------
+
+
+def _with_planner(w: World, retention: Any, **cfg: Any) -> MemoryMaintenance:
+    return MemoryMaintenance(
+        w.deps,
+        MaintenanceConfig(
+            policy=RetentionPolicy(note_days=1), batch=500, max_batches=1000, trim_pause_s=0.0, **cfg
+        ),
+        retention=retention,
+    )
+
+
+async def _old_notes(w: World) -> tuple[str, str]:
+    s, run_id = await seed_stream(w.store, retention_days=1)
+    for minute in range(0, 120, 10):
+        await w.note(s.id, run_id, MONDAY + timedelta(minutes=minute))
+    w.clock.advance(3 * 86400)  # the notes are three days old, past note_days=1
+    return s.id, run_id
+
+
+async def test_the_dry_run_setting_keeps_the_old_scene_notes_too() -> None:
+    """OPENSPAN03_RETENTION_DRY_RUN=true: nothing at all is deleted, the 30-day note rule (here 1
+    day) and its keyframes included; the rollups still run."""
+    w = World()
+    await _old_notes(w)
+    job = _with_planner(w, InMemoryRetentionRepository(w.store), dry_run=True, grace_hours=0.0)
+    report = await job.run_once()
+    assert report.rollups  # the summaries are written
+    assert report.notes_deleted == 0
+    assert (await w.repo.counts()).notes[0] == 12
+    assert len(w.frames.pinned) == 12
+
+
+async def test_the_upgrade_grace_keeps_the_note_rule_of_before() -> None:
+    """During the grace after the upgrade the memory rule runs as it did in 1.1.3 (old scene notes
+    go once rolled up, with their keyframes); retention itself removes nothing."""
+    w = World()
+    s_id, run_id = await _old_notes(w)
+    async with w.store.unit_of_work() as u:
+        q = ask(s_id)
+        await u.asks.add(q)
+        await u.decisions.add_many([decision(run_id, q.id, 0, wall_time=MONDAY)])
+        await u.commit()
+    job = _with_planner(w, InMemoryRetentionRepository(w.store), grace_hours=24.0)
+    report = await job.run_once()
+    assert report.notes_deleted == 12
+    assert report.decisions_deleted == 0  # retention waits: decisions included
+    assert job.retention_stats.dry_run
+
+
+async def test_a_failing_plan_does_not_stop_the_rollups_and_the_note_rule() -> None:
+    w = World()
+    await _old_notes(w)
+    repo = InMemoryRetentionRepository(w.store)
+    newest = repo.newest_data
+
+    async def broken() -> Any:
+        raise RuntimeError("the newest-data lookup timed out")
+
+    repo.newest_data = broken  # type: ignore[method-assign]
+    job = _with_planner(w, repo, grace_hours=0.0)
+    report = await job.run_once()
+    assert report.rollups
+    assert report.notes_deleted == 12
+    assert report.decisions_deleted == 0  # nothing of retention ran
+    assert not report.trims
+    stats = job.retention_stats
+    assert stats.failures == 1
+    assert "timed out" in (stats.last_failure or "")
+    assert stats.last_failure_at == w.clock.now()
+    repo.newest_data = newest  # type: ignore[method-assign]
+    w.clock.advance(300)
+    await job.run_once()
+    assert stats.failures == 0  # a clean pass: the count is per pass
+    assert "timed out" in (stats.last_failure or "")  # the last one is kept, with its time

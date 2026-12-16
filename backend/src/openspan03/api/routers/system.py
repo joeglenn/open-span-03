@@ -380,6 +380,7 @@ def _retention(request: Request) -> RetentionPassOut | None:
         grace_until=stats.grace_until,
         failures=stats.failures,
         last_failure=stats.last_failure,
+        last_failure_at=stats.last_failure_at,
         removed=dict(stats.removed),
         would_remove=dict(stats.would_remove),
         backlog=stats.backlog,

@@ -140,8 +140,9 @@ class RetentionStats:
     backlog: bool = False  # the last pass stopped at its limits: more is waiting
     last_at: datetime | None = None
     last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
-    failures: int = 0  # streams whose retention failed in a pass, since the start (logged)
-    last_failure: str | None = None  # "stream S: <error>" of the newest one
+    failures: int = 0  # streams (or the plan) whose retention failed in the LAST pass (logged)
+    last_failure: str | None = None  # "stream S: <error>" of the newest failure, kept after it
+    last_failure_at: datetime | None = None  # when it happened
 
 
 class MemoryMaintenance:
@@ -188,16 +189,30 @@ class MemoryMaintenance:
             await self._deps.clock.sleep(self.config.interval_s)
 
     async def run_once(self) -> MaintenanceReport:
-        plan = await self._planner.plan() if self._planner is not None else None
+        self.retention_stats.failures = 0  # counted per pass: a fixed failure stops showing
+        plan: RetentionPlan | None = None
+        planned = True
+        if self._planner is not None:
+            try:
+                plan = await self._planner.plan()
+            except Exception as err:  # the rollups and the note rule do not depend on retention
+                planned = False
+                self._failed("(the plan)", err, None)
         # one time for the whole pass: the cutoffs come from the plan's `now`, and every statement
         # checks its cutoff against the same `now` (a later reading would refuse them)
         now = plan.now if plan is not None else self._deps.clock.now()
         report = MaintenanceReport(at=now)
+        if not planned:
+            report.complete = False
         rolled_up = await self._rollups(now, report)
         paused = plan is not None and plan.clock_hold_until is not None
-        if rolled_up and not paused:
+        # The memory rule (scene notes older than `note_days`, once rolled up, with their
+        # keyframes) is older than retention and runs during the upgrade grace as it did before;
+        # OPENSPAN03_RETENTION_DRY_RUN stops it too: with that switch nothing at all is deleted.
+        if rolled_up and not paused and not self.config.dry_run:
             await self._expire_notes(now, report)
-        await self._expire_decisions(now, report, plan)
+        if planned:  # without a plan nothing of retention runs (no fallback to older rules)
+            await self._expire_decisions(now, report, plan)
         if self._retention is not None and plan is not None:
             await self._trim_streams(now, report, self._retention, plan, notes=rolled_up)
         self.passes += 1
@@ -371,11 +386,13 @@ class MemoryMaintenance:
                 return
         report.complete = False
 
-    def _failed(self, stream_id: str, err: Exception, report: MaintenanceReport) -> None:
+    def _failed(self, stream_id: str, err: Exception, report: MaintenanceReport | None) -> None:
         stats = self.retention_stats
         stats.failures += 1
         stats.last_failure = f"stream {stream_id}: {type(err).__name__}: {err}"[:500]
-        report.complete = False
+        stats.last_failure_at = self._deps.clock.now()
+        if report is not None:
+            report.complete = False
         _log.exception("retention: stream %s failed in this pass; the other streams go on", stream_id)
 
     # --- retention of the rest of a stream's history (step 4) ------------------------------------

@@ -310,9 +310,15 @@ class RetentionPassOut(BaseModel):
     grace_until: AwareDatetime | None = None
     failures: int = Field(
         default=0,
-        description="Streams whose retention failed in a pass since the start (the others went on).",
+        description="Streams whose retention failed in the last pass (the others went on); 0 after a "
+        "clean pass.",
     )
-    last_failure: str | None = Field(default=None, description="The newest failure: stream and error.")
+    last_failure: str | None = Field(
+        default=None, description="The newest failure since the start: stream and error (kept after it)."
+    )
+    last_failure_at: AwareDatetime | None = Field(
+        default=None, description="When the newest failure happened."
+    )
     removed: dict[str, int] = Field(description="Rows per kind removed since the start, and `files`.")
     would_remove: dict[str, int] = Field(description="The last dry pass: rows per kind it would remove.")
     backlog: bool = Field(description="The last pass stopped at its limits: the next one goes on.")
