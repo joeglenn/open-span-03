@@ -185,9 +185,11 @@ class MemoryMaintenance:
             await self._deps.clock.sleep(self.config.interval_s)
 
     async def run_once(self) -> MaintenanceReport:
-        now = self._deps.clock.now()
-        report = MaintenanceReport(at=now)
         plan = await self._planner.plan() if self._planner is not None else None
+        # one time for the whole pass: the cutoffs come from the plan's `now`, and every statement
+        # checks its cutoff against the same `now` (a later reading would refuse them)
+        now = plan.now if plan is not None else self._deps.clock.now()
+        report = MaintenanceReport(at=now)
         rolled_up = await self._rollups(now, report)
         paused = plan is not None and plan.clock_hold_until is not None
         if rolled_up and not paused:

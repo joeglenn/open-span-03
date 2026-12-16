@@ -153,8 +153,8 @@ class FrameRetention:
         setting through domain.retention, its cooling-off, its newest day, the clock), the same
         the maintenance pass uses; without a planner (tests), the setting's own cutoff."""
         active = set(self._active())
-        now = self._clock.now()
         plan = await self._planner.plan() if self._planner is not None else None
+        now = plan.now if plan is not None else self._clock.now()  # the time the cutoffs are from
         if plan is not None:
             cutoffs = {s.stream_id: s.remove for s in plan.streams}
             live = {s.stream_id for s in plan.streams if s.trim is not None}  # not counting only

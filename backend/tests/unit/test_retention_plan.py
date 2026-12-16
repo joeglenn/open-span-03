@@ -376,3 +376,35 @@ def test_patch_starts_and_cancels_a_cooling_off_on_both_routes(tmp_path: Path) -
         status = client.get("/api/v1/system/status").json()["storage"]
         if status is not None and status["retention"] is not None:
             assert status["retention"]["cooling_off_hours"] == 24.0
+
+
+class TickingClock(JumpClock):
+    """Every reading is a millisecond later, as on a real clock."""
+
+    def now(self) -> datetime:
+        self.advance(0.001)
+        return self.at
+
+
+async def test_a_clock_that_moves_between_readings_still_removes() -> None:
+    """The cutoffs and the `now` each statement checks them against are one reading: with a later
+    `now` per statement, a cutoff of exactly "now minus N days" was refused and nothing was ever
+    removed for a stream whose newest data is recent (found on real data)."""
+    clock = TickingClock(NOW)
+    store, _, _ = await _world(clock, retention_days=7)
+    async with (
+        store.unit_of_work() as u
+    ):  # the run's newest data is now: the newest-day cap is later than the cutoff
+        r = next(iter(store.tables["runs"].values()))
+        a = next(iter(store.tables["asks"].values()))
+        await u.decisions.add_many([decision(r.id, a.id, 40 * 86_400_000, wall_time=NOW)])
+        await u.commit()
+    before = {t: len(store.tables[t]) for t in ("decisions", "events", "localizations")}
+    job = _job(store, clock)
+    for _ in range(3):
+        await job.run_once()
+    for table, n in before.items():
+        assert len(store.tables[table]) < n, table
+    oldest = _oldest(store, "decisions")
+    assert oldest is not None
+    assert oldest >= NOW - 7 * DAY - HOUR
