@@ -14,8 +14,10 @@ from openspan03.domain.models import Decision, Event, EventKind, FrameRecord, Lo
 from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun
 from openspan03.ports.retention import CountedTable, RunInfo, TableSize
 
+
 def _time(table: str, row: Any) -> int:  # noqa: ANN401  # a row of any of the four tables
     return int(row.start_ms if table == "events" else row.t_media_ms)
+
 
 FAKE_ROW_BYTES = {"decisions": 200, "events": 300, "localizations": 1500, "frames": 400, "notes": 2000}
 

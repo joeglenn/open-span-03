@@ -3444,6 +3444,46 @@ export interface components {
             width: number | null;
         };
         /**
+         * RetentionPassOut
+         * @description Retention of events, localizations, kept frames and scene notes (each stream's
+         *     `retention_days`) since the app started. While `dry_run` is true (the grace period after an
+         *     upgrade, or OPENSPAN03_RETENTION_DRY_RUN) passes only count what they would remove.
+         */
+        RetentionPassOut: {
+            /**
+             * Backlog
+             * @description The last pass stopped at its limits: the next one goes on.
+             */
+            backlog: boolean;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Grace Until */
+            grace_until?: string | null;
+            /**
+             * Last
+             * @description One sentence per stream.
+             */
+            last?: string[];
+            /** Last At */
+            last_at?: string | null;
+            /** Passes */
+            passes: number;
+            /**
+             * Removed
+             * @description Rows per kind removed since the start, and `files`.
+             */
+            removed: {
+                [key: string]: number;
+            };
+            /**
+             * Would Remove
+             * @description The last dry pass: rows per kind it would remove.
+             */
+            would_remove: {
+                [key: string]: number;
+            };
+        };
+        /**
          * RunMode
          * @enum {string}
          */
@@ -3464,6 +3504,16 @@ export interface components {
             followable: boolean;
             /** Id */
             id: string;
+            /**
+             * Kept From
+             * @description The wall time of `kept_from_ms` (older than the stream's retention).
+             */
+            kept_from?: string | null;
+            /**
+             * Kept From Ms
+             * @description Retention (the stream's `retention_days`) removed this run's history up to this media time (inclusive), also while the run is live: its decisions, events, heatmaps and frames start after it. Null: nothing removed.
+             */
+            kept_from_ms?: number | null;
             mode: components["schemas"]["RunMode"];
             /** Models */
             models: {
@@ -3619,8 +3669,11 @@ export interface components {
             note?: components["schemas"]["StorageNoteOut"] | null;
             /** Path */
             path: string;
+            retention?: components["schemas"]["RetentionPassOut"] | null;
             /** Total Bytes */
             total_bytes?: number | null;
+            /** @description Disk use per stream; null until the first refresh (a minute after start). */
+            usage?: components["schemas"]["StorageUsageOut"] | null;
             /**
              * Warn Free Bytes
              * @description The warning mark in bytes: min(percent of the volume, ceiling).
@@ -3630,6 +3683,43 @@ export interface components {
             warn_free_percent: number;
             /** Writes Failing */
             writes_failing: boolean;
+        };
+        /**
+         * StorageUsageOut
+         * @description Disk use per stream, refreshed in the background every 30 minutes (docs/operations.md,
+         *     "Disk use per stream"): the figures are as of `as_of`, not of the request.
+         */
+        StorageUsageOut: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Database Bytes
+             * @description The whole database.
+             */
+            database_bytes: number;
+            /**
+             * Frames Bytes
+             * @description The whole frame directory.
+             */
+            frames_bytes: number;
+            /**
+             * Streams
+             * @description Largest first.
+             */
+            streams: components["schemas"]["StreamStorageOut"][];
+            /**
+             * Took S
+             * @description How long the refresh took.
+             */
+            took_s: number;
+            /**
+             * Unattributed Frames Bytes
+             * @description Frame files of runs the database no longer has.
+             */
+            unattributed_frames_bytes: number;
         };
         /**
          * StreamCreateIn
@@ -3891,6 +3981,16 @@ export interface components {
              */
             image_detail_in_effect?: "standard" | "high";
             /**
+             * Kept From
+             * @description The wall time of `kept_from_ms` (older than the stream's retention).
+             */
+            kept_from?: string | null;
+            /**
+             * Kept From Ms
+             * @description Retention removed this run's history up to this media time (inclusive): its decisions, events, heatmaps and frames start after it. Null: nothing removed. Filled in by `GET /streams/{id}/status` and the run routes only: always null in stream lists and WebSocket messages.
+             */
+            kept_from_ms?: number | null;
+            /**
              * Limited By
              * @description What holds this stream's reading rate down: `model` (beats were dropped or failed because the model did not keep up: the only overload), `source` (frames arrive slower than the fastest ask needs), `cadence` (it gets the readings its asks ask for), `scene` (the picture did not change, so readings were carried for up to 2 s instead of asked again), `none` (not live, still warming up, or nothing explains a shortfall).
              * @enum {string}
@@ -3942,6 +4042,50 @@ export interface components {
             };
             /** Stream Id */
             stream_id: string;
+        };
+        /**
+         * StreamStorageOut
+         * @description One stream's disk use, from the last background refresh (`StorageUsageOut.as_of`).
+         */
+        StreamStorageOut: {
+            /**
+             * Database Bytes
+             * @description About: its rows of each table times that table's measured average row size.
+             */
+            database_bytes: number;
+            /** Frame Files */
+            frame_files: number;
+            /**
+             * Frames Bytes
+             * @description Its frame files on disk (the recent ring and the kept frames).
+             */
+            frames_bytes: number;
+            /**
+             * Measured Hours
+             * @description The hours `per_day_bytes` comes from (24 at most).
+             */
+            measured_hours: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Oldest At
+             * @description Its oldest kept decision or frame.
+             */
+            oldest_at: string | null;
+            /**
+             * Per Day Bytes
+             * @description What it added in the last 24 hours (scaled up when it has less history, from an hour on); null: not measured yet.
+             */
+            per_day_bytes: number | null;
+            /**
+             * Retention Days
+             * @description The stream's retention; null: it keeps everything.
+             */
+            retention_days: number | null;
+            /** Stream Id */
+            stream_id: string;
+            /** Total Bytes */
+            total_bytes: number;
         };
         /** StreamUpdateIn */
         StreamUpdateIn: {
@@ -4716,6 +4860,18 @@ export interface components {
              * @enum {string}
              */
             image_detail_in_effect?: "standard" | "high";
+            /**
+             * Kept From
+             * @description The wall time of `kept_from_ms` (older than the stream's retention).
+             * @default null
+             */
+            kept_from: string | null;
+            /**
+             * Kept From Ms
+             * @description Retention removed this run's history up to this media time (inclusive): its decisions, events, heatmaps and frames start after it. Null: nothing removed. Filled in by `GET /streams/{id}/status` and the run routes only: always null in stream lists and WebSocket messages.
+             * @default null
+             */
+            kept_from_ms: number | null;
             /**
              * Limited By
              * @description What holds this stream's reading rate down: `model` (beats were dropped or failed because the model did not keep up: the only overload), `source` (frames arrive slower than the fastest ask needs), `cadence` (it gets the readings its asks ask for), `scene` (the picture did not change, so readings were carried for up to 2 s instead of asked again), `none` (not live, still warming up, or nothing explains a shortfall).

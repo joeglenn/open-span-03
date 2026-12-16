@@ -5039,6 +5039,82 @@
         "title": "ResolveCheckOut",
         "type": "object"
       },
+      "RetentionPassOut": {
+        "description": "Retention of events, localizations, kept frames and scene notes (each stream's\n`retention_days`) since the app started. While `dry_run` is true (the grace period after an\nupgrade, or OPENSPAN03_RETENTION_DRY_RUN) passes only count what they would remove.",
+        "properties": {
+          "backlog": {
+            "description": "The last pass stopped at its limits: the next one goes on.",
+            "title": "Backlog",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "grace_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grace Until"
+          },
+          "last": {
+            "description": "One sentence per stream.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Last",
+            "type": "array"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "passes": {
+            "title": "Passes",
+            "type": "integer"
+          },
+          "removed": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Rows per kind removed since the start, and `files`.",
+            "title": "Removed",
+            "type": "object"
+          },
+          "would_remove": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The last dry pass: rows per kind it would remove.",
+            "title": "Would Remove",
+            "type": "object"
+          }
+        },
+        "required": [
+          "passes",
+          "dry_run",
+          "removed",
+          "would_remove",
+          "backlog"
+        ],
+        "title": "RetentionPassOut",
+        "type": "object"
+      },
       "RunMode": {
         "enum": [
           "live",
@@ -5074,6 +5150,31 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kept_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The wall time of `kept_from_ms` (older than the stream's retention).",
+            "title": "Kept From"
+          },
+          "kept_from_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Retention (the stream's `retention_days`) removed this run's history up to this media time (inclusive), also while the run is live: its decisions, events, heatmaps and frames start after it. Null: nothing removed.",
+            "title": "Kept From Ms"
           },
           "mode": {
             "$ref": "#/components/schemas/RunMode"
@@ -5404,6 +5505,16 @@
             "title": "Path",
             "type": "string"
           },
+          "retention": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetentionPassOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "total_bytes": {
             "anyOf": [
               {
@@ -5414,6 +5525,17 @@
               }
             ],
             "title": "Total Bytes"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorageUsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Disk use per stream; null until the first refresh (a minute after start)."
           },
           "warn_free_bytes": {
             "anyOf": [
@@ -5448,6 +5570,55 @@
           "age"
         ],
         "title": "StorageOut",
+        "type": "object"
+      },
+      "StorageUsageOut": {
+        "description": "Disk use per stream, refreshed in the background every 30 minutes (docs/operations.md,\n\"Disk use per stream\"): the figures are as of `as_of`, not of the request.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "database_bytes": {
+            "description": "The whole database.",
+            "title": "Database Bytes",
+            "type": "integer"
+          },
+          "frames_bytes": {
+            "description": "The whole frame directory.",
+            "title": "Frames Bytes",
+            "type": "integer"
+          },
+          "streams": {
+            "description": "Largest first.",
+            "items": {
+              "$ref": "#/components/schemas/StreamStorageOut"
+            },
+            "maxItems": 1000,
+            "title": "Streams",
+            "type": "array"
+          },
+          "took_s": {
+            "description": "How long the refresh took.",
+            "title": "Took S",
+            "type": "number"
+          },
+          "unattributed_frames_bytes": {
+            "description": "Frame files of runs the database no longer has.",
+            "title": "Unattributed Frames Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "took_s",
+          "frames_bytes",
+          "unattributed_frames_bytes",
+          "database_bytes",
+          "streams"
+        ],
+        "title": "StorageUsageOut",
         "type": "object"
       },
       "StreamCreateIn": {
@@ -5951,6 +6122,31 @@
             "title": "Image Detail In Effect",
             "type": "string"
           },
+          "kept_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The wall time of `kept_from_ms` (older than the stream's retention).",
+            "title": "Kept From"
+          },
+          "kept_from_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Retention removed this run's history up to this media time (inclusive): its decisions, events, heatmaps and frames start after it. Null: nothing removed. Filled in by `GET /streams/{id}/status` and the run routes only: always null in stream lists and WebSocket messages.",
+            "title": "Kept From Ms"
+          },
           "limited_by": {
             "description": "What holds this stream's reading rate down: `model` (beats were dropped or failed because the model did not keep up: the only overload), `source` (frames arrive slower than the fastest ask needs), `cadence` (it gets the readings its asks ask for), `scene` (the picture did not change, so readings were carried for up to 2 s instead of asked again), `none` (not live, still warming up, or nothing explains a shortfall).",
             "enum": [
@@ -6097,6 +6293,100 @@
           "head_ms"
         ],
         "title": "StreamStatusOut",
+        "type": "object"
+      },
+      "StreamStorageOut": {
+        "description": "One stream's disk use, from the last background refresh (`StorageUsageOut.as_of`).",
+        "properties": {
+          "database_bytes": {
+            "description": "About: its rows of each table times that table's measured average row size.",
+            "title": "Database Bytes",
+            "type": "integer"
+          },
+          "frame_files": {
+            "title": "Frame Files",
+            "type": "integer"
+          },
+          "frames_bytes": {
+            "description": "Its frame files on disk (the recent ring and the kept frames).",
+            "title": "Frames Bytes",
+            "type": "integer"
+          },
+          "measured_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hours `per_day_bytes` comes from (24 at most).",
+            "title": "Measured Hours"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its oldest kept decision or frame.",
+            "title": "Oldest At"
+          },
+          "per_day_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it added in the last 24 hours (scaled up when it has less history, from an hour on); null: not measured yet.",
+            "title": "Per Day Bytes"
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stream's retention; null: it keeps everything.",
+            "title": "Retention Days"
+          },
+          "stream_id": {
+            "title": "Stream Id",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stream_id",
+          "name",
+          "retention_days",
+          "frames_bytes",
+          "frame_files",
+          "database_bytes",
+          "total_bytes",
+          "per_day_bytes",
+          "measured_hours",
+          "oldest_at"
+        ],
+        "title": "StreamStorageOut",
         "type": "object"
       },
       "StreamUpdateIn": {
@@ -7880,6 +8170,33 @@
             ],
             "title": "Image Detail In Effect",
             "type": "string"
+          },
+          "kept_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The wall time of `kept_from_ms` (older than the stream's retention).",
+            "title": "Kept From"
+          },
+          "kept_from_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Retention removed this run's history up to this media time (inclusive): its decisions, events, heatmaps and frames start after it. Null: nothing removed. Filled in by `GET /streams/{id}/status` and the run routes only: always null in stream lists and WebSocket messages.",
+            "title": "Kept From Ms"
           },
           "limited_by": {
             "description": "What holds this stream's reading rate down: `model` (beats were dropped or failed because the model did not keep up: the only overload), `source` (frames arrive slower than the fastest ask needs), `cadence` (it gets the readings its asks ask for), `scene` (the picture did not change, so readings were carried for up to 2 s instead of asked again), `none` (not live, still warming up, or nothing explains a shortfall).",

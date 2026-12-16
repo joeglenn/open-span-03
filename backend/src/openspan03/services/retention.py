@@ -38,10 +38,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from functools import partial
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 
 from openspan03.adapters.inference.prompts_memory import ROLLUP_SCHEMA, rollup_messages
 from openspan03.domain.memory import (
@@ -423,37 +423,12 @@ class MemoryMaintenance:
                     trim.more = True
         keep = await repo.keep_events(stream_id)
         runs = await repo.trim_runs(stream_id, before=cutoff)
+        target = _Target(repo, stream_id, cutoff, dry, keep)
         for run in runs:
-            await self._loop(trim, "events", partial(self._events, repo, stream_id, run, cutoff, keep, dry))
-            await self._loop(
-                trim, "localizations", partial(self._localizations, repo, stream_id, run, cutoff, dry)
-            )
+            await self._loop(trim, "events", partial(target.events, run))
+            await self._loop(trim, "localizations", partial(target.localizations, run))
         # Kept frames last: removing events above may have freed theirs. Rows first, then files.
-        await self._loop(trim, "frames", partial(self._frames, repo, stream_id, cutoff, dry))
-
-    @staticmethod
-    async def _events(
-        repo: RetentionRepository,
-        stream_id: str,
-        run: TrimRun,
-        before: datetime,
-        keep: list[str],
-        dry: bool,
-        limit: int,
-    ) -> TrimBatch:
-        return await repo.trim_events(stream_id, run, before=before, keep=keep, limit=limit, dry_run=dry)
-
-    @staticmethod
-    async def _localizations(
-        repo: RetentionRepository, stream_id: str, run: TrimRun, before: datetime, dry: bool, limit: int
-    ) -> TrimBatch:
-        return await repo.trim_localizations(stream_id, run, before=before, limit=limit, dry_run=dry)
-
-    @staticmethod
-    async def _frames(
-        repo: RetentionRepository, stream_id: str, before: datetime, dry: bool, limit: int
-    ) -> TrimBatch:
-        return await repo.trim_frames(stream_id, before=before, limit=limit, dry_run=dry)
+        await self._loop(trim, "frames", target.frames)
 
     async def _loop(self, trim: StreamTrimReport, kind: str, batch: _BatchCall) -> None:
         cfg = self.config
@@ -485,3 +460,27 @@ class MemoryMaintenance:
             await self._deps.frame_store.delete(key)
             removed += 1
         return removed
+
+
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """One stream's statements in one pass: its id and cutoff, given to every statement."""
+
+    repo: RetentionRepository
+    stream_id: str
+    before: datetime
+    dry: bool
+    keep: list[str]
+
+    async def events(self, run: TrimRun, limit: int) -> TrimBatch:
+        return await self.repo.trim_events(
+            self.stream_id, run, before=self.before, keep=self.keep, limit=limit, dry_run=self.dry
+        )
+
+    async def localizations(self, run: TrimRun, limit: int) -> TrimBatch:
+        return await self.repo.trim_localizations(
+            self.stream_id, run, before=self.before, limit=limit, dry_run=self.dry
+        )
+
+    async def frames(self, limit: int) -> TrimBatch:
+        return await self.repo.trim_frames(self.stream_id, before=self.before, limit=limit, dry_run=self.dry)

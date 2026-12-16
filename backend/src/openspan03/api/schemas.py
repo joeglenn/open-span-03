@@ -549,8 +549,9 @@ class StreamStatusOut(BaseModel):
     kept_from_ms: int | None = Field(
         default=None,
         description="Retention removed this run's history up to this media time (inclusive): its "
-        "decisions, events, heatmaps and frames start after it. Null: nothing removed. Only in "
-        "`GET /streams/{id}/status` (not in lists or WebSocket messages).",
+        "decisions, events, heatmaps and frames start after it. Null: nothing removed. Filled in by "
+        "`GET /streams/{id}/status` and the run routes only: always null in stream lists and "
+        "WebSocket messages.",
     )
     kept_from: AwareDatetime | None = Field(
         default=None, description="The wall time of `kept_from_ms` (older than the stream's retention)."

@@ -47,7 +47,8 @@ STATUS_KEYS = {"type", "stream_id", "run_id", "mode", "state", "reason", "stats"
                "answers_hz", "capacity_hz", "dropped_rows", "head_ms", "source_kind", "followable",
                "reason_code", "detail", "raw", "notes", "image_detail", "image_detail_in_effect",
                "limited_by", "frame_side_in_effect", "frame_side_notes",
-               "source_hz", "carried_hz", "server_time", "healthy"}  # fmt: skip
+               "source_hz", "carried_hz", "server_time", "healthy",
+               "kept_from_ms", "kept_from"}  # fmt: skip
 
 
 def started(api: Api, clip: Path, *, delay_s: float) -> tuple[str, str, str]:
