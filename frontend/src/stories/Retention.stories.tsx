@@ -39,6 +39,6 @@ export const ConfirmShorter: Story = {
 export const ConfirmStep: Story = {
   name: "The second step, as shown",
   render: () => (
-    <RemovalConfirm notice={removalNotice(2, new Date("2026-12-10T12:00:00Z"), 24)} onConfirm={() => undefined} onCancel={() => undefined} />
+    <RemovalConfirm notice={removalNotice(2, new Date("2026-12-10T12:00:00Z"), 24, 30)} onConfirm={() => undefined} onCancel={() => undefined} />
   ),
 };
