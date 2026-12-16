@@ -116,7 +116,7 @@ about it.
 
 - **Retention removes data for good.** Raising or clearing `retention_days` stops further
   removal; it does not bring back what is gone. Only a backup has it. A lowered setting waits a
-  24-hour cooling-off first (setting it back cancels it); after that it is final.
+  day first (`OPENSPAN03_RETENTION_HOLD_HOURS`; setting it back cancels it); after that it is final.
 - **The database does not shrink on disk.** Rows removed by retention leave free space inside
   PostgreSQL's files, which new rows reuse; the files themselves only shrink when a whole
   decisions partition is dropped (when every stream lets go of a month). So with retention set,
@@ -137,18 +137,28 @@ about it.
 - **Unacknowledged alerts are kept past the retention, with their pictures**, until someone
   acknowledges them; on a camera that raises alerts nobody reads, they keep growing. They count in
   its disk use.
-- **A switched-off monitor still loses its history as it ages** past its retention, all of it but
-  what retention always keeps (open events, the newest standing change of each ask, unacknowledged
-  alerts).
+- **A switched-off monitor keeps its last N days of data** (N days counted back from its newest
+  data, not from today) until new data arrives; so its "oldest data kept" can be much older than N
+  days. Older than that goes, all of it but what retention always keeps (open events, the newest
+  standing change of each ask and state, unacknowledged alerts).
+- **An unacknowledged alert older than N days cannot be watched in the Watch view**: its picture is
+  on the Events page, but a link to its moment opens where the run's kept history starts.
+- **The costs at real size were measured on synthetic rows only** (see the retention measurement in
+  [operations.md](operations.md#retention)); a real install's mix of asks and events may differ.
+- **The clock-jump check is loose with a long maintenance interval**: it allows three intervals
+  plus an hour, so with `OPENSPAN03_MEMORY_MAINTENANCE_INTERVAL_S` set to hours a jump of a day can
+  pass unseen; the newest-data rule still keeps N days of the stream's own data.
+- **A crash right after a retention pass loses that pass's subtraction from the disk-use
+  figures**: the counts stay overstated for those runs (cosmetic).
 - **A resumed run is briefly treated as ended** in the database (until its first write after the
   resume): a retention pass in that moment does not apply the "still going on" rule to its events;
-  the newest standing change of each ask is still kept.
+  the newest standing change of each ask and state is still kept.
 - **Retention assumes a run's media time grows with wall time.** A resumed run whose replay starts
   before the run's retention mark would write rows that the next pass takes for old ones; this has
   not been seen, and is not tested.
 - **The disk-use figures do not subtract every removal**: kept frames removed with expired scene
   notes, and frames the frame age or low-disk passes remove, stay in a stream's database share
-  until its run is counted again. The first refresh after this version first runs counts every
+  (a counted run is not counted again). The first refresh after this version first runs counts every
   run once (a long, read-only refresh on a large install).
 - **Removal counters count a file as removed when it was already gone** (the low-disk pass, or the
   repair of a crashed pass, got there first).

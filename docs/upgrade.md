@@ -51,19 +51,21 @@ ever. Streams with the setting empty (the default) keep everything, as before.
 
 To keep what you have: before upgrading, clear the setting (or raise it) on each camera, in the
 camera form or with `PATCH /streams/{id}` `{"retention_days": null}`. To see first what would go:
-for 24 hours after the upgrade (`OPENSPAN03_RETENTION_GRACE_HOURS`, `0` for none) the new kinds
-are only counted: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
+for 24 hours after the upgrade (`OPENSPAN03_RETENTION_GRACE_HOURS`, `0` for none) retention removes
+nothing at all (decisions included) and only counts: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
 and the System page (and `storage.retention` of `GET /system/status`) shows the numbers and
-when removal starts. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it counting only. On an install with
+when removal starts. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it counting only, for as long as it is
+set: nothing is deleted, decisions included (older versions trimmed decisions; with this setting
+they stay too). On an install with
 months of history the backlog is removed in small batches over many passes (at most 20000 rows of
 each kind per stream every 5 minutes, shared by all of the stream's runs; a year of a 24/7 camera
 takes about two days), never in one go; the log and the System page show progress.
 
 After the upgrade, lowering a stream's setting (or setting one where it was empty) also waits: for
-24 hours (the same `OPENSPAN03_RETENTION_GRACE_HOURS`) removal keeps the previous setting and only
-counts what the new one would remove; setting it back cancels it. The app asks for a second step
-before such a save; API and MCP users get no dialog, only this cooling-off
-([api.md](api.md#retention)).
+24 hours (`OPENSPAN03_RETENTION_HOLD_HOURS`, a setting of its own; `0`: no wait and no undo window)
+removal keeps the previous setting and only counts what the new one would remove; setting it back
+cancels it. The app asks for a second step before such a save; an API client gets no dialog, only
+this wait ([api.md](api.md#retention)). The MCP tools cannot change the setting.
 
 Migration `0014` adds one table, `run_trims` (where each run's kept history starts), two columns
 on `streams` (`retention_held_days`, `retention_hold_until`: the cooling-off), and one partial index
