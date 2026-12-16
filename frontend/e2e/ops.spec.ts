@@ -175,11 +175,11 @@ test("mock: an alert sent late says so in the delivery log", async ({ page }) =>
 });
 
 for (const [scenario, lead] of [
-  ["disk-full", "Running with less:"],
+  ["disk-full", "Still running:"],
   ["database-down", "Database away:"],
   ["fast-slow", "Running slowly:"],
   ["restarting", "Restarting a step:"],
-  ["deep-slow", "Running with less:"],
+  ["deep-slow", "Still running:"],
 ] as const) {
   test(`mock: Watch with the reason ${scenario}: a quiet line, still live`, async ({ page }) => {
     test.skip(!MOCK, "needs the mock build of ./x e2e");

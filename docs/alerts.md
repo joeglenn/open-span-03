@@ -56,7 +56,7 @@ null`), is stored, alerts and goes to the webhooks. So a hung or slow deep model
 6 s plus one beat (the default model gives 1 to 2.6 beats a second, [models.md](models.md#what-was-measured)) to a change, its alert and its webhook; a
 healthy one adds well under a second. A rejection that arrives in time still stops the alert
 (a change the deep model rejected never alerts). While confirmations miss their deadline the
-stream shows the note `deep_endpoint_slow`; it goes away when the deep model answers, or 60 s
+stream is `degraded` with the cause (or, beside a worse one, the note) `deep_endpoint_slow`; it goes away when the deep model answers, or 60 s
 after the last miss.
 
 ### When the database is away

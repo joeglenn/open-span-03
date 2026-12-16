@@ -2956,7 +2956,7 @@ export interface components {
             raw: string | null;
             /**
              * Reason
-             * @description Short stable code of the main cause, null when there is none: auth_failed, unreachable, stalled, bad_stream, ended, blocked, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, outside_schedule, stopped_by_user, no_asks, restarting, starting, ...
+             * @description Short stable code of the main cause, null when there is none: auth_failed, unreachable, stalled, bad_stream, ended, blocked, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, deep_endpoint_slow, disk_full, failed, stopped, outside_schedule, stopped_by_user, no_asks, restarting, starting, ...
              */
             reason: string | null;
             /**
@@ -3911,7 +3911,7 @@ export interface components {
             reason: string | null;
             /**
              * Reason Code
-             * @description `reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.
+             * @description `reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced (an optional part is not set up or is down), deep_endpoint_slow, disk_full, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.
              */
             reason_code?: string | null;
             /** Run Id */
@@ -4738,7 +4738,7 @@ export interface components {
             reason: string | null;
             /**
              * Reason Code
-             * @description `reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.
+             * @description `reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced (an optional part is not set up or is down), deep_endpoint_slow, disk_full, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.
              * @default null
              */
             reason_code: string | null;

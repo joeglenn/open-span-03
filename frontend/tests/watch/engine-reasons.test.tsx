@@ -37,8 +37,8 @@ describe("Watch: engine reasons are quiet notes, not a failing camera", () => {
   it.each([
     ["fast-slow", "fast_endpoint_slow", "Running slowly:", "missed its deadline"],
     ["restarting", "beat_restarting", "Restarting a step:", "reading step stopped"],
-    ["deep-slow", "reduced", "Running with less:", "changes stand unconfirmed"],
-    ["disk-full", "reduced", "Running with less:", "data disk is full"],
+    ["deep-slow", "deep_endpoint_slow", "Still running:", "answered too slowly"],
+    ["disk-full", "disk_full", "Still running:", "data disk is full"],
   ] as const)("%s: %s", async (scenario, code, lead, text) => {
     const note = await open(scenario);
     expect(note).toHaveAttribute("data-reason", code);
@@ -48,9 +48,9 @@ describe("Watch: engine reasons are quiet notes, not a failing camera", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("disk_full: the note's own sentence is shown, the technical text sits in Details", async () => {
+  it("disk_full: the sentence says what happened, the technical text sits in Details", async () => {
     const note = await open("disk-full");
-    expect(within(note).getByTestId("degraded-notes")).toHaveTextContent("frames are not kept");
+    expect(note).toHaveTextContent("new frames are skipped");
     expect(within(note).getByTestId("reason-raw")).not.toHaveAttribute("open");
   });
 

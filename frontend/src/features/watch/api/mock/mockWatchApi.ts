@@ -195,10 +195,11 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
     // Engine reasons (docs/api.md): each runs and answers; the line under the picture says why, quietly.
     if (scenario === "disk-full") {
       demo.state = "degraded";
-      demo.reason = "running with less";
-      demo.reasonCode = "reduced";
-      demo.reasonDetail = "The data disk is full.";
-      demo.notes = [{ code: "disk_full", text: "The data disk is full (0.2 GB free): frames are not kept. Free some space." }];
+      demo.reason = "data disk full: frames are not being kept";
+      demo.reasonCode = "disk_full";
+      demo.reasonDetail =
+        "The data disk is full (0.2 GB free of 500 GB): new frames are skipped, so new events have no picture. The analysis goes on; frames are kept again as soon as there is space.";
+      demo.notes = [];
     }
     if (scenario === "database-down") {
       demo.state = "degraded";
@@ -221,10 +222,9 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
     }
     if (scenario === "deep-slow") {
       demo.state = "degraded";
-      demo.reason = "running with less";
-      demo.reasonCode = "reduced";
-      demo.reasonDetail = null;
-      demo.notes = [{ code: "deep_endpoint_slow", text: "The deep model is slow: state changes stand unconfirmed for now." }];
+      demo.reason = "deep endpoint slow: changes are not confirmed";
+      demo.reasonCode = "deep_endpoint_slow";
+      demo.reasonDetail = "The deep model answered too slowly, so some changes stand unconfirmed; answers from the fast model continue.";
     }
     if (scenario === "unknown") {
       // The first yes/no ask lost its readings 16 s before the head: its state is `unknown`.
@@ -278,7 +278,7 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
       raw:
         s.state === "degraded" && s.reasonCode === "high_detail_unavailable"
           ? "Connection refused: http://fast-hd:8105/health"
-          : s.notes.some((n) => n.code === "disk_full")
+          : s.reasonCode === "disk_full"
             ? "OSError: [Errno 28] No space left on device"
             : null,
       notes: s.notes,

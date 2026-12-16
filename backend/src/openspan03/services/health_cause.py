@@ -7,10 +7,12 @@ A `Cause` has four parts, all free of credentials:
   `feed_ended`, `feed_scheduled`, `feed_private`, ... from a pasted link; `fast_endpoint_down`,
   `database_down`, `stage_restarting`, `reduced`, `failed`, `stopped`, ... from the engine;
   `high_detail_unavailable` and `high_detail_not_configured` for a stream set to High detail
-  whose server is not answering or not set up; `disk_full` when frames cannot be written,
-  as a note; `fast_endpoint_slow` when the fast model missed its deadline on a few beats
-  in a row; `fast_endpoint_refused` when its server answered a few beats in a row with an HTTP
-  4xx, `raw` holding the server's cleaned message);
+  whose server is not answering or not set up; `disk_full` when frames cannot be written (the
+  cause when nothing worse is wrong, else a note); `deep_endpoint_slow` when deep confirmations
+  missed their deadline (the cause when nothing worse is wrong, else a note);
+  `fast_endpoint_slow` when the fast model missed its deadline on a few beats in a row;
+  `fast_endpoint_refused` when its server answered a few beats in a row with an HTTP 4xx,
+  `raw` holding the server's cleaned message);
 - `detail`: one short sentence for people, never a dump of ffmpeg's output;
 - `raw`: the trimmed, scrubbed text of the underlying error, at most `RAW_MAX` characters,
   for a "Details" disclosure;
@@ -91,10 +93,15 @@ def source_detail(reason: str | None) -> str:
 
 
 _ENDPOINT = re.compile(r"^(deep|perception|fast|embed) endpoint (not configured|down)\b(?P<rest>.*)$")
+# One sentence for the slow deep model, as the cause (when it is the only trouble) and as a note.
+DEEP_SLOW_DETAIL = (
+    "The deep model answered too slowly, so some changes stand unconfirmed; "
+    "answers from the fast model continue."
+)
 _NOTE_TEXT = {
     "deep_not_configured": "The deep model is not configured: state changes are not confirmed.",
     "deep_down": "The deep model is down: state changes are not confirmed.",
-    "deep_endpoint_slow": "The deep model did not answer in time: changes stand unconfirmed until it does.",
+    "deep_endpoint_slow": DEEP_SLOW_DETAIL,
     "perception_not_configured": "The perception service is not configured: no heatmaps or boxes.",
     "perception_down": "The perception service is down: no heatmaps or boxes.",
     "perception_unavailable": "The perception service did not answer: boxes are paused for now.",
@@ -137,10 +144,11 @@ def notes_for(problems: Sequence[str]) -> tuple[HealthNote, ...]:
 # a test keeps the two equal: this module may not import the runtime).
 ASKS_CHANGED_REASON = "restarting with the changed asks"
 
-# What is not a fault when a stream is `degraded`: the cause `reduced` or a stream set to High detail
-# on an install without that server, and notes that only say an optional service was never set
-# up. A service that is set up and not answering (`deep_down`, `perception_down`,
-# `perception_unavailable`, `deep_endpoint_slow`, `high_detail_unavailable`), the database,
+# What is not a fault when a stream is `degraded`: the cause `reduced` (an optional part is not
+# set up or is down) or a stream set to High detail on an install without that server, and notes
+# that only say an optional service was never set up. A service that is set up and not answering
+# (`deep_down`, `perception_down`, `perception_unavailable`, `deep_endpoint_slow`,
+# `high_detail_unavailable`), the database,
 # the disk and any source or stage trouble are faults.
 NOT_FAULT_CAUSES = frozenset({"reduced", "high_detail_not_configured"})
 NOT_FAULT_NOTES = frozenset(

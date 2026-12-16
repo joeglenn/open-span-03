@@ -30,7 +30,7 @@ export const REASONS: Record<string, { kind: ReasonKind; sentence: string }> = {
   prepare_restarting: { kind: "engine", sentence: "The frame preparation step stopped and is restarting." },
   beat_restarting: { kind: "engine", sentence: "The reading step stopped and is restarting." },
   source_restarting: { kind: "engine", sentence: "The camera reader stopped and is restarting." },
-  reduced: { kind: "engine", sentence: "Running with less: an optional part is missing. Answers keep coming." },
+  reduced: { kind: "engine", sentence: "Running with less: an optional part is not set up or is not answering. Answers keep coming." },
   failed: { kind: "engine", sentence: "The run stopped with an error." },
   stopped: { kind: "engine", sentence: "The stream is stopped." },
   opening_source: { kind: "engine", sentence: "Opening the camera." },
@@ -47,7 +47,7 @@ export const REASONS: Record<string, { kind: ReasonKind; sentence: string }> = {
   // Facts beside the cause
   deep_not_configured: { kind: "note", sentence: "The deep model is not set up: state changes are not confirmed." },
   deep_down: { kind: "note", sentence: "The deep model is not answering: state changes stand unconfirmed." },
-  deep_endpoint_slow: { kind: "note", sentence: "The deep model is answering too slowly. Still running; changes stand unconfirmed." },
+  deep_endpoint_slow: { kind: "note", sentence: "The deep model answered too slowly, so some changes stand unconfirmed. Answers from the fast model continue." },
   perception_not_configured: { kind: "note", sentence: "The perception service is not set up: no heatmaps or boxes." },
   perception_down: { kind: "note", sentence: "The perception service is not answering: no heatmaps or boxes for now." },
   perception_unavailable: { kind: "note", sentence: "The perception service is unavailable: no heatmaps or boxes for now." },

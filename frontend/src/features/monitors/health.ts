@@ -41,6 +41,8 @@ export function highDetailFallback(health: Pick<MonitorHealth, "state" | "reason
 
 export function healthState(health: MonitorHealth): { tone: StatusTone; label: string } {
   if (highDetailFallback(health)) return { tone: "ok", label: "Running (standard detail)" };
+  // The deep model missed its deadline: the camera and the fast answers run, changes stand unconfirmed.
+  if (health.state === "degraded" && health.reason === "deep_endpoint_slow") return { tone: "warn", label: "Running (deep model slow)" };
   // Degraded only for missing extras (no deep model, no perception): the camera runs.
   if (health.state === "degraded" && !sourceTrouble(health)) return { tone: "warn", label: "Running with less" };
   return STATE[health.state] ?? { tone: "idle", label: health.state };

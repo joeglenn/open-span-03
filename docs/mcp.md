@@ -199,7 +199,9 @@ the real-backend run (`./x mcp int`) uses the newer one.
 ```
 
 `degraded` with `reason_code: reduced` only means optional services (a deep model, perception)
-are not configured in that stack: `healthy: true` says so without reading codes. `healthy` is false
+are not configured in that stack (a slow deep model is `deep_endpoint_slow`, a full disk
+`disk_full`; the tools pass `reason_code` and `detail` through as the server sends them, so a
+code a newer server adds needs no change here): `healthy: true` says so without reading codes. `healthy` is false
 for a real fault (a configured service not answering, a source or disk problem) and for a stream
 that is not running; the API's table of what counts is in [api.md](api.md). `limited_by` appears
 only when something holds the reading rate down (`scene`: the picture hardly changes, so earlier

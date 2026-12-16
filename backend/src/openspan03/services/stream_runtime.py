@@ -119,6 +119,7 @@ from openspan03.ports.storage import FrameStore, frame_key
 from openspan03.services.escalation import Confirmer, ConfirmRequest
 from openspan03.services.executors import Executors
 from openspan03.services.health_cause import (
+    DEEP_SLOW_DETAIL,
     NO_CAUSE,
     Cause,
     HealthNote,
@@ -130,6 +131,7 @@ from openspan03.services.health_cause import (
 from openspan03.services.inference_scheduler import BeatSuperseded, InferenceScheduler
 from openspan03.services.localization import LocalizationConfig, Localizer, LocJob, LocTarget
 from openspan03.services.persistence_writer import PersistenceWriter, WriterConfig
+from openspan03.services.storage_health import DISK_FULL
 
 _log = logging.getLogger(__name__)
 
@@ -139,6 +141,7 @@ Prepare = Callable[[bytes], GrayImage]
 
 FAST: Final = "fast"
 HIGH_DETAIL: Final = "fast_hd"  # the optional second fast server (more image tokens)
+DEEP_SLOW: Final = "deep_endpoint_slow"  # cause (or note) code: confirmations missed their deadline
 FAST_SLOW: Final = "fast_endpoint_slow"  # stage trouble codes of the fast model (docs/operations.md)
 FAST_REFUSED: Final = "fast_endpoint_refused"
 DEEP: Final = "deep"
@@ -958,8 +961,16 @@ class StreamRuntime:
                 trim_raw(self._db_down),
                 notes,
             )
+        # The data disk, then the high-detail fallback, then slow deep confirmations: each says what
+        # happened. `reduced` stays for what it says: an optional part is missing or down.
+        disk = next((n for n in notes if n.code == DISK_FULL), None)
+        if disk is not None:
+            rest = tuple(n for n in notes if n is not disk)
+            return Cause(disk.code, disk.text, disk.raw, rest)
         if hd is not None:
             return Cause(hd.code, hd.detail, hd.raw, notes)
+        if deep is not None:
+            return Cause(deep.code, deep.detail, deep.raw, tuple(n for n in notes if n.code != deep.code))
         return Cause("reduced", "Running with fewer features than the asks want.", None, notes)
 
     def _held_sentence(self) -> str:
@@ -1914,8 +1925,8 @@ class StreamRuntime:
     def _deep_missed(self, raw: str) -> None:
         trouble = _Trouble(
             "deep endpoint slow: changes are not confirmed",
-            "deep_endpoint_slow",
-            "The deep model did not answer in time: changes stand unconfirmed until it does.",
+            DEEP_SLOW,
+            DEEP_SLOW_DETAIL,
             trim_raw(raw),
         )
         self._deep_trouble_at = self._deps.clock.monotonic()

@@ -302,9 +302,12 @@ async def test_a_hung_deep_model_delays_a_change_by_the_deadline_at_most(executo
     for shown, stood in zip(pending_at, stood_at, strict=True):
         assert stood - shown <= deadline + 0.6, stood - shown
     # the stream says why (F3): a note that is not a failure
-    degraded = [s for s in seen_states if s.state is Lifecycle.DEGRADED and s.cause.notes]
+    degraded = [
+        s for s in seen_states if s.state is Lifecycle.DEGRADED and s.cause.code == "deep_endpoint_slow"
+    ]
     assert degraded, [(s.state, s.reason) for s in seen_states]
-    assert degraded[0].cause.notes[0].code == "deep_endpoint_slow"
+    assert degraded[0].cause.notes == ()  # the cause itself, not "reduced" with a note beside it
+    assert "too slowly" in str(degraded[0].cause.detail)
     assert "deep" in (degraded[0].reason or "")
     assert not any(s.state is Lifecycle.FAILED for s in seen_states[:-1])
     assert runtime.stats.unconfirmed == 2
@@ -337,7 +340,11 @@ async def test_the_deep_note_clears_when_the_deep_model_answers(executors: Execu
     await runtime.start()
     await asyncio.wait_for(runtime.wait(), 30)
     task.cancel()
-    flags = [bool(s.cause.notes) for s in seen if s.state in (Lifecycle.DEGRADED, Lifecycle.RUNNING)]
+    flags = [
+        s.cause.code == "deep_endpoint_slow"
+        for s in seen
+        if s.state in (Lifecycle.DEGRADED, Lifecycle.RUNNING)
+    ]
     assert True in flags, flags
     assert flags[-1] is False, flags
     assert runtime.stats.confirmed == 1

@@ -86,11 +86,27 @@ describe("how the new codes behave", () => {
     expect(isNoteCode("deep_endpoint_slow")).toBe(true);
     expect(isNoteCode("disk_full")).toBe(true);
     expect(degradedWords("deep_endpoint_slow").lead).toBe("Still running:");
-    expect(reasonSentence("deep_endpoint_slow")).toContain("changes stand unconfirmed");
+    expect(reasonSentence("deep_endpoint_slow")).toContain("some changes stand unconfirmed");
     expect(degradedWords("database_down").lead).toBe("Database away:");
     expect(degradedWords("fast_endpoint_slow").lead).toBe("Running slowly:");
     expect(degradedWords("beat_restarting").lead).toBe("Restarting a step:");
     expect(degradedWords("reduced").lead).toBe("Running with less:");
+  });
+
+  it("a code this build does not know shows the server's sentence, else nothing invented, and never throws", () => {
+    expect(reasonSentence("a_code_a_newer_server_adds")).toBeNull();
+    expect(fallbackSentence("a_code_a_newer_server_adds")).toBeNull();
+    expect(healthDetail({ detail: "The server's own words.", reason: "a_code_a_newer_server_adds" })).toBe("The server's own words.");
+    expect(degradedWords("a_code_a_newer_server_adds").lead).toBe("Running with less:");
+    expect(isNoteCode("a_code_a_newer_server_adds")).toBe(false);
+    expect(cameraTrouble("a_code_a_newer_server_adds")).toBe(false);
+    expect(healthState({ state: "degraded", reason: "a_code_a_newer_server_adds" } as never).label).toBe("Running with less");
+  });
+
+  it("deep_endpoint_slow as the cause reads as a running stream with slow confirmations, not a missing part", () => {
+    expect(healthState({ state: "degraded", reason: "deep_endpoint_slow" } as never).label).toBe("Running (deep model slow)");
+    expect(reasonSentence("deep_endpoint_slow")).not.toMatch(/missing|not set up/);
+    expect(reasonSentence("reduced")).not.toMatch(/missing/);
   });
 
   it("fast_endpoint_refused points to Settings > Models and is not the camera", () => {

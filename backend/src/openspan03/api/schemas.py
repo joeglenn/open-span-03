@@ -521,7 +521,8 @@ class StreamStatusOut(BaseModel):
         default=None,
         description="`reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, "
         "blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, "
-        "reduced, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; "
+        "reduced (an optional part is not set up or is down), deep_endpoint_slow, disk_full, failed, "
+        "stopped, asks_changed (the run restarts at once with the changed asks), ...; "
         "null while running.",
     )
     detail: str | None = Field(default=None, description="One short sentence for people; no credentials.")
@@ -1554,7 +1555,8 @@ class MonitorHealthOut(BaseModel):
     reason: str | None = Field(
         description="Short stable code of the main cause, null when there is none: auth_failed, "
         "unreachable, stalled, bad_stream, ended, blocked, ffmpeg_missing, fast_endpoint_down, "
-        "database_down, stage_restarting, reduced, failed, stopped, outside_schedule, stopped_by_user, "
+        "database_down, stage_restarting, reduced, deep_endpoint_slow, disk_full, failed, stopped, "
+        "outside_schedule, stopped_by_user, "
         "no_asks, restarting, starting, ...",
     )
     detail: str | None = Field(description="One short sentence for people; no credentials, no ffmpeg dump.")

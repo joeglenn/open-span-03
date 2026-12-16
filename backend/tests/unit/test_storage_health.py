@@ -206,9 +206,10 @@ async def test_a_running_stream_shows_the_full_disk_and_drops_it_when_writes_wor
     assert degraded, [(s.state.value, s.reason) for s in statuses]
     first = degraded[0]
     assert "data disk full" in str(first.reason)
-    assert [n.code for n in first.cause.notes] == ["disk_full"]
-    note = first.cause.notes[0]
-    assert "2.0 MB free of 160 MB" in note.text and note.raw and "ENOSPC" in note.raw
+    assert first.cause.code == "disk_full"  # said as itself, not as "an optional part is missing"
+    assert first.cause.notes == ()
+    assert "2.0 MB free of 160 MB" in str(first.cause.detail)
+    assert first.cause.raw and "ENOSPC" in first.cause.raw
     later = statuses[statuses.index(first) :]
     assert any(s.state is Lifecycle.RUNNING for s in later), "it clears once writes work again"
 

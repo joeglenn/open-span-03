@@ -3787,7 +3787,7 @@
                 "type": "null"
               }
             ],
-            "description": "Short stable code of the main cause, null when there is none: auth_failed, unreachable, stalled, bad_stream, ended, blocked, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, outside_schedule, stopped_by_user, no_asks, restarting, starting, ...",
+            "description": "Short stable code of the main cause, null when there is none: auth_failed, unreachable, stalled, bad_stream, ended, blocked, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, deep_endpoint_slow, disk_full, failed, stopped, outside_schedule, stopped_by_user, no_asks, restarting, starting, ...",
             "title": "Reason"
           },
           "reconnects": {
@@ -6013,7 +6013,7 @@
                 "type": "null"
               }
             ],
-            "description": "`reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.",
+            "description": "`reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced (an optional part is not set up or is down), deep_endpoint_slow, disk_full, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.",
             "title": "Reason Code"
           },
           "run_id": {
@@ -7945,7 +7945,7 @@
               }
             ],
             "default": null,
-            "description": "`reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.",
+            "description": "`reason` as a short stable code: auth_failed, unreachable, stalled, bad_stream, ended, blocked, dns_timeout, ffmpeg_missing, fast_endpoint_down, database_down, stage_restarting, reduced (an optional part is not set up or is down), deep_endpoint_slow, disk_full, failed, stopped, asks_changed (the run restarts at once with the changed asks), ...; null while running.",
             "title": "Reason Code"
           },
           "run_id": {

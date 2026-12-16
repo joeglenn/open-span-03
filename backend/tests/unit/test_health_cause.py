@@ -20,6 +20,7 @@ from openspan03.domain.models import RunMode
 from openspan03.ports.sources import Frame, SourceStatus, StatusListener
 from openspan03.services.executors import Executors
 from openspan03.services.health_cause import (
+    DEEP_SLOW_DETAIL,
     RAW_MAX,
     Cause,
     HealthNote,
@@ -476,3 +477,104 @@ def test_a_missing_resolver_says_how_to_enable_it() -> None:
 def test_the_camera_sentences_are_unchanged() -> None:
     assert source_detail("unreachable") == "The camera cannot be reached."
     assert source_detail("blocked") == "This address is not allowed by the camera URL policy."
+
+
+# --- every problem that makes a stream `degraded` says what it is ------------------------------------
+
+_DISK = HealthNote("disk_full", "The data disk is full (1 MB free): new frames are skipped.", "ENOSPC")
+
+
+async def _degraded_with(
+    executors: Executors,
+    problems: list[str],
+    notes: list[HealthNote] | None = None,
+    *,
+    deep_slow: bool = False,
+) -> tuple[StreamRuntime, StreamStatus]:
+    stream, asks = stream_and_asks((RED,))
+    deps = make_deps(
+        TruthBackend(delay_s=0.01),
+        executors=executors,
+        optional_problems=lambda specs: problems,
+        optional_notes=(lambda specs: notes) if notes is not None else None,
+    )
+    runtime = StreamRuntime(
+        stream_id=stream.id,
+        run=new_run(stream, RunMode.LIVE),
+        asks=runtime_asks(asks),
+        source_factory=lambda start: Down(SourceStatus("running")),
+        deps=deps,
+        config=replace(FAST_CONFIG, deep_note_ttl_s=3600.0),
+    )
+    await runtime.start()
+    if deep_slow:
+        runtime._deep_missed("no answer within 6 s")
+    for _ in range(300):
+        if runtime.state is Lifecycle.DEGRADED:
+            break
+        await asyncio.sleep(0.01)
+    return runtime, runtime.status()
+
+
+@pytest.mark.parametrize(
+    ("problems", "notes", "deep_slow", "cause", "note_codes", "healthy"),
+    [
+        # the deep model missed its deadline: said as itself, not as `reduced`
+        ([], None, True, "deep_endpoint_slow", [], False),
+        # a full disk: said as itself
+        (["data disk full: frames are not being kept"], [_DISK], False, "disk_full", [], False),
+        # a worse cause stays the cause, the others are notes beside it
+        (
+            ["data disk full: x", "deep endpoint down: x"],
+            [_DISK],
+            True,
+            "disk_full",
+            ["deep_endpoint_slow"],
+            False,
+        ),
+        # an optional part that is not set up or is down is what `reduced` says
+        (["deep endpoint not configured: x"], None, False, "reduced", ["deep_not_configured"], True),
+        (["deep endpoint down: x"], None, False, "reduced", ["deep_down"], False),
+        (
+            ["perception endpoint not configured: x"],
+            None,
+            False,
+            "reduced",
+            ["perception_not_configured"],
+            True,
+        ),
+        (["perception endpoint down: x"], None, False, "reduced", ["perception_down"], False),
+        (["perception unavailable: timeout"], None, False, "reduced", ["perception_unavailable"], False),
+        (["perception has no detector (cpu only)"], None, False, "reduced", ["perception_no_detector"], True),
+        # slow deep model beside a missing optional part: slow is the cause, the part a note
+        (["perception endpoint down: x"], None, True, "deep_endpoint_slow", ["perception_down"], False),
+    ],
+)
+async def test_every_problem_that_degrades_a_stream_has_a_truthful_cause(  # noqa: PLR0917
+    executors: Executors,
+    problems: list[str],
+    notes: list[HealthNote] | None,
+    deep_slow: bool,
+    cause: str,
+    note_codes: list[str],
+    healthy: bool,
+) -> None:
+    runtime, status = await _degraded_with(executors, problems, notes, deep_slow=deep_slow)
+    assert status.cause.code == cause
+    assert [n.code for n in status.cause.notes] == note_codes
+    assert StreamStatusOut.of(status).healthy is healthy
+    await runtime.stop()
+
+
+async def test_the_deep_cause_is_the_sentence_for_people_and_goes_after_the_ttl(executors: Executors) -> None:
+    runtime, status = await _degraded_with(executors, [], deep_slow=True)
+    assert status.cause.detail == DEEP_SLOW_DETAIL
+    assert "fewer features" not in str(status.cause.detail)
+    assert status.cause.raw == "no answer within 6 s"
+    runtime._deep_answered()  # the next answered confirmation clears it
+    for _ in range(300):
+        if runtime.state is Lifecycle.RUNNING:
+            break
+        await asyncio.sleep(0.01)
+    assert runtime.state is Lifecycle.RUNNING
+    await runtime.stop()
