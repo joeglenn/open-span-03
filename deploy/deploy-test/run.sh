@@ -56,14 +56,25 @@ git init -q "$GIT_DIR"
 git --work-tree="$ROOT" add -A >/dev/null
 git --work-tree="$ROOT" commit -q -m "tree under test"
 SHA="$(git rev-parse HEAD)"
-# The same tree without its newest migration: the "older release" of stage 6. Its migrations
-# stop one revision before the tree under test, so it does not know the newest revision.
+# The two releases of stage 6: the tree under test is the "older release", and the "newer
+# release" is the same tree with one more migration (an empty table nothing reads). Built this
+# way round, the older release is exactly the tree under test: its code matches its own schema
+# (a tree with its newest migration removed would still query that migration's columns).
 NEWEST="$(cd "$ROOT" && ls backend/src/openspan03/adapters/persistence/migrations/versions/[0-9]*.py | sort | tail -n 1)"
+OLD_TOP="$(basename "$NEWEST" | cut -d_ -f1)"
+NEXT_REV=9999
+MIGRATION="$(dirname "$NEWEST")/${NEXT_REV}_deploy_test_probe.py"
+BLOB="$(printf '%s\n' '"""deploy-test only: one more migration for the newer release of stage 6."""' \
+  'import sqlalchemy as sa' 'from alembic import op' '' "revision = \"$NEXT_REV\"" "down_revision = \"$OLD_TOP\"" \
+  'branch_labels = None' 'depends_on = None' '' '' 'def upgrade() -> None:' \
+  '    op.create_table("deploy_test_probe", sa.Column("id", sa.Integer, primary_key=True))' '' '' \
+  'def downgrade() -> None:' '    op.drop_table("deploy_test_probe")' | git hash-object -w --stdin)"
 export GIT_WORK_TREE="$ROOT"
-OLD_TREE="$(GIT_INDEX_FILE="$WORK/old.index" bash -c "git read-tree $SHA && git rm --cached -q $NEWEST && git write-tree")"
-OLD="$(git commit-tree "$OLD_TREE" -p "$SHA" -m "older release")"
+NEW_TREE="$(GIT_INDEX_FILE="$WORK/new.index" bash -c "git read-tree $SHA && git update-index --add --cacheinfo 100644,$BLOB,$MIGRATION && git write-tree")"
+OLD="$SHA"
+NEW="$(git commit-tree "$NEW_TREE" -p "$SHA" -m "newer release")"
 unset GIT_WORK_TREE
-rm -f "$WORK/old.index"
+rm -f "$WORK/new.index"
 
 export OPENSPAN03_RELEASE="$SHA"
 export OPENSPAN03_REMOTE_DIR="$BASE" OPENSPAN03_ENV_FILE="$ENVF" OPENSPAN03_PROJECT="$PROJECT"
@@ -79,7 +90,7 @@ step_back() { dc stop api web >/dev/null 2>&1; dc run --rm --no-deps api alembic
 
 cleanup() {
   [ ! -f "$BASE/releases/$SHA/deploy/compose.yaml" ] || dc down --volumes --remove-orphans >/dev/null 2>&1 || true
-  docker image rm "$PREFIX-api:$SHA" "$PREFIX-web:$SHA" "$PREFIX-api:$OLD" "$PREFIX-web:$OLD" >/dev/null 2>&1 || true
+  docker image rm "$PREFIX-api:$SHA" "$PREFIX-web:$SHA" "$PREFIX-api:$NEW" "$PREFIX-web:$NEW" >/dev/null 2>&1 || true
   rm -rf "$WORK/git"
 }
 trap cleanup EXIT
@@ -129,8 +140,7 @@ done
 expect "2 archives after 3 backups" test "$(archives)" = 2
 
 echo "deploy-test: 6. rollback after a migrating upgrade"
-step_back  # the database one revision back (the older release's head)
-OLD_HEAD="$(revision)"
+OLD_HEAD="$(revision)"  # the older release (the tree under test) is at its own head
 out="$(deploy --local "$OLD")" || { echo "$out"; bad "deploying the older release failed"; exit 1; }
 grep -q "no migrations to run: no backup taken" <<<"$out" && ok "the older release runs on its own revision, no backup" || bad "older release: expected 'no migrations to run'"
 grep -q "No migration ran in this deploy" <<<"$out" && grep -q "up --detach --wait" <<<"$out" \
@@ -139,8 +149,8 @@ dc exec -T db psql -U openspan03 -d openspan03 -c "insert into settings (key, va
 touch "$DATA/app/probe-before"
 before_archives="$(archives)"
 
-out="$(deploy --local "$SHA")" || { echo "$out"; bad "the migrating upgrade failed"; exit 1; }
-expect "the upgrade migrated ($OLD_HEAD -> $HEAD_REV)" test "$(revision)" = "$HEAD_REV"
+out="$(deploy --local "$NEW")" || { echo "$out"; bad "the migrating upgrade failed"; exit 1; }
+expect "the upgrade migrated ($OLD_HEAD -> $NEXT_REV)" test "$(revision)" = "$NEXT_REV"
 grep -q "A migration ran in this deploy" <<<"$out" && ok "the upgrade says a migration ran" || bad "expected 'A migration ran in this deploy'"
 grep -q "Do NOT switch back with docker compose alone" <<<"$out" && ok "no code-only switch is offered after a migration" || bad "expected the warning against a code-only switch"
 if grep -q "To roll back to it" <<<"$out"; then bad "a code-only rollback was offered after a migration"; else ok "no code-only rollback line"; fi
@@ -158,10 +168,10 @@ state_before="$(api_state)"; archives_before="$(archives)"; current_before="$(re
 rc=0; out="$(deploy --local "$OLD")" || rc=$?
 echo "$out" | tail -n 8
 expect "the deploy was refused (exit $rc, expected 3)" test "$rc" = 3
-grep -q "REFUSED: the database is at migration revision $HEAD_REV" <<<"$out" && ok "it names the revision it does not know" || bad "expected 'REFUSED: ... $HEAD_REV'"
+grep -q "REFUSED: the database is at migration revision $NEXT_REV" <<<"$out" && ok "it names the revision it does not know" || bad "expected 'REFUSED: ... $NEXT_REV'"
 grep -q "openspan03-backup restore --force" <<<"$out" && ok "it prints the restore command" || bad "expected the restore command"
 grep -q "Can't locate revision" <<<"$out" && bad "alembic's own error leaked" || ok "no 'Can't locate revision'"
-expect "the database revision is unchanged" test "$(revision)" = "$HEAD_REV"
+expect "the database revision is unchanged" test "$(revision)" = "$NEXT_REV"
 expect "the running app is the same container, never restarted" test "$(api_state)" = "$state_before"
 expect "the running app still answers /readyz" ready
 expect "the current release link did not move" test "$(readlink "$BASE/releases/current")" = "$current_before"
