@@ -42,6 +42,8 @@ export type WatchApi = {
   /** DELETE /uploads/{id}: an upload no stream uses (the one left behind when creating the stream failed). */
   discardUpload: (uploadId: string) => Promise<void>;
   listRuns: (streamId: string, signal?: AbortSignal) => Promise<Run[]>;
+  /** One run (GET /runs/{id}): an earlier run takes its own mode, kind and retention mark from here. */
+  getRun: (runId: string, signal?: AbortSignal) => Promise<Run>;
   getStatus: (streamId: string, signal?: AbortSignal) => Promise<StreamStatus>;
   /** POST /streams/{id}/start: a new run (cameras and push streams run live). */
   startStream: (streamId: string) => Promise<StreamStatus>;

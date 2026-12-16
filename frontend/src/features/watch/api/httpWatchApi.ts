@@ -54,6 +54,7 @@ export function createHttpWatchApi(): WatchApi {
     },
     discardUpload: (id) => call("DELETE", `/uploads/${enc(id)}`),
     listRuns: (id, signal) => call("GET", `/streams/${enc(id)}/runs`, { signal }),
+    getRun: (runId, signal) => call("GET", `/runs/${enc(runId)}`, { signal }),
     getStatus: (id, signal) => call("GET", `/streams/${enc(id)}/status`, { signal }),
     startStream: (id) => call("POST", `/streams/${enc(id)}/start`),
     stopStream: (id) => call("POST", `/streams/${enc(id)}/stop`),

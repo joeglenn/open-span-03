@@ -111,6 +111,11 @@ export type Run = {
   started_at: string;
   ended_at: string | null;
   stats: Record<string, unknown>;
+  /** The stream's kind (null when the stream is gone). GET /runs/{id} and the run lists. */
+  source_kind?: StreamKind | null;
+  /** Retention removed this run's history up to this media time (and wall time): it starts after it. */
+  kept_from_ms?: number | null;
+  kept_from?: string | null;
 };
 
 /** services.stream_runtime.Lifecycle, plus "idle" for a stream without a run. */

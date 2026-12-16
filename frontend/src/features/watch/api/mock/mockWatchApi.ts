@@ -394,6 +394,13 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
       return [streamOf(streamId).run];
     },
 
+    async getRun(runId) {
+      await ready();
+      const s = runs.get(runId);
+      if (!s) throw new ApiError({ status: 404, code: "not_found", title: "Not found", detail: `run ${runId}` });
+      return { ...s.run, source_kind: s.stream.kind, kept_from_ms: null, kept_from: null };
+    },
+
     async getStatus(streamId): Promise<StreamStatus> {
       await ready();
       return statusOf(streamOf(streamId));

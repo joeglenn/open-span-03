@@ -977,10 +977,23 @@ export function WatchView({
     async (signal: AbortSignal) => {
       const [asks, current] = await Promise.all([api.listAsks(stream.id, signal), api.getStatus(stream.id, signal)]);
       if (!runId || runId === current.run_id) return { asks, status: current, historic: false };
-      const headMs = await api.runHead(runId, signal);
+      // Everything that belongs to a run comes from that run, never from the current one: its mode,
+      // kind and where retention cut its beginning (a mark of the current run would make an earlier
+      // run unplayable and give it the wrong date).
+      const [headMs, run] = await Promise.all([api.runHead(runId, signal), api.getRun(runId, signal)]);
       const status: StreamStatus = {
         ...current,
         run_id: runId,
+        mode: run.mode,
+        source_kind: run.source_kind ?? current.source_kind,
+        kept_from_ms: run.kept_from_ms ?? null,
+        kept_from: run.kept_from ?? null,
+        limited_by: "none",
+        image_detail_in_effect: "standard",
+        frame_side_in_effect: null,
+        frame_side_notes: [],
+        demand_hz: 0,
+        dropped_rows: 0,
         state: "stopped",
         reason: "an earlier run of this stream",
         reason_code: "ended",
