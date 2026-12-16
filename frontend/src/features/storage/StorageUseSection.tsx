@@ -60,7 +60,7 @@ export function StorageUseSection({ status }: { status: SystemStatus }) {
                       <div className="flex flex-col">
                         <dt className="text-muted">Keeps</dt>
                         <dd className="text-text" data-testid="storage-use-keeps">
-                          {retentionCell(u.retention_days)}
+                          {retentionCell(u.retention_days, u.retention_hold_until)}
                         </dd>
                       </div>
                       <div className="flex flex-col">

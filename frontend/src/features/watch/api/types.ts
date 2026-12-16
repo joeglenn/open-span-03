@@ -83,6 +83,9 @@ export type Stream = {
   kind: StreamKind;
   cadence_preset: string;
   retention_days: number | null;
+  /** The cooling-off after the setting was shortened: removal starts then (null: none). */
+  retention_hold_until?: string | null;
+  retention_held_days?: number | null;
   schedule: Record<string, unknown> | null;
   created_at: string;
   /** Cameras: a URL is stored (it is never sent back). */

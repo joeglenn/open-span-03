@@ -4,29 +4,53 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
-import { keepingNote, keepsLine, parseRetention, RETENTION_HINT, RETENTION_LABEL, type StreamStorage } from "./retention";
+import { RemovalConfirm } from "./RemovalConfirm";
+import {
+  DEFAULT_COOLING_OFF_HOURS,
+  holdNote,
+  keepingNote,
+  keepsLine,
+  parseRetention,
+  removalNotice,
+  RETENTION_HINT,
+  RETENTION_LABEL,
+  shortens,
+  type RemovalNotice,
+  type StreamStorage,
+} from "./retention";
 
 /**
  * How long the stream keeps its history, on the Watch view's stream settings (the same setting as
  * on Monitors). Saved with its own button: a typed number is not applied while it is being typed.
- * Keeping everything is a choice, not a problem: it never raises the settings marker.
+ * A save that removes history (a smaller number, or a number where it kept everything) is a second
+ * explicit step (`RemovalConfirm`); raising or clearing saves directly. Keeping everything is a
+ * choice, not a problem: it never raises the settings marker.
  */
 export function RetentionSetting({
   value,
   usage,
+  holdUntil,
+  coolingOffHours = DEFAULT_COOLING_OFF_HOURS,
   onSave,
+  now = () => new Date(),
 }: {
   /** The stream's `retention_days` (null: keep everything). */
   value: number | null;
   usage?: StreamStorage | undefined;
+  /** The stream's cooling-off after the setting was shortened (`retention_hold_until`). */
+  holdUntil?: string | null | undefined;
+  /** How long a shortened setting only counts on this install (system status). */
+  coolingOffHours?: number | undefined;
   /** Saves the new value; throws with a sentence to show when the server refuses it. */
   onSave: (days: number | null) => Promise<void>;
+  now?: () => Date;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
   const [saved, setSaved] = useState<number | null>(value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [confirm, setConfirm] = useState<RemovalNotice | null>(null);
   const form = useRef<HTMLFormElement>(null);
   // The Save button is disabled while saving and drops focus: a refusal puts it back on the field.
   const refocus = () => {
@@ -36,7 +60,24 @@ export function RetentionSetting({
   const parsed = parseRetention(text);
   const changed = !parsed.error && parsed.value !== saved;
   const note = keepingNote(saved, usage) ?? keepsLine(saved);
-  const submit = async (event: SyntheticEvent) => {
+  const hold = holdNote(holdUntil, now());
+  const save = async (days: number | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(days);
+      setSaved(days);
+      setConfirm(null);
+      setDone(true);
+    } catch (err) {
+      setConfirm(null);
+      setError(err instanceof Error ? err.message : "Not saved.");
+      refocus();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     setDone(false);
     if (parsed.error) {
@@ -45,30 +86,14 @@ export function RetentionSetting({
       return;
     }
     if (!changed) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await onSave(parsed.value);
-      setSaved(parsed.value);
-      setDone(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Not saved.");
-      refocus();
-    } finally {
-      setBusy(false);
+    if (parsed.value !== null && shortens(saved, parsed.value)) {
+      setConfirm(removalNotice(parsed.value, now(), coolingOffHours));
+      return;
     }
+    void save(parsed.value);
   };
   return (
-    <form
-      ref={form}
-      noValidate
-      className="flex flex-col gap-2"
-      aria-label="History kept"
-      data-testid="retention-setting"
-      onSubmit={(e) => {
-        void submit(e);
-      }}
-    >
+    <form ref={form} noValidate className="flex flex-col gap-2" aria-label="History kept" data-testid="retention-setting" onSubmit={submit}>
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-44 max-w-full">
           <Field label={RETENTION_LABEL} error={error ?? undefined}>
@@ -84,19 +109,40 @@ export function RetentionSetting({
                   setText(e.target.value);
                   setError(null);
                   setDone(false);
+                  setConfirm(null);
                 }}
               />
             )}
           </Field>
         </div>
-        <Button type="submit" variant="secondary" writes disabled={busy || (!parsed.error && !changed)}>
-          {busy ? "Saving…" : "Save"}
-        </Button>
+        {confirm ? null : (
+          <Button type="submit" variant="secondary" writes disabled={busy || (!parsed.error && !changed)}>
+            {busy ? "Saving…" : "Save"}
+          </Button>
+        )}
       </div>
+      {confirm ? (
+        <RemovalConfirm
+          notice={confirm}
+          busy={busy}
+          onConfirm={() => {
+            void save(parsed.value);
+          }}
+          onCancel={() => {
+            setConfirm(null);
+            refocus();
+          }}
+        />
+      ) : null}
       <p className="text-xs text-muted">{RETENTION_HINT}</p>
       {note ? (
         <p className="text-xs text-text" data-testid="retention-note" aria-live="polite">
           {note}
+        </p>
+      ) : null}
+      {hold ? (
+        <p className="text-xs text-text" data-testid="retention-hold" role="status">
+          {hold}
         </p>
       ) : null}
       {done ? (

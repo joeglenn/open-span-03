@@ -55,6 +55,10 @@ describe("the retention setting on the Watch view", () => {
     expect(save).toBeDisabled(); // nothing changed yet
     await user.type(within(setting).getByLabelText("Keep history for (days)"), "7");
     await user.click(save);
+    // from keeping everything to a number removes history: a second, explicit step first
+    const confirm = await within(setting).findByRole("alertdialog", { name: "Remove older history?" });
+    expect(update).not.toHaveBeenCalled();
+    await user.click(within(confirm).getByRole("button", { name: "Remove older history" }));
     await waitFor(() => {
       expect(update).toHaveBeenCalledWith(stream.id, { retention_days: 7 });
     });
@@ -88,5 +92,63 @@ describe("the retention setting on the Watch view", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByText(/Whole days from 1 to 36500/)).toBeInTheDocument();
     expect(field).toHaveFocus();
+  });
+
+  it("a shorter value waits for the second step; the words name the date, what goes and when", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(() => Promise.resolve());
+    const now = () => new Date("2026-12-10T12:00:00Z");
+    render(<RetentionSetting value={30} onSave={onSave} now={now} coolingOffHours={24} />);
+    const field = screen.getByLabelText("Keep history for (days)");
+    await user.clear(field);
+    await user.type(field, "2{Enter}");
+    const confirm = await screen.findByRole("alertdialog", { name: "Remove older history?" });
+    expect(confirm).toHaveFocus(); // a screen reader reads it at once
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); // its own button, not Save
+    const text = confirm.textContent;
+    expect(text).toMatch(/This stream's history from before .*8.* will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\./);
+    expect(text).toMatch(/This cannot be undone\. Removal starts .*11.*; change the setting back before then to keep it\./);
+    // Escape goes back to the field, nothing saved
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(field).toHaveFocus();
+    expect(onSave).not.toHaveBeenCalled();
+    // again, and this time confirmed by keyboard
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByRole("alertdialog");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Remove older history" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(2);
+    });
+  });
+
+  it("raising or clearing the value saves directly", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn(() => Promise.resolve());
+    render(<RetentionSetting value={7} onSave={onSave} />);
+    const field = screen.getByLabelText("Keep history for (days)");
+    await user.clear(field);
+    await user.type(field, "30{Enter}");
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(30);
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await user.clear(field);
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(onSave).toHaveBeenLastCalledWith(null);
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("during the server's cooling-off it says when removal starts", () => {
+    const now = () => new Date("2026-12-10T12:00:00Z");
+    const { rerender } = render(<RetentionSetting value={2} holdUntil="2026-12-11T12:00:00Z" onSave={() => Promise.resolve()} now={now} />);
+    expect(screen.getByTestId("retention-hold")).toHaveTextContent(/^Removal starts .*; change the setting back before then to keep it\.$/);
+    rerender(<RetentionSetting value={2} holdUntil="2026-12-09T12:00:00Z" onSave={() => Promise.resolve()} now={now} />);
+    expect(screen.queryByTestId("retention-hold")).toBeNull(); // over
   });
 });

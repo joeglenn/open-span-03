@@ -358,7 +358,16 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
         if (patch.retention_days !== null && patch.retention_days !== undefined && (patch.retention_days < 1 || patch.retention_days > 36500)) {
           throw new ApiError({ status: 422, code: "request.invalid", title: "Invalid request", detail: "retention_days must be from 1 to 36500" });
         }
-        s.stream.retention_days = patch.retention_days ?? null;
+        // Like the server: a shorter setting (or one where it kept everything) waits a cooling-off;
+        // raising or clearing it ends one.
+        const next = patch.retention_days ?? null;
+        const was = s.stream.retention_days;
+        if (next !== was) {
+          const shorter = next !== null && (was === null || next < was);
+          s.stream.retention_hold_until = shorter ? new Date(Date.now() + 24 * 3_600_000).toISOString() : null;
+          s.stream.retention_held_days = shorter ? was : null;
+        }
+        s.stream.retention_days = next;
       }
       if ("frame_max_side" in patch) {
         // Like a server with no cap: the choice is what a start would use. A running run keeps its own size.

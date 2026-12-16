@@ -23,12 +23,17 @@ import { kindOfUrl } from "./camera";
 import { CADENCE_PRESETS, cadenceTruth } from "./health";
 import { draftOf, toSchedule, validateSchedule, type ScheduleDraft } from "./schedule";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { RemovalConfirm } from "@/features/storage/RemovalConfirm";
 import {
+  holdNote,
   keepingNote,
   keepsLine,
   parseRetention,
+  removalNotice,
   RETENTION_HINT,
   RETENTION_LABEL,
+  shortens,
+  type RemovalNotice,
   type StreamStorage,
 } from "@/features/storage/retention";
 
@@ -51,6 +56,7 @@ export function MonitorForm({
   highDetail = "loading",
   frameSize,
   usage,
+  coolingOffHours,
 }: {
   open: boolean;
   onClose: () => void;
@@ -65,6 +71,8 @@ export function MonitorForm({
   frameSize?: FrameSize | undefined;
   /** The stream's disk use from the system status (its measured growth a day), when there is one. */
   usage?: StreamStorage | undefined;
+  /** How long a shortened retention only counts on this install (system status). */
+  coolingOffHours?: number | undefined;
 }) {
   const id = useId();
   const editing = monitor !== null;
@@ -80,6 +88,8 @@ export function MonitorForm({
   const [anyway, setAnyway] = useState(false);
   const [high, setHigh] = useState(streamDetail === "high");
   const [size, setSize] = useState<number | null>(monitor?.frame_max_side ?? null);
+  // A save that removes history waits for a second, explicit step (RemovalConfirm).
+  const [confirm, setConfirm] = useState<RemovalNotice | null>(null);
   const link = useLinkCheck(uri);
   // Under the field: what the setting does, or (empty) a calm note on what keeping everything costs.
   const parsedRetention = parseRetention(retention);
@@ -112,8 +122,8 @@ export function MonitorForm({
     return e;
   };
 
-  const submit = async (event: SyntheticEvent) => {
-    event.preventDefault();
+  const submit = async (event: SyntheticEvent | null, confirmed = false) => {
+    event?.preventDefault();
     const e = check();
     const se = validateSchedule(schedule);
     setErrors(e);
@@ -143,6 +153,15 @@ export function MonitorForm({
       }
     }
     const retentionDays = retention.trim() ? Number(retention) : null;
+    // Only a value the user changed is sent: a form opened before the setting was changed elsewhere
+    // (the Watch view) must not put the old value back when it is saved for another reason.
+    const retentionChanged = !monitor || retentionDays !== (monitor.retention_days ?? null);
+    if (monitor && retentionChanged && !confirmed && shortens(monitor.retention_days, retentionDays) && retentionDays !== null) {
+      setBusy(false);
+      setConfirm(removalNotice(retentionDays, new Date(), coolingOffHours));
+      return;
+    }
+    setConfirm(null);
     let streamId = monitor?.stream_id ?? null;
     try {
       if (!monitor) {
@@ -167,7 +186,7 @@ export function MonitorForm({
           enabled,
           schedule: toSchedule(schedule),
           cadence_preset: cadence,
-          retention_days: retentionDays,
+          ...(retentionChanged ? { retention_days: retentionDays } : {}),
           ...(size !== (monitor?.frame_max_side ?? null) ? { frame_max_side: size } : {}),
         },
       });
@@ -312,6 +331,7 @@ export function MonitorForm({
                 placeholder="forever"
                 onChange={(e) => {
                   setRetention(e.target.value);
+                  setConfirm(null);
                 }}
               />
             )}
@@ -339,6 +359,24 @@ export function MonitorForm({
             {retentionNote}
           </p>
         ) : null}
+        {holdNote(monitor?.retention_hold_until) ? (
+          <p className="-mt-2 text-xs text-text" data-testid="retention-hold">
+            {holdNote(monitor?.retention_hold_until)}
+          </p>
+        ) : null}
+        {confirm ? (
+          <RemovalConfirm
+            notice={confirm}
+            busy={busy}
+            onConfirm={() => {
+              void submit(null, true);
+            }}
+            onCancel={() => {
+              setConfirm(null);
+              focusField("retention");
+            }}
+          />
+        ) : null}
 
         {errors.form ? <ProblemAlert title="Not saved">{errors.form}</ProblemAlert> : null}
 
@@ -346,7 +384,7 @@ export function MonitorForm({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || confirm !== null}>
             {busy ? "Saving…" : editing ? "Save" : "Add camera"}
           </Button>
         </div>

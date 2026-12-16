@@ -57,6 +57,48 @@ export function keepsLine(days: number | null): string | null {
   return `History older than ${String(days)} day${days === 1 ? "" : "s"} is removed, oldest first, while the stream keeps running.`;
 }
 
+/** How long a shortened setting only counts before removal starts (the server's default). */
+export const DEFAULT_COOLING_OFF_HOURS = 24;
+
+/**
+ * A save that removes existing history: the value goes down, or from empty (keep everything) to a
+ * number. Raising the value or clearing it removes nothing and saves directly.
+ */
+export function shortens(saved: number | null | undefined, next: number | null): boolean {
+  return next !== null && (saved === null || saved === undefined || next < saved);
+}
+
+export type RemovalNotice = { title: string; lines: [string, string]; confirm: string; cancel: string };
+
+/**
+ * The second step before a save that removes history: the same words on the Watch view and in the
+ * camera form. It names the date before which the stream's history goes, what goes and what stays,
+ * that it cannot be undone, and when it starts (after the server's cooling-off).
+ */
+export function removalNotice(days: number, now: Date, coolingOffHours: number = DEFAULT_COOLING_OFF_HOURS): RemovalNotice {
+  const hour = 3_600_000;
+  const before = new Date(now.getTime() - days * 24 * hour);
+  const starts =
+    coolingOffHours > 0
+      ? `Removal starts ${formatDateTime(new Date(now.getTime() + coolingOffHours * hour).toISOString())}; change the setting back before then to keep it.`
+      : "Removal starts within a few minutes.";
+  return {
+    title: "Remove older history?",
+    lines: [
+      `This stream's history from before ${formatDateTime(before.toISOString())} will be removed: readings, events with their pictures, boxes and heatmaps, and frames. Unacknowledged alerts are kept.`,
+      `This cannot be undone. ${starts} After that, history older than ${String(days)} day${days === 1 ? "" : "s"} keeps being removed as it ages.`,
+    ],
+    confirm: "Remove older history",
+    cancel: "Go back",
+  };
+}
+
+/** Next to the setting while the server's cooling-off lasts; null when there is none (or it is over). */
+export function holdNote(holdUntil: string | null | undefined, now: Date = new Date()): string | null {
+  if (!holdUntil || new Date(holdUntil).getTime() <= now.getTime()) return null;
+  return `Removal starts ${formatDateTime(holdUntil)}; change the setting back before then to keep it.`;
+}
+
 /** The one-line summary on the Monitors list. */
 export function retentionSummary(days: number | null | undefined, usage: StreamStorage | undefined): string {
   if (days) return `Keeps history ${String(days)} day${days === 1 ? "" : "s"}`;
@@ -76,18 +118,24 @@ export function oldestText(usage: StreamStorage): string {
   return usage.oldest_at ? formatDateTime(usage.oldest_at) : "nothing kept yet";
 }
 
-export function retentionCell(days: number | null | undefined): string {
-  return days ? `${String(days)} day${days === 1 ? "" : "s"}` : "everything";
+export function retentionCell(days: number | null | undefined, holdUntil?: string | null, now: Date = new Date()): string {
+  const cell = days ? `${String(days)} day${days === 1 ? "" : "s"}` : "everything";
+  if (!holdUntil || new Date(holdUntil).getTime() <= now.getTime()) return cell;
+  return `${cell} (removal starts ${formatDateTime(holdUntil)})`;
 }
 
 /** One sentence about the retention passes (removals since start, or a dry period). */
 export function retentionPassLine(pass: RetentionPass | null | undefined): string | null {
   if (!pass) return null;
   if (pass.dry_run) {
-    const until = pass.grace_until ? ` until ${formatDateTime(pass.grace_until)}` : "";
+    // The dry-run setting has no end; the grace period after the upgrade has one.
+    const until = !pass.dry_run_setting && pass.grace_until ? ` until ${formatDateTime(pass.grace_until)}` : "";
     const would = Object.entries(pass.would_remove).filter(([, n]) => n > 0);
     const what = would.length ? `: it would remove ${would.map(([k, n]) => `${String(n)} ${k}`).join(", ")}` : "";
     return `Retention only reports for now${until}${what}. Nothing is removed yet.`;
+  }
+  if (pass.paused_until) {
+    return `Retention is paused until ${formatDateTime(pass.paused_until)}: the clock jumped forward, and nothing is removed until it has run steadily for a day.`;
   }
   const removed = Object.entries(pass.removed).filter(([, n]) => n > 0);
   if (!removed.length) return pass.passes > 0 ? "Retention has had nothing to remove since the app started." : null;

@@ -28,6 +28,7 @@ export function StreamSettings({
   onItems,
   handle,
   usage,
+  coolingOffHours,
 }: {
   stream: Stream;
   highDetail: HighDetail | undefined | "loading";
@@ -38,6 +39,8 @@ export function StreamSettings({
   onChanged: () => void;
   /** Called with the notes and problems shown in these settings (the same ones that are drawn) whenever they change. */
   onItems?: (items: SettingsItem[]) => void;
+  /** How long a shortened retention only counts on this install (system status). */
+  coolingOffHours?: number | undefined;
   /** `reveal()` scrolls these settings into view and moves focus to their heading. */
   handle?: Ref<StreamSettingsHandle>;
   /** The stream's disk use (system status), for the "keeping everything" note. */
@@ -147,6 +150,8 @@ export function StreamSettings({
       <RetentionSetting
         value={stream.retention_days}
         usage={usage}
+        holdUntil={stream.retention_hold_until}
+        coolingOffHours={coolingOffHours}
         onSave={async (days) => {
           try {
             await api.updateStream(stream.id, { retention_days: days });

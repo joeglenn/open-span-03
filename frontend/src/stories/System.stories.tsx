@@ -9,6 +9,7 @@ import {
   STORAGE_OTHER_DATA,
   STORAGE_RECENT_FLOOR,
   STORAGE_USAGE_PENDING,
+  STORAGE_COOLING,
   STORAGE_WITH_USAGE,
   VECTORS_IDLE,
   VECTORS_OFF,
@@ -46,6 +47,10 @@ export const VectorsOff: Story = { name: "Memory: vectors off", render: () => <S
 export const StorageUse: Story = {
   name: "Disk use per stream: streams by size, retention, growth, oldest data",
   render: () => <System storage={STORAGE_WITH_USAGE} vectors={VECTORS_IDLE} />,
+};
+export const StorageUseCoolingOff: Story = {
+  name: "Disk use per stream: a shortened setting in its cooling-off",
+  render: () => <System storage={STORAGE_COOLING} vectors={VECTORS_IDLE} />,
 };
 export const StorageUsePending: Story = {
   name: "Disk use per stream: before the first refresh, retention in its grace period",

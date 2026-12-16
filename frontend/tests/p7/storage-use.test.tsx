@@ -1,9 +1,13 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import {
   growthText,
+  holdNote,
+  removalNotice,
+  retentionCell,
+  shortens,
   keepingNote,
   keepsLine,
   parseRetention,
@@ -65,6 +69,36 @@ describe("retention words", () => {
   });
 });
 
+describe("the confirmation and the cooling-off in words", () => {
+  it("only a smaller value, or a number where it kept everything, removes history", () => {
+    expect(shortens(30, 2)).toBe(true);
+    expect(shortens(null, 7)).toBe(true);
+    expect(shortens(7, 30)).toBe(false);
+    expect(shortens(7, null)).toBe(false);
+    expect(shortens(7, 7)).toBe(false);
+  });
+  it("names the date, what goes, what stays and when it starts", () => {
+    const n = removalNotice(1, new Date("2026-12-10T12:00:00Z"), 24);
+    expect(n.title).toBe("Remove older history?");
+    expect(n.lines[0]).toMatch(/^This stream's history from before .+ will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\.$/);
+    expect(n.lines[1]).toMatch(/^This cannot be undone\. Removal starts .+; change the setting back before then to keep it\. After that, history older than 1 day keeps being removed as it ages\.$/);
+    expect(removalNotice(3, new Date(), 0).lines[1]).toMatch(/Removal starts within a few minutes\./);
+    expect(n.confirm).toBe("Remove older history");
+  });
+  it("the cooling-off next to the setting and in the panel", () => {
+    const now = new Date("2026-12-10T12:00:00Z");
+    expect(holdNote("2026-12-11T12:00:00Z", now)).toMatch(/^Removal starts .+; change the setting back before then to keep it\.$/);
+    expect(holdNote("2026-12-09T12:00:00Z", now)).toBeNull();
+    expect(holdNote(null, now)).toBeNull();
+    expect(retentionCell(2, "2026-12-11T12:00:00Z", now)).toMatch(/^2 days \(removal starts .+\)$/);
+    expect(retentionCell(2, null, now)).toBe("2 days");
+  });
+  it("the dry-run setting has no end; a clock jump pauses removal", () => {
+    expect(retentionPassLine({ ...RETENTION_GRACE, dry_run_setting: true })).toMatch(/^Retention only reports for now: it would remove/);
+    expect(retentionPassLine({ ...RETENTION_PASSES, paused_until: "2026-12-11T12:00:00Z" })).toMatch(/^Retention is paused until .+: the clock jumped forward/);
+  });
+});
+
 describe("System page: disk use per stream", () => {
   it("lists streams by disk use with their retention, growth and oldest data, and the totals", async () => {
     system(STORAGE_WITH_USAGE);
@@ -119,5 +153,52 @@ describe("Monitors: the retention setting covers all of the history", () => {
     await user.clear(field);
     await user.type(field, "x");
     expect(within(form).queryByTestId("retention-note")).toBeNull();
+  });
+
+  async function editRow(name: string) {
+    const user = userEvent.setup();
+    const rows = await screen.findAllByTestId("monitor-row");
+    const row = rows.find((r) => within(r).queryByText(name));
+    if (!row) throw new Error(`no ${name} row`);
+    await user.click(within(row).getByRole("button", { name: /edit/i }));
+    return { user, form: await screen.findByTestId("monitor-form") };
+  }
+
+  it("a number where it kept everything needs the second step before it is sent", async () => {
+    const sent: unknown[] = [];
+    system(STORAGE_WITH_USAGE, (m, url, b) => {
+      if (m === "PATCH" && url.endsWith("/monitor")) sent.push(b);
+      return undefined;
+    });
+    renderApp("/monitors");
+    const { user, form } = await editRow("Gate");
+    await user.type(within(form).getByLabelText("Keep history for (days)"), "14");
+    await user.click(within(form).getByRole("button", { name: /^Save/ }));
+    const confirm = await within(form).findByRole("alertdialog", { name: "Remove older history?" });
+    expect(confirm).toHaveTextContent(/history from before .* will be removed: readings, events with their pictures, boxes and heatmaps, and frames\. Unacknowledged alerts are kept\./);
+    expect(confirm).toHaveTextContent(/This cannot be undone\. Removal starts .*; change the setting back before then to keep it\./);
+    expect(sent).toEqual([]);
+    await user.click(within(confirm).getByRole("button", { name: "Remove older history" }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toMatchObject({ retention_days: 14 });
+  });
+
+  it("a save for another reason does not send the retention again (a stale form cannot undo a change)", async () => {
+    const sent: Record<string, unknown>[] = [];
+    system(STORAGE_WITH_USAGE, (m, url, b) => {
+      if (m === "PATCH" && url.endsWith("/monitor")) sent.push(b as Record<string, unknown>);
+      return undefined;
+    });
+    renderApp("/monitors");
+    const { user, form } = await editRow("Yard camera");
+    await user.click(within(form).getByLabelText(/Monitor on/));
+    await user.click(within(form).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(sent[0]).not.toHaveProperty("retention_days");
   });
 });

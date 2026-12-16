@@ -129,6 +129,8 @@ describe("Monitors page", () => {
     await userEvent.clear(within(dialog).getByRole("textbox", { name: /Keep history for/ }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Keep history for/ }), "14");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    // 30 days to 14 removes history: the second step first
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Remove older history" }));
     await waitFor(() => {
       expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     });

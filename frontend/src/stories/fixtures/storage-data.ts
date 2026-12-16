@@ -52,6 +52,7 @@ const usageRow = (stream_id: string, name: string, retention_days: number | null
   stream_id,
   name,
   retention_days,
+  retention_hold_until: null as string | null,
   frames_bytes: frames,
   frame_files: Math.round(frames / 30_000),
   database_bytes: db,
@@ -76,7 +77,10 @@ export const USAGE = {
 export const RETENTION_PASSES = {
   passes: 96,
   dry_run: false,
-  grace_until: null,
+  dry_run_setting: false,
+  cooling_off_hours: 24,
+  paused_until: null as string | null,
+  grace_until: null as string | null,
   removed: { decisions: 2_100_000, events: 61_000, localizations: 690_000, frames: 48_000, files: 48_000 },
   would_remove: {},
   backlog: false,
@@ -92,4 +96,10 @@ export const RETENTION_GRACE = {
   would_remove: { events: 20_000, localizations: 20_000, frames: 20_000 },
 };
 export const STORAGE_WITH_USAGE = { ...STORAGE_OK, usage: USAGE, retention: RETENTION_PASSES };
+/** The shed's setting was just shortened from 30 to 7 days: removal waits for the cooling-off. */
+export const USAGE_COOLING = {
+  ...USAGE,
+  streams: USAGE.streams.map((r) => (r.stream_id === "s-shed" ? { ...r, retention_hold_until: "2026-12-11T08:00:00Z" } : r)),
+};
+export const STORAGE_COOLING = { ...STORAGE_OK, usage: USAGE_COOLING, retention: RETENTION_PASSES };
 export const STORAGE_USAGE_PENDING = { ...STORAGE_OK, usage: null, retention: RETENTION_GRACE };
