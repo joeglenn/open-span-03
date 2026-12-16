@@ -9,10 +9,10 @@ import { REAL_MEDIA, restartRun, uploadAndWatch, waitForAnalysis } from "./media
  * JSON log (docs/benchmarks/data/template-trial-*.json; bench/template-trial/summarize.py prints the table).
  *
  *   OPENSPAN03_REAL_CLIPS=<bench dir with demos/{security,wildlife}-v1*.mp4> OPENSPAN03_E2E_FAST_URL=... \
- *   OPENSPAN03_REVIEW_DIR=<an output dir> ./x e2e-stack --project=templates e2e/template-trial.spec.ts
+ *   OPENSPAN03_REVIEW_DIR=<an output dir> ./x e2e-stack --project=templates --no-deps e2e/smoke.spec.ts e2e/template-trial.spec.ts
  *
- * (hold the GPU lock while it runs; the model servers are the real ones, see docs/img/README.md).
- * Skipped without real model servers and the clips; the gate never runs it for real.
+ * (hold the GPU lock while it runs; the model servers are the real ones, see docs/img/README.md; smoke.spec.ts
+ * signs the admin in first). Skipped without real model servers and the clips; the gate never runs it for real.
  */
 const out = process.env.OPENSPAN03_REVIEW_DIR ?? ".";
 const CASES = [

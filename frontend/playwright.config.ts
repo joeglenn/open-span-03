@@ -67,10 +67,11 @@ export default defineConfig({
       use: { ...devices["Desktop Firefox"] },
     },
     // Camera templates, templates of your own, the Demo clips section, public cams without a picture
-    // area: the flows in Chromium, the phone widths (390 and 360 px) in Firefox.
+    // area: the flows in Chromium, the phone widths (390 and 360 px) in Firefox. The template trial
+    // (template-trial.spec.ts) runs here too; it skips without real model servers.
     {
       name: "templates",
-      testMatch: /camera-templates\.spec\.ts/,
+      testMatch: /(camera-templates|template-trial)\.spec\.ts/,
       dependencies: ["smoke"],
       use: { ...devices["Desktop Chrome"] },
     },

@@ -80,16 +80,21 @@ only what those logs say, read at the sampled seconds (every 6 s and every 3 s).
 label**, so no answer is called right or wrong here, and no accuracy is claimed.
 
 - **Front door, answers of the model.** *Is a person at the door?* answered no from 12 s to 60 s (0.99 up to 54 s,
-  0.89 at 60 s), and yes from 66 s to the end (0.96, 0.97, 0.97, then 0.72 at 84 s). *How many people are in view?*
+  0.89 at 60 s), and yes from 66 s to the end (0.91, 0.74, 0.99, 0.96). *How many people are in view?*
   answered 0 from 6 s to 54 s and 1 from 60 s. *Is a package on the ground near the door?* answered no at every
   sampled second. *Is the door open?* answered no at every sampled second except 6 s, where it gave no clear answer.
-- **Yard, answers of the model.** *Is an animal in view?* answered yes at 6 to 12 s and 18 to 33 s, no at 15 s and
-  from 36 s. *Which animal is in view?* answered deer at 6 to 12 s, 18, 21, 27 and 30 s, none at 3, 15, 36 and 39 s,
-  and gave no clear answer at 24 s (0.26) and 33 s (0.53). *How many animals are in view?* answered 1 at 6 to 12 s,
-  2 at 18 to 30 s and 0 at 3, 15, 36 and 39 s, with no clear answer at 33 s. *Is a person in view?* answered yes only
-  at 15 s (0.96) and no at every other sampled second, except 3 s (no clear answer).
+- **Yard, answers of the model.** *Is an animal in view?* answered yes at 6 to 12 s and 18 to 30 s, no at 3, 15 and
+  39 s, and gave no clear answer at 33 and 36 s. *Which animal is in view?* answered deer at 6, 9, 18, 21, 27, 30 and
+  36 s, none at 3, 15 and 39 s, and gave no clear answer at 12 s (0.47), 24 s (0.33) and 33 s (0.51). *How many
+  animals are in view?* answered 1 at 6 to 12 s, 2 at 18, 21, 27 and 30 s and 0 at 3 and 39 s, with no clear answer
+  at 15, 24, 33 and 36 s. *Is a person in view?* answered yes only at 15 s (0.98) and no at every other sampled
+  second, except 3 s (no clear answer).
 - **The shown state lags.** The state the page shows changes only after a few readings, so it follows these answers
-  a few seconds late (for example the yard's "animal" state is still on at 36 and 39 s, where the answer is no).
+  a few seconds late (for example the yard's "animal" state is still on at 33 to 39 s, where the answer is no or
+  unclear). A count's state follows the detector's count when there is one, so it can also differ from the model's
+  answer. The front door count state was 1 from 61 s, two seconds after the first answer of 1; in the first run of
+  this trial (version 1.1.0) it stayed 0 to the end because of a fault in the app, fixed in 1.1.2
+  ([benchmarks/template-trial.md](benchmarks/template-trial.md)).
 
 No ask was reworded because of this. What was **not** tried: there was no real footage of a driveway or a shop
 interior, so those two sets were not run at all; no alert was ticked, so none was seen to fire; the stack had the

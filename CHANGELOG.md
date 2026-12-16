@@ -3,6 +3,13 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.2]
+
+### Fixed
+
+- A count question's shown count could stay at an old value on a still scene. When the picture changed too little for the app to notice (a person walking up to a door covers only a few pixels), the detectors' last count was reused for every later frame without ever going stale, so "How many people are in view?" stayed at 0 while the model saw a person; in a shop it rose 12 s late and stayed at 1 for half a minute after the room was empty. The detectors now look again every two seconds or so for count questions even when the picture seems unchanged.
+- Counts from the slower detector (SAM 3) that arrived after such reused frames were thrown away as out of date; they are now used.
+
 ## [1.1.1]
 
 ### Fixed

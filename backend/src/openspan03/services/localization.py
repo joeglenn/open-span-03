@@ -14,7 +14,10 @@ and which are persisted in `localizations`.
   cadence. The tracker steps on every frame the worker processes: with detections when
   the detector ran, else predict-only, so the boxes move between detections.
 - Change gate: a frame the change gate called unchanged reuses the last result (no
-  perception call, no tracker step).
+  perception call, no tracker step), except for a count ask whose last detection is as old
+  as a count may be to drive the state (`count_max_age_s`, scaled like the other ages): the
+  gate misses small things (a person at a door covers a few pixels of its thumbnail), and a
+  reused count would otherwise stand for the first frame of the scene for ever.
 - Degraded: when the perception endpoint has no detector the heatmap's components are
   the boxes (no tracks, no count); when the endpoint is down nothing is localized and
   calls are retried after `retry_after_s`. The reason is reported for the stream status.
@@ -218,7 +221,8 @@ class _AskTrack:
     target: str | None = None  # the phrase this state belongs to (an edit to it resets the state)
     job_count: bool | None = None  # whether the last job said "count ask" (True -> False resets)
     second_count: int | None = None  # the second detector's latest count
-    second_count_ms: int | None = None
+    second_count_ms: int | None = None  # the frame it holds for (moved on by reused frames)
+    second_frame_ms: int | None = None  # the frame the second detector actually counted
     last_second_ms: int | None = None  # media time of the last second-detector call
 
 
@@ -472,6 +476,21 @@ class Localizer:
             self._asks[ask_id] = state
         return state
 
+    def _count_due(self, t_ms: int, targets: Sequence[LocTarget], states: Mapping[str, _AskTrack]) -> bool:
+        """A count ask's detector count is as old as it may be to drive the state: look again
+        even if the change gate saw no change (it misses a person who covers a few pixels of its
+        thumbnail), so a reused count never stands for a frame much older than that."""
+        if not self._has_detector:
+            return False
+        limit = self._allowed_age_ms(self.config.count_max_age_s)
+        for t in targets:
+            st = states[t.ask_id]
+            if not (t.count or st.counted) or st.last_detect_ms is None:
+                continue
+            if t_ms - st.last_detect_ms >= limit or t_ms < st.last_detect_ms:
+                return True
+        return False
+
     def _due(self, last_ms: int | None, t_ms: int, hz: float) -> bool:
         return last_ms is None or t_ms - last_ms >= 1000.0 / hz - 1e-6 or t_ms < last_ms
 
@@ -527,7 +546,11 @@ class Localizer:
         states = {t.ask_id: self._state(t.ask_id) for t in targets}
         for t in targets:
             states[t.ask_id].target, states[t.ask_id].job_count = t.target, t.count
-        if not job.changed and all(states[t.ask_id].loc is not None for t in targets):
+        if (
+            not job.changed
+            and all(states[t.ask_id].loc is not None for t in targets)
+            and not self._count_due(job.t_ms, targets, states)
+        ):
             self.stats.cache_hits += 1
             for t in targets:  # the scene did not change: same boxes, now for this frame
                 st = states[t.ask_id]
@@ -675,10 +698,10 @@ class Localizer:
             st = self._asks.get(r.id)
             if st is None or (st.target is not None and st.target != phrases.get(r.id)):
                 continue  # gone, or edited to another phrase while this count was computed
-            if st.second_count_ms is not None and st.second_count_ms > job.t_ms:
+            if st.second_frame_ms is not None and st.second_frame_ms > job.t_ms:
                 self.stats.second_stale += 1  # a newer frame's count is in already
                 continue
-            st.second_count, st.second_count_ms = r.count, job.t_ms
+            st.second_count, st.second_count_ms, st.second_frame_ms = r.count, job.t_ms, job.t_ms
             if st.loc is not None and st.loc.source == "detector" and st.loc.t_ms is not None:
                 st.loc = st.loc.model_copy(update={"count": self._shown_count(st, st.loc.t_ms)})
 

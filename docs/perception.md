@@ -471,7 +471,14 @@ ON, choice asks with an answer, count asks always). A count ask's target is usua
   tracker per run and ask; track ids start at 1 and are never reused in a run. Its
   thresholds come from the detector's (`/health`: high = count threshold, low = box
   threshold).
-- **Change gate.** An unchanged frame reuses the last result: no perception call.
+- **Change gate.** An unchanged frame reuses the last result: no perception call. Count asks
+  are the exception: once their last detection is as old as a count may be to drive the state
+  (`count_max_age_s`, 2 s, or more on a slow stream as in "When boxes are shown"), the
+  detectors look again even on an unchanged frame. The gate compares 32 x 32 grey thumbnails
+  and misses small things: on the front door demo clip a person who walked up at 59 s never
+  made a frame "changed", the count of the empty first second was reused to the end, and the
+  count ask stayed at 0 while the model read 1 (before 1.1.2). A yes/no ask's boxes on an
+  unchanged frame are still reused without a limit.
 - **Degraded.** No detector: the heatmap's hot components are the boxes (no tracks, no
   count), and the stream status says so. Endpoint down: nothing is localized for
   `retry_after_s` (5 s), then it is tried again.

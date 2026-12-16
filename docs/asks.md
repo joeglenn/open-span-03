@@ -12,7 +12,7 @@ A set of asks for a kind of camera view (a front door, a driveway) can be kept a
 |---|---|---|---|
 | bool | "Is/Are/Does/Can ...?" | `on`, `off`, `unknown` | hysteresis (below) |
 | choice | "Which/What/Where ...?", "Is it A, B or C?" | an option key | majority of the last 5 beats, 3 votes |
-| count | "How many ...?" | `0`..`10`, `11_plus` | median of the last 5 beats |
+| count | "How many ...?" | `0`..`10`, `11_plus` | median of the last 5 beats; each beat gives the detector's count when it has a fresh one, else the model's readout ([perception.md](perception.md#localization-in-the-app)) |
 | window | trend and direction wording | as bool or choice | over a strip of recent frames |
 
 ## Yes/no asks: the state machine
