@@ -341,7 +341,9 @@ class MemoryMaintenance:
             }
         partitions = await repo.decision_partitions()
         for name in droppable_partitions(partitions, list(cutoffs.values())):
-            await repo.drop_decision_partition(name)
+            if not await repo.drop_decision_partition(name, now=now):
+                _log.info("retention: %s kept: a stream's setting no longer lets go of that month", name)
+                continue
             report.partitions_dropped.append(name)
             self.ledger.recount_decisions = True
         for stream_id, cutoff in cutoffs.items():

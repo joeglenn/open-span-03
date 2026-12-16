@@ -35,6 +35,7 @@ from openspan03.adapters.persistence.db import DEFAULT_PARTITION, PARTITION_LOCK
 from openspan03.adapters.persistence.retention_sql import STREAM_ALLOWS
 from openspan03.domain.memory import WINDOW_SECONDS, EmbeddedVector, EmbedderId, Note, NoteLevel
 from openspan03.domain.models import FrameRecord
+from openspan03.domain.retention import removal_cutoff
 from openspan03.errors import DatabaseUnavailable, NotFound
 from openspan03.ports.memory import (
     ExpiredNotes,
@@ -577,10 +578,30 @@ class SqlMemoryRepository:
             names = [n for n in rows.scalars() if _PARTITION.fullmatch(n)]
         return [(n, *partition_bounds(n)) for n in names]
 
-    async def drop_decision_partition(self, name: str) -> None:
-        partition_bounds(name)  # raises ValueError for anything but a monthly partition name
+    async def drop_decision_partition(self, name: str, *, now: datetime | None = None) -> bool:
+        lower, upper = partition_bounds(name)  # raises ValueError for anything but a monthly name
         async with self._tx() as conn:
             await conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": PARTITION_LOCK_KEY})
+            if now is not None:
+                # The plan is minutes old by now (the rollups run in between): read every stream
+                # that may have rows in this month again, locked FOR SHARE (a PATCH of its setting
+                # takes FOR UPDATE, so it waits until this transaction ends), and drop only if each
+                # one's setting still lets go of the whole month.
+                rows = (
+                    await conn.execute(
+                        text(
+                            "SELECT s.retention_days, s.retention_held_days, s.retention_hold_until "
+                            "FROM streams s WHERE EXISTS (SELECT 1 FROM runs r WHERE r.stream_id = s.id "
+                            "AND r.started_at < :upper AND (r.ended_at IS NULL OR r.ended_at >= :lower)) "
+                            "ORDER BY s.id FOR SHARE OF s"
+                        ),
+                        {"lower": lower, "upper": upper},
+                    )
+                ).all()
+                for days, held, until in rows:
+                    cut = removal_cutoff(days, held, until, now)
+                    if cut is None or cut < upper:
+                        return False
             exists = await conn.scalar(text("SELECT to_regclass(:n) IS NOT NULL"), {"n": name})
             if exists:
                 # The runs' marks move past the rows this drop removes, in the same transaction
@@ -594,6 +615,7 @@ class SqlMemoryRepository:
                     )
                 )
             await conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
+        return True
 
     async def delete_decisions(
         self,

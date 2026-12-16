@@ -25,6 +25,7 @@ from tests.contract.suites.retention import (
     RetentionBudgetContract,
     RetentionContract,
     RetentionEnv,
+    RetentionPartitionDropContract,
     RetentionReadersContract,
     RetentionSafetyContract,
     RetentionWaitStoppedContract,
@@ -37,6 +38,7 @@ class TestPostgresRetention(
     RetentionBudgetContract,
     RetentionSafetyContract,
     RetentionWaitStoppedContract,
+    RetentionPartitionDropContract,
 ):
     @pytest.fixture(params=["postgres"])
     def env(self, sql_store: SqlStore, tmp_path: Path) -> RetentionEnv:

@@ -189,7 +189,11 @@ class MemoryRepository(Protocol):
         """Monthly partitions of `decisions` as (name, lower, upper); not the default one."""
         ...
 
-    async def drop_decision_partition(self, name: str) -> None: ...
+    async def drop_decision_partition(self, name: str, *, now: datetime | None = None) -> bool:
+        """Drop a monthly decisions partition (and move the runs' marks past it). With `now`, only
+        if every stream with a run in that month still lets go of all of it, read again (and locked
+        against a concurrent change of the setting) in the drop's own transaction; False: kept."""
+        ...
 
     async def delete_decisions(
         self,

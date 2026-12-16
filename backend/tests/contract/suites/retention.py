@@ -1127,3 +1127,62 @@ class RetentionWaitStoppedContract:
         await caught_up(job)
         assert await kept_all(env, r) == before
         assert await env.retention.run_trims([r.id]) == {}
+
+
+class RetentionPartitionDropContract:
+    """S-1 (third review): the month partition drop reads the streams' settings again in its own
+    transaction; a setting cleared or raised after the plan keeps the month."""
+
+    async def _world(self, env: RetentionEnv) -> tuple[Stream, Run, datetime]:
+        await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+        s, r = await hourly_stream(env, "one camera", 1, start=T0, hours=40 * 24)
+        return s, r, T0 + 41 * DAY  # May is past every cutoff: droppable
+
+    async def _set(self, env: RetentionEnv, s: Stream, days: int | None) -> None:
+        async with env.store.unit_of_work() as u:
+            cur = await u.streams.get(s.id)
+            assert cur is not None
+            await u.streams.update(cur.model_copy(update={"retention_days": days}))
+            await u.commit()
+
+    async def _may_rows(self, env: RetentionEnv, r: Run) -> int:
+        june = datetime(2026, 6, 1, tzinfo=UTC)
+        return len([t for t in (await kept(env, r))["decisions"] if t < june])
+
+    async def test_a_setting_changed_between_plan_and_drop_keeps_the_month(self, env: RetentionEnv) -> None:
+        for change in (None, 365):  # cleared, then raised
+            s, r, now = await self._world(env)
+            may = await self._may_rows(env, r)
+            assert may > 0
+            job = job_for(env, SetClock(now))
+            listed = env.memory.decision_partitions
+
+            async def change_then_list(
+                s: Stream = s, change: int | None = change, listed: Any = listed
+            ) -> Any:
+                await self._set(env, s, change)  # the owner saves while the pass is under way
+                return await listed()
+
+            env.memory.decision_partitions = change_then_list  # type: ignore[method-assign]
+            try:
+                report = await job.run_once()
+            finally:
+                env.memory.decision_partitions = listed  # type: ignore[method-assign]
+            # May holds the stream's rows: kept (an empty month nobody has rows in may still go)
+            assert "decisions_y2026m05" not in report.partitions_dropped, change
+            assert await self._may_rows(env, r) == may, change
+            async with env.store.unit_of_work() as u:
+                await u.streams.delete(s.id)
+                await u.commit()
+
+    async def test_the_drop_itself_checks_the_settings(self, env: RetentionEnv) -> None:
+        s, r, now = await self._world(env)
+        name = "decisions_y2026m05"
+        await self._set(env, s, None)
+        assert await env.memory.drop_decision_partition(name, now=now) is False
+        await self._set(env, s, 40)  # 40 days back from now is in May
+        assert await env.memory.drop_decision_partition(name, now=now) is False
+        assert await self._may_rows(env, r) > 0
+        await self._set(env, s, 1)
+        assert await env.memory.drop_decision_partition(name, now=now) is True
+        assert await self._may_rows(env, r) == 0

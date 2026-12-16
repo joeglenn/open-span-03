@@ -23,7 +23,7 @@ from openspan03.domain.memory import (
     window_floor,
 )
 from openspan03.domain.models import Decision, FrameRecord, MemoryNote
-from openspan03.domain.retention import RunTrim, allows
+from openspan03.domain.retention import RunTrim, allows, removal_cutoff
 from openspan03.errors import NotFound
 from openspan03.ports.memory import (
     ExpiredNotes,
@@ -308,14 +308,28 @@ class InMemoryMemoryRepository:
             if (mark is None or mark.trimmed_to_ms < d.t_media_ms) and d.run_id in self._t["runs"]:
                 marks[d.run_id] = RunTrim(d.run_id, d.t_media_ms, d.wall_time)
 
-    async def drop_decision_partition(self, name: str) -> None:
+    async def drop_decision_partition(self, name: str, *, now: datetime | None = None) -> bool:
         lower, upper = partition_bounds(name)
+        if now is not None:  # as the SQL store: every stream with a run in the month lets go of it
+            for s in list(self._t["streams"].values()):
+                overlaps = any(
+                    getattr(r, "stream_id", None) == s.id
+                    and r.started_at < upper
+                    and (r.ended_at is None or r.ended_at >= lower)
+                    for r in self._t["runs"].values()
+                )
+                if not overlaps:
+                    continue
+                cut = removal_cutoff(s.retention_days, s.retention_held_days, s.retention_hold_until, now)
+                if cut is None or cut < upper:
+                    return False
         gone = []
         for key, d in list(self._t["decisions"].items()):
             if isinstance(d, Decision) and lower <= d.wall_time < upper:
                 gone.append(d)
                 del self._t["decisions"][key]
         self._mark(gone)
+        return True
 
     async def delete_decisions(
         self,
