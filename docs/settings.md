@@ -66,7 +66,9 @@ named fallback is used.
 | `OPENSPAN03_DISK_PASS_MAX_FRAMES` | int | `20000` | One emergency pass deletes at most this many frames; the next check continues. |
 | `OPENSPAN03_DISK_PASS_MAX_GB` | float | `10.0` | One emergency pass deletes at most this many GB. |
 | `OPENSPAN03_DISK_CHECK_S` | float | `30.0` | Seconds between looks at the free space. |
-| `OPENSPAN03_DISK_AGE_PASS_S` | float | `3600.0` | Seconds between passes that apply each stream's `retention_days` to frames. |
+| `OPENSPAN03_DISK_AGE_PASS_S` | float | `3600.0` | Seconds between passes that apply each stream's `retention_days` to the frame files of ended runs and remove frame files an interrupted retention pass left behind ([operations.md](operations.md#retention)). |
+| `OPENSPAN03_RETENTION_GRACE_HOURS` | float | `24.0` | For this many hours after this version first runs, retention of events, heatmaps, kept frames and scene notes only logs what it would remove (`would remove ...` at INFO); decisions are trimmed as before. 0: no grace period ([upgrade.md](upgrade.md)). |
+| `OPENSPAN03_RETENTION_DRY_RUN` | bool | false | `true`: retention of events, heatmaps, kept frames and scene notes never removes anything, it only logs what it would remove; decisions are still trimmed. |
 | `OPENSPAN03_MEMORY_MIN_TEXT_COVERAGE` | float | `0.5` | A search hit is evidence when this share of the query's words is in the note. |
 | `OPENSPAN03_MEMORY_MAX_VECTOR_DISTANCE` | float | `0.6` | A text-vector hit is evidence within this cosine distance. |
 | `OPENSPAN03_MEMORY_MAX_IMAGE_DISTANCE` | float | `0.7` | A keyframe-image hit is evidence within this cosine distance. |

@@ -5,7 +5,8 @@ import { MonitorForm } from "@/features/monitors/MonitorForm";
 import { MonitorsPage } from "@/features/monitors/MonitorsPage";
 import { draftOf, validateSchedule, type ScheduleDraft } from "@/features/monitors/schedule";
 import { ScheduleEditor } from "@/features/monitors/ScheduleEditor";
-import { fakeProblem } from "@/stories/fixtures/fakeApi";
+import { FAKE_STATUS, fakeProblem } from "@/stories/fixtures/fakeApi";
+import { STORAGE_WITH_USAGE, USAGE } from "@/stories/fixtures/storage-data";
 import { MIXED_REASON_MONITOR, SAMPLE_MONITORS } from "@/stories/fixtures/p5-data";
 import { WithFakeApi } from "@/stories/fixtures/WithFakeApi";
 
@@ -27,6 +28,18 @@ export const CameraDownModelsMissing: Story = {
     <WithFakeApi
       route={(method, url) =>
         method === "GET" && url.endsWith("/api/v1/monitors") ? { status: 200, body: [MIXED_REASON_MONITOR, ...SAMPLE_MONITORS] } : undefined
+      }
+    >
+      <MonitorsPage />
+    </WithFakeApi>
+  ),
+};
+export const WithDiskUse: Story = {
+  name: "Cameras with their disk use (keeps everything: about X a day)",
+  render: () => (
+    <WithFakeApi
+      route={(method, url) =>
+        method === "GET" && url.endsWith("/system/status") ? { status: 200, body: { ...FAKE_STATUS, storage: STORAGE_WITH_USAGE } } : undefined
       }
     >
       <MonitorsPage />
@@ -75,6 +88,22 @@ export const AddCamera: Story = {
       }
     >
       <MonitorForm open monitor={null} takenNames={[]} onClose={() => undefined} onSaved={() => undefined} />
+    </WithFakeApi>
+  ),
+};
+
+export const EditKeepsEverything: Story = {
+  name: "Edit a monitor that keeps everything (the growth a day under the field)",
+  render: () => (
+    <WithFakeApi>
+      <MonitorForm
+        open
+        monitor={SAMPLE_MONITORS[1] ?? null}
+        takenNames={[]}
+        usage={USAGE.streams[0]}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />
     </WithFakeApi>
   ),
 };

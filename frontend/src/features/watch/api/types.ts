@@ -161,6 +161,9 @@ export type StreamStatus = {
   dropped_rows: number;
   /** Assumed addition: media time of the newest beat, where the socket resumes. */
   head_ms: number;
+  /** Retention removed the run's history up to this media time (and wall time): it starts after it. Only from GET /streams/{id}/status. */
+  kept_from_ms?: number | null;
+  kept_from?: string | null;
 };
 
 export type Ask = {
@@ -201,7 +204,7 @@ export type Upload = {
   video_codec?: string | null;
 };
 export type StreamCreate = { name: string; kind: StreamKind; upload_id?: string; uri?: string; detail?: "standard" | "high"; frame_max_side?: number | null };
-export type StreamPatch = { name?: string; detail?: "standard" | "high"; frame_max_side?: number | null };
+export type StreamPatch = { name?: string; detail?: "standard" | "high"; frame_max_side?: number | null; retention_days?: number | null };
 
 // --- /ws/runs/{id} ------------------------------------------------------------------
 

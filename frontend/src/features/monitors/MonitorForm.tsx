@@ -23,6 +23,14 @@ import { kindOfUrl } from "./camera";
 import { CADENCE_PRESETS, cadenceTruth } from "./health";
 import { draftOf, toSchedule, validateSchedule, type ScheduleDraft } from "./schedule";
 import { ScheduleEditor } from "./ScheduleEditor";
+import {
+  keepingNote,
+  keepsLine,
+  parseRetention,
+  RETENTION_HINT,
+  RETENTION_LABEL,
+  type StreamStorage,
+} from "@/features/storage/retention";
 
 const CAMERA_SCHEMES = /^(rtsps?|https?):\/\//i;
 
@@ -42,6 +50,7 @@ export function MonitorForm({
   streamDetail = "standard",
   highDetail = "loading",
   frameSize,
+  usage,
 }: {
   open: boolean;
   onClose: () => void;
@@ -54,6 +63,8 @@ export function MonitorForm({
   highDetail?: HighDetail | undefined | "loading";
   /** `frame_size` of the system status: the default picture size, the cap and the steps. */
   frameSize?: FrameSize | undefined;
+  /** The stream's disk use from the system status (its measured growth a day), when there is one. */
+  usage?: StreamStorage | undefined;
 }) {
   const id = useId();
   const editing = monitor !== null;
@@ -70,6 +81,11 @@ export function MonitorForm({
   const [high, setHigh] = useState(streamDetail === "high");
   const [size, setSize] = useState<number | null>(monitor?.frame_max_side ?? null);
   const link = useLinkCheck(uri);
+  // Under the field: what the setting does, or (empty) a calm note on what keeping everything costs.
+  const parsedRetention = parseRetention(retention);
+  const retentionNote = parsedRetention.error
+    ? null
+    : (keepingNote(parsedRetention.value, usage) ?? keepsLine(parsedRetention.value));
   const problemShown = link.state.kind === "result" && !link.state.result.ok;
   const formRef = useRef<HTMLFormElement>(null);
   const focusField = (field: string) => {
@@ -284,12 +300,8 @@ export function MonitorForm({
 
         <ScheduleEditor value={schedule} onChange={setSchedule} errors={scheduleErrors} />
 
-        <div className="grid grid-cols-2 gap-4">
-          <Field
-            label="Keep decisions for (days)"
-            error={errors.retention}
-            hint="Older decisions are removed by the regular upkeep. Empty: keep everything."
-          >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={RETENTION_LABEL} error={errors.retention} hint={RETENTION_HINT}>
             {(control) => (
               <Input
                 {...control}
@@ -322,6 +334,11 @@ export function MonitorForm({
             )}
           </Field>
         </div>
+        {retentionNote ? (
+          <p className="-mt-3 text-xs text-muted" data-testid="retention-note">
+            {retentionNote}
+          </p>
+        ) : null}
 
         {errors.form ? <ProblemAlert title="Not saved">{errors.form}</ProblemAlert> : null}
 

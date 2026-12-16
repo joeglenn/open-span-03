@@ -1,0 +1,103 @@
+/**
+ * A stream's retention (`retention_days`) and its disk use, in plain words (docs/operations.md,
+ * "Retention" and "Disk use per stream"). The setting covers everything the stream keeps:
+ * decisions, events, heatmaps and boxes, pictures and scene notes. Empty keeps everything: that is
+ * a choice, so it is said calmly, with the measured growth once there is one.
+ */
+import type { SystemStatus } from "@/lib/api/types";
+import { formatDateTime } from "@/lib/format";
+
+import { formatBytes } from "@/features/system/storage";
+
+export type StorageUsage = NonNullable<NonNullable<SystemStatus["storage"]>["usage"]>;
+export type StreamStorage = StorageUsage["streams"][number];
+export type RetentionPass = NonNullable<NonNullable<SystemStatus["storage"]>["retention"]>;
+
+export const RETENTION_LABEL = "Keep history for (days)";
+export const RETENTION_HINT =
+  "Decisions, events, heatmaps and boxes, pictures and notes older than this are removed by the regular upkeep, also while the stream runs. Empty: keep everything.";
+export const MAX_RETENTION_DAYS = 36500;
+
+/** The figures of one stream, when the last refresh has them. */
+export function usageOf(status: Pick<SystemStatus, "storage"> | null | undefined, streamId: string): StreamStorage | undefined {
+  return status?.storage?.usage?.streams.find((s) => s.stream_id === streamId);
+}
+
+/** "7" -> 7, "" -> null; anything else is an error sentence. */
+export function parseRetention(text: string): { value: number | null; error: string | null } {
+  const t = text.trim();
+  if (!t) return { value: null, error: null };
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_RETENTION_DAYS) {
+    return { value: null, error: "Whole days from 1 to 36500, or empty to keep everything." };
+  }
+  return { value: n, error: null };
+}
+
+/** "about 1.2 GB a day"; null when there is no measured rate yet. */
+export function perDay(usage: StreamStorage | undefined): string | null {
+  if (usage === undefined || usage.per_day_bytes === null) return null;
+  return `about ${formatBytes(usage.per_day_bytes)} a day`;
+}
+
+/**
+ * The calm note under the setting when it is empty. With a measured rate it gives the number;
+ * before that, a plain sentence without one. Null when a retention is set.
+ */
+export function keepingNote(days: number | null, usage: StreamStorage | undefined): string | null {
+  if (days !== null) return null;
+  const rate = perDay(usage);
+  if (rate) return `Keeping everything: ${rate} at the current rate.`;
+  return "Keeping everything: the stored history grows for as long as the stream runs.";
+}
+
+/** What the setting does, for the line under the field when it is set. */
+export function keepsLine(days: number | null): string | null {
+  if (days === null) return null;
+  return `History older than ${String(days)} day${days === 1 ? "" : "s"} is removed, oldest first, while the stream keeps running.`;
+}
+
+/** The one-line summary on the Monitors list. */
+export function retentionSummary(days: number | null | undefined, usage: StreamStorage | undefined): string {
+  if (days) return `Keeps history ${String(days)} day${days === 1 ? "" : "s"}`;
+  const rate = perDay(usage);
+  return rate ? `Keeps everything (${rate})` : "Keeps everything";
+}
+
+/** The growth cell of the storage panel. */
+export function growthText(usage: StreamStorage): string {
+  if (usage.per_day_bytes === null) return "not measured yet";
+  const hours = usage.measured_hours ?? 24;
+  const over = hours >= 24 ? "last 24 hours" : `last ${hours.toFixed(hours < 10 ? 1 : 0)} hours`;
+  return `${formatBytes(usage.per_day_bytes)} a day (${over})`;
+}
+
+export function oldestText(usage: StreamStorage): string {
+  return usage.oldest_at ? formatDateTime(usage.oldest_at) : "nothing kept yet";
+}
+
+export function retentionCell(days: number | null | undefined): string {
+  return days ? `${String(days)} day${days === 1 ? "" : "s"}` : "everything";
+}
+
+/** One sentence about the retention passes (removals since start, or a dry period). */
+export function retentionPassLine(pass: RetentionPass | null | undefined): string | null {
+  if (!pass) return null;
+  if (pass.dry_run) {
+    const until = pass.grace_until ? ` until ${formatDateTime(pass.grace_until)}` : "";
+    const would = Object.entries(pass.would_remove).filter(([, n]) => n > 0);
+    const what = would.length ? `: it would remove ${would.map(([k, n]) => `${String(n)} ${k}`).join(", ")}` : "";
+    return `Retention only reports for now${until}${what}. Nothing is removed yet.`;
+  }
+  const removed = Object.entries(pass.removed).filter(([, n]) => n > 0);
+  if (!removed.length) return pass.passes > 0 ? "Retention has had nothing to remove since the app started." : null;
+  const backlog = pass.backlog ? " Older history is still being removed, a batch at a time." : "";
+  return `Removed by retention since the app started: ${removed.map(([k, n]) => `${String(n)} ${k}`).join(", ")}.${backlog}`;
+}
+
+/** The note on the Watch view when the run's beginning was removed by retention. */
+export function trimmedNote(keptFrom: string | null | undefined, days: number | null | undefined): string | null {
+  if (!keptFrom) return null;
+  const keep = days ? ` (this stream keeps ${String(days)} day${days === 1 ? "" : "s"})` : "";
+  return `History before ${formatDateTime(keptFrom)} was removed by retention${keep}.`;
+}

@@ -118,6 +118,14 @@ export default defineConfig({
       dependencies: ["smoke"],
       use: { ...devices["Desktop Firefox"] },
     },
+    // Retention and disk use on the real backend: the Watch view's setting, the camera form's
+    // note and the System page's disk use per stream, at desktop and phone width.
+    {
+      name: "retention",
+      testMatch: /retention\.spec\.ts/,
+      dependencies: ["smoke"],
+      use: { ...devices["Desktop Chrome"] },
+    },
     // Manual, outside the gate: two real public cams through the real app (needs the internet and
     // E2E_REAL_CAMS=1; without it every test skips).
     {

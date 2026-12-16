@@ -354,6 +354,12 @@ export function createMockWatchApi(options: MockOptions = {}): WatchApi & { scen
         s.stream.detail = patch.detail;
         s.stream.detail_in_effect = scenario === "highdetail" || scenario === "highdetail-down" ? patch.detail : "standard";
       }
+      if ("retention_days" in patch) {
+        if (patch.retention_days !== null && patch.retention_days !== undefined && (patch.retention_days < 1 || patch.retention_days > 36500)) {
+          throw new ApiError({ status: 422, code: "request.invalid", title: "Invalid request", detail: "retention_days must be from 1 to 36500" });
+        }
+        s.stream.retention_days = patch.retention_days ?? null;
+      }
       if ("frame_max_side" in patch) {
         // Like a server with no cap: the choice is what a start would use. A running run keeps its own size.
         s.stream.frame_max_side = patch.frame_max_side ?? null;

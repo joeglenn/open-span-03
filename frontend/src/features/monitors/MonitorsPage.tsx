@@ -20,6 +20,7 @@ import { useApi } from "@/lib/api/useApi";
 
 import { CADENCE_PRESETS, cadenceTruth, healthDetail, highDetailFallback, healthFacts, healthNotes, healthRaw, healthState } from "./health";
 import { MonitorForm } from "./MonitorForm";
+import { retentionSummary, usageOf, type StreamStorage } from "@/features/storage/retention";
 import { describeSchedule } from "./schedule";
 
 /** Health changes by the second (frame age, retries): poll a little faster than the System page. */
@@ -34,8 +35,11 @@ function MonitorRow({
   onEdit,
   busy,
   detail: streamDetail,
+  usage,
 }: {
   monitor: Monitor;
+  /** The stream's disk use (system status), for the "keeps everything" growth; undefined before it is known. */
+  usage?: StreamStorage | undefined;
   /** The stream's High detail setting and what is in effect (read from the stream: monitors do not carry it). */
   detail?: { setting: DetailChoice; inEffect: DetailChoice | undefined } | undefined;
   /** The switch position (the click shows at once; the server's answer follows). */
@@ -83,7 +87,7 @@ function MonitorRow({
           {describeSchedule(monitor.schedule)}
         </p>
         <p className="text-xs text-muted">
-          Keeps decisions {monitor.retention_days ? `${String(monitor.retention_days)} days` : "forever"} · cadence {cadence}
+          <span data-testid="monitor-retention">{retentionSummary(monitor.retention_days, usage)}</span> · cadence {cadence}
           {cadenceInfo.applied === false ? (
             <span title={cadenceInfo.note} data-testid="monitor-cadence-note">
               {" "}
@@ -268,6 +272,7 @@ export function MonitorsPage() {
                 enabled={pending[m.stream_id]?.was === m.enabled ? (pending[m.stream_id]?.on ?? m.enabled) : m.enabled}
                 busy={busy === m.stream_id}
                 detail={detailOf(m.stream_id)}
+                usage={system.state === "ready" ? usageOf(system.data, m.stream_id) : undefined}
                 onToggle={(on) => {
                   void toggle(m, on);
                 }}
@@ -292,6 +297,7 @@ export function MonitorsPage() {
           streamDetail={form.monitor ? (detailOf(form.monitor.stream_id)?.setting ?? "standard") : "standard"}
           highDetail={system.state === "ready" ? (system.data.high_detail ?? { configured: false, sleeping: false, state: "unknown" as const }) : "loading"}
           frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
+          usage={form.monitor && system.state === "ready" ? usageOf(system.data, form.monitor.stream_id) : undefined}
           onClose={closeForm}
           onSaved={() => {
             closeForm();

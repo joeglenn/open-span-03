@@ -1,0 +1,193 @@
+import type { Page } from "@playwright/test";
+
+import { expect, expectNoSeriousA11yIssues, signIn, test } from "./fixtures";
+import { TRUTH_CLIP, uploadAndWatch } from "./media";
+import { dir } from "./shots";
+
+/*
+ * Retention and disk use on the REAL backend (docs/operations.md, "Retention"): the history setting
+ * on the Watch view's stream settings (saved on the stream, read back from the API, refused out of
+ * range), the "keeping everything" note in the camera form, and the System page's disk use per
+ * stream once the background figures have been worked out. Desktop and phone (390 px: no sideways
+ * scroll). Screenshots (OPENSPAN03_REVIEW_DIR): `real-retention-*`.
+ */
+test.describe.configure({ mode: "serial" });
+
+const PREFIX = "E2E retention ";
+const RTSP = process.env.E2E_RTSP; // the test RTSP server of ./x e2e (the camera is never started here)
+let streamId = "";
+
+async function api<T>(page: Page, path: string, init?: { method?: string; data?: unknown }): Promise<T> {
+  const response = await page.request.fetch(`/api/v1${path}`, {
+    method: init?.method ?? "GET",
+    ...(init?.data !== undefined ? { data: init.data } : {}),
+  });
+  expect(response.ok(), `${init?.method ?? "GET"} ${path}: ${String(response.status())} ${await response.text()}`).toBe(true);
+  return (await response.json()) as T;
+}
+
+type Usage = { stream_id: string; name: string; retention_days: number | null; frames_bytes: number; database_bytes: number };
+type Storage = { usage: { as_of: string; streams: Usage[] } | null; retention: { dry_run: boolean } | null };
+
+async function noSideways(page: Page, what: string) {
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+  expect(widths.scroll, `${what} is wider than the screen`).toBeLessThanOrEqual(widths.client);
+}
+
+async function shot(page: Page, name: string, locator?: string) {
+  if (!dir) return;
+  await page.waitForTimeout(300);
+  if (locator) {
+    await page.getByTestId(locator).screenshot({ path: `${dir}/${name}.png`, animations: "disabled" });
+    return;
+  }
+  await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true, animations: "disabled" });
+}
+
+test.afterAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  try {
+    await signIn(page);
+    const list = (await (await page.request.get("/api/v1/streams")).json()) as { id: string; name: string }[];
+    for (const s of list) {
+      if (!s.name.startsWith(PREFIX)) continue;
+      await page.request.post(`/api/v1/streams/${encodeURIComponent(s.id)}/stop`);
+      await page.request.delete(`/api/v1/streams/${encodeURIComponent(s.id)}`);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("the Watch view's history setting: keeping everything is a note, not a marker; a number is saved on the stream", async ({ page }) => {
+  test.skip(!TRUTH_CLIP, "needs the real API of ./x e2e or ./x e2e-stack");
+  test.setTimeout(180_000);
+  await signIn(page);
+  streamId = await uploadAndWatch(page, TRUTH_CLIP ?? "", `${PREFIX}clip`);
+  const setting = page.getByTestId("retention-setting");
+  const field = setting.getByLabel("Keep history for (days)");
+  await expect(field).toHaveValue("");
+  // no figures yet for this stream: a plain sentence, without a number
+  await expect(setting.getByTestId("retention-note")).toHaveText("Keeping everything: the stored history grows for as long as the stream runs.");
+  // a choice, not a problem: the Asks heading row shows no settings marker for it
+  await expect(page.getByTestId("settings-marker")).toHaveCount(0);
+  await expectNoSeriousA11yIssues(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setting.scrollIntoViewIfNeeded();
+  await shot(page, "real-retention-watch-keeps-everything-1440", "stream-settings");
+
+  // out of range: refused in the page before anything is sent, focus stays on the field
+  await field.fill("0");
+  await field.press("Enter");
+  await expect(setting.getByText(/Whole days from 1 to 36500/)).toBeVisible();
+  await expect(field).toBeFocused();
+  // and by the server, with its code
+  const bad = await page.request.patch(`/api/v1/streams/${encodeURIComponent(streamId)}`, { data: { retention_days: 0 } });
+  expect(bad.status()).toBe(422);
+  expect(await bad.json()).toMatchObject({ code: "request.invalid" });
+
+  await field.fill("7");
+  await setting.getByRole("button", { name: "Save" }).click();
+  await expect(setting.getByRole("status")).toHaveText("Saved.");
+  await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBe(7);
+  await expect(setting.getByTestId("retention-note")).toContainText("History older than 7 days is removed");
+  await page.reload();
+  await expect(page.getByTestId("retention-setting").getByLabel("Keep history for (days)")).toHaveValue("7");
+  await shot(page, "real-retention-watch-7-days-1440", "stream-settings");
+
+  // back to keeping everything (empty)
+  const again = page.getByTestId("retention-setting");
+  await again.getByLabel("Keep history for (days)").fill("");
+  await again.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBeNull();
+});
+
+test("the System page lists the streams by disk use once the figures are worked out", async ({ page }) => {
+  test.skip(!TRUTH_CLIP || !streamId, "needs the stream of the first test");
+  test.setTimeout(180_000);
+  await signIn(page);
+  // the figures are worked out in the background a minute after the start, then every 30 minutes
+  await expect
+    .poll(async () => (await api<{ storage: Storage }>(page, "/system/status")).storage.usage?.streams.map((s) => s.stream_id) ?? [], {
+      timeout: 120_000,
+      intervals: [2000, 5000],
+    })
+    .toContain(streamId);
+  const storage = (await api<{ storage: Storage }>(page, "/system/status")).storage;
+  const mine = storage.usage?.streams.find((s) => s.stream_id === streamId);
+  console.log(`retention e2e: figures ${JSON.stringify({ as_of: storage.usage?.as_of, mine })}`);
+  expect(mine?.frames_bytes ?? 0).toBeGreaterThan(0); // the run kept frames
+  expect(mine?.database_bytes ?? 0).toBeGreaterThan(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/system");
+  const panel = page.getByTestId("storage-use");
+  await expect(panel.getByRole("heading", { name: "Disk use per stream" })).toBeVisible();
+  const row = panel.locator(`[data-testid="storage-use-row"][data-stream-id="${streamId}"]`);
+  await expect(row).toContainText(`${PREFIX}clip`);
+  await expect(row.getByTestId("storage-use-keeps")).toHaveText("everything");
+  await expect(panel.getByTestId("storage-use-asof")).toContainText("As of");
+  await expect(panel.getByRole("button")).toHaveCount(0); // nothing here deletes anything
+  await expectNoSeriousA11yIssues(page);
+  await shot(page, "real-retention-storage-panel-1440", "storage-use");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.getByTestId("storage-use")).toBeVisible();
+  await noSideways(page, "the System page with disk use per stream");
+  await expectNoSeriousA11yIssues(page);
+  await shot(page, "real-retention-storage-panel-390", "storage-use");
+});
+
+test("phone: the setting on the Watch view and the camera form's note, without sideways scroll", async ({ page }) => {
+  test.skip(!TRUTH_CLIP || !streamId, "needs the stream of the first test");
+  test.setTimeout(120_000);
+  await signIn(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/live/${encodeURIComponent(streamId)}`);
+  const setting = page.getByTestId("retention-setting");
+  await setting.scrollIntoViewIfNeeded();
+  await expect(setting.getByLabel("Keep history for (days)")).toBeVisible();
+  await noSideways(page, "the Watch view with the history setting");
+  await shot(page, "real-retention-watch-390", "stream-settings");
+
+  // keyboard: the field and Save are reached with Tab, Enter saves
+  await setting.getByLabel("Keep history for (days)").focus();
+  await page.keyboard.type("30");
+  await page.keyboard.press("Enter");
+  await expect(setting.getByRole("status")).toHaveText("Saved.");
+  await expect.poll(async () => (await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBe(30);
+});
+
+for (const [width, label] of [[1440, "desktop"], [390, "phone"]] as const) {
+  test(`the camera form (${label}): an honest label, the "keeping everything" note, and a number saved`, async ({ page }) => {
+    test.skip(!RTSP, "needs the real API and the test RTSP server of ./x e2e");
+    test.setTimeout(120_000);
+    await signIn(page);
+    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    const name = `${PREFIX}camera ${label}`;
+    const created = await api<{ id: string }>(page, "/streams", {
+      method: "POST",
+      data: { name, kind: "rtsp", uri: `rtsp://${RTSP ?? ""}/cam` },
+    });
+    await page.goto("/monitors");
+    const row = page.getByTestId("monitor-row").filter({ has: page.getByRole("heading", { name }) });
+    await expect(row.getByTestId("monitor-retention")).toHaveText("Keeps everything");
+    await row.getByRole("button", { name: /edit/i }).click();
+    const form = page.getByTestId("monitor-form");
+    const field = form.getByRole("textbox", { name: "Keep history for (days)" });
+    await expect(field).toHaveValue("");
+    await expect(form.getByTestId("retention-note")).toContainText("Keeping everything");
+    await expectNoSeriousA11yIssues(page);
+    if (width < 600) await noSideways(page, "the camera form");
+    await field.scrollIntoViewIfNeeded();
+    await shot(page, `real-retention-monitor-form-${String(width)}`, "monitor-form");
+    await field.fill("14");
+    await expect(form.getByTestId("retention-note")).toContainText("History older than 14 days is removed");
+    await form.getByRole("button", { name: /^Save/ }).click();
+    await expect(form).toBeHidden();
+    await expect(row.getByTestId("monitor-retention")).toHaveText("Keeps history 14 days");
+    expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(created.id)}`)).retention_days).toBe(14);
+  });
+}

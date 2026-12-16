@@ -112,6 +112,21 @@ about it.
   times per run, about 0.3 MB) and is rebuilt from disk at start. Many runs without a retention setting
   add up slowly.
 
+## Storage and retention
+
+- **Retention removes data for good.** Raising or clearing `retention_days` stops further
+  removal; it does not bring back what is gone. Only a backup has it.
+- **The database does not shrink on disk.** Rows removed by retention leave free space inside
+  PostgreSQL's files, which new rows reuse; the files themselves only shrink when a whole
+  decisions partition is dropped (when every stream lets go of a month). So with retention set,
+  the database stops growing rather than getting smaller.
+- **One stream that keeps everything keeps every decisions partition.** The other streams'
+  old decisions are then deleted row by row, which is slower and leaves more free space inside
+  the files than dropping a month.
+- **A stream's database share is an estimate** (rows times the table's average row size), within
+  about 10 % of the measured table sizes in the check in
+  [operations.md](operations.md#disk-use-per-stream). The figures are up to 30 minutes old (`as_of`).
+
 ## Not run or not proven
 
 - **NVIDIA hardware.** Every measurement is from one AMD machine. The `gpu-12gb` profile and

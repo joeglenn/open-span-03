@@ -45,3 +45,51 @@ export const VECTORS_IDLE = { ...VECTORS, state: "idle" as const, waiting: 0, wa
 export const VECTORS_WORKING = { ...VECTORS, state: "working" as const, waiting: 340, waiting_after_model_change: 300 };
 export const VECTORS_WAITING = { ...VECTORS, state: "waiting_for_embedder" as const, waiting: 58, waiting_after_model_change: 0 };
 export const VECTORS_OFF = { ...VECTORS, state: "off" as const, waiting: null, waiting_after_model_change: null, embedder: null };
+
+/** Disk use per stream (`storage.usage`) and the retention passes (`storage.retention`): the sample monitors' streams. */
+const MB = 1_000_000;
+const usageRow = (stream_id: string, name: string, retention_days: number | null, frames: number, db: number, perDay: number | null, hours: number | null, oldest: string | null) => ({
+  stream_id,
+  name,
+  retention_days,
+  frames_bytes: frames,
+  frame_files: Math.round(frames / 30_000),
+  database_bytes: db,
+  total_bytes: frames + db,
+  per_day_bytes: perDay,
+  measured_hours: hours,
+  oldest_at: oldest,
+});
+export const USAGE = {
+  as_of: "2026-12-10T08:00:00Z",
+  took_s: 1.4,
+  frames_bytes: 21.4 * GB,
+  unattributed_frames_bytes: 0,
+  database_bytes: 19.8 * GB,
+  streams: [
+    usageRow("s-gate", "Gate", null, 15.9 * GB, 15.2 * GB, 0.41 * GB, 24, "2026-09-14T06:12:00Z"),
+    usageRow("s-yard", "Yard camera", 30, 5.1 * GB, 4.4 * GB, 0.38 * GB, 24, "2026-11-10T08:00:00Z"),
+    usageRow("s-shed", "Shed", 7, 0.4 * GB, 0.2 * GB, 52 * MB, 24, "2026-12-03T08:00:00Z"),
+    usageRow("s-porch", "Porch", null, 12 * MB, 9 * MB, null, null, "2026-12-10T07:40:00Z"),
+  ],
+};
+export const RETENTION_PASSES = {
+  passes: 96,
+  dry_run: false,
+  grace_until: null,
+  removed: { decisions: 2_100_000, events: 61_000, localizations: 690_000, frames: 48_000, files: 48_000 },
+  would_remove: {},
+  backlog: false,
+  last_at: "2026-12-10T07:55:00Z",
+  last: [],
+};
+export const RETENTION_GRACE = {
+  ...RETENTION_PASSES,
+  passes: 3,
+  dry_run: true,
+  grace_until: "2026-12-11T06:00:00Z",
+  removed: {},
+  would_remove: { events: 20_000, localizations: 20_000, frames: 20_000 },
+};
+export const STORAGE_WITH_USAGE = { ...STORAGE_OK, usage: USAGE, retention: RETENTION_PASSES };
+export const STORAGE_USAGE_PENDING = { ...STORAGE_OK, usage: null, retention: RETENTION_GRACE };

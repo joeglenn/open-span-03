@@ -8,6 +8,8 @@ import {
   STORAGE_OK,
   STORAGE_OTHER_DATA,
   STORAGE_RECENT_FLOOR,
+  STORAGE_USAGE_PENDING,
+  STORAGE_WITH_USAGE,
   VECTORS_IDLE,
   VECTORS_OFF,
   VECTORS_WAITING,
@@ -41,3 +43,11 @@ export const DiskRecentFloor: Story = { name: "Disk: the recent floor held the c
 export const VectorsWorking: Story = { name: "Memory: vectors after a model change", render: () => <System storage={STORAGE_OK} vectors={VECTORS_WORKING} /> };
 export const VectorsWaiting: Story = { name: "Memory: waiting for the embedding model", render: () => <System storage={STORAGE_OK} vectors={VECTORS_WAITING} /> };
 export const VectorsOff: Story = { name: "Memory: vectors off", render: () => <System storage={STORAGE_OK} vectors={VECTORS_OFF} /> };
+export const StorageUse: Story = {
+  name: "Disk use per stream: streams by size, retention, growth, oldest data",
+  render: () => <System storage={STORAGE_WITH_USAGE} vectors={VECTORS_IDLE} />,
+};
+export const StorageUsePending: Story = {
+  name: "Disk use per stream: before the first refresh, retention in its grace period",
+  render: () => <System storage={STORAGE_USAGE_PENDING} vectors={VECTORS_IDLE} />,
+};

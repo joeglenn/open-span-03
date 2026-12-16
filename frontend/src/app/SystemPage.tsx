@@ -6,6 +6,7 @@ import type { EndpointStatus, SystemStatus } from "@/lib/api/types";
 import { DiskSection, MemoryVectorsLine } from "@/features/system/DiskSection";
 import { PerceptionSection } from "@/features/system/PerceptionSection";
 import { diskNeedsAttention } from "@/features/system/storage";
+import { StorageUseSection } from "@/features/storage/StorageUseSection";
 import { highDetailView } from "@/features/detail/highDetail";
 import { limitedText, limitedTodo, sharedNote } from "@/features/watch/limited";
 import { endpointView } from "./inference";
@@ -222,6 +223,7 @@ export function SystemPage() {
       {status.state === "ready" ? <HighDetailRow status={status.data} /> : null}
       {status.state === "ready" ? <CapacityRows status={status.data} /> : null}
       {status.state === "ready" && !diskNeedsAttention(status.data) ? <DiskSection status={status.data} /> : null}
+      {status.state === "ready" ? <StorageUseSection status={status.data} /> : null}
       {status.state === "ready" ? <MemoryVectorsLine status={status.data} /> : null}
     </Page>
   );

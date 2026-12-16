@@ -948,7 +948,17 @@ when the app has no disk frame store or no memory service, as in some tests):
   "writes_failing": false, "frames_skipped": 0,
   "emergency": {"enabled": true, "last_resort": false, "passes": 0, "frames_deleted": 0, "bytes_freed": 0,
                 "last_resort_frames": 0, "last_at": null, "last_result": null},
-  "age": {"passes": 1, "runs": 0, "frames_deleted": 0, "bytes_freed": 0, "last_at": "2026-12-10T08:00:05Z"}},
+  "age": {"passes": 1, "runs": 0, "frames_deleted": 0, "bytes_freed": 0, "last_at": "2026-12-10T08:00:05Z"},
+  "usage": {"as_of": "2026-12-10T08:00:00Z", "took_s": 1.4, "frames_bytes": 21400000000,
+            "unattributed_frames_bytes": 0, "database_bytes": 19800000000,
+            "streams": [{"stream_id": "s-gate", "name": "Gate", "retention_days": null,
+                         "frames_bytes": 15900000000, "frame_files": 530000, "database_bytes": 15200000000,
+                         "total_bytes": 31100000000, "per_day_bytes": 410000000, "measured_hours": 24.0,
+                         "oldest_at": "2026-09-14T06:12:00Z"}]},
+  "retention": {"passes": 96, "dry_run": false, "grace_until": null,
+                "removed": {"events": 61000, "localizations": 690000, "frames": 48000, "files": 48000},
+                "would_remove": {}, "backlog": false, "last_at": "2026-12-10T07:55:00Z",
+                "last": ["stream s-yard: removed 5200 events, 41000 localizations older than 2026-11-10T07:55:00+00:00"]}},
  "memory_vectors": {"state": "idle", "embedder": "qwen3-embedding#1024", "waiting": 0,
   "waiting_after_model_change": 0, "embedded": 12, "last_error": null, "last_at": "2026-12-10T07:58:01Z"}}
 ```
@@ -959,7 +969,16 @@ floor stops the pass short of its target); `warn_free_bytes`, `low_water_bytes`,
 marks, `keep_recent_hours` and `delete_anyway` the settings. `storage.level`: `ok`; `low` (free space under `warn_free_percent`, the time to act is before
 the disk is full); `full` (frames are being skipped: every running stream then carries the note
 `disk_full`); `unknown` before the first reading. The frame retention passes (by age, and the
-emergency pass) are explained in [operations.md](operations.md#disk-space). `memory_vectors.state`:
+emergency pass) are explained in [operations.md](operations.md#disk-space).
+`storage.usage` is the disk use per stream ([operations.md](operations.md#disk-use-per-stream)): worked out
+in the background a minute after the start and then every 30 minutes, so the figures are as of `as_of`
+(null before the first refresh); `database_bytes` per stream is an estimate (rows times the table's
+average row size); `per_day_bytes` is what the stream added over the last 24 hours (from an hour of
+history on, scaled to a day; null before); streams are listed largest first, at most 1000.
+`storage.retention` is what retention of events, localizations, kept frames and scene notes
+([operations.md](operations.md#retention)) did since the app started: while `dry_run` is true (until
+`grace_until` after an upgrade, or with `OPENSPAN03_RETENTION_DRY_RUN`) it only counts what it would
+remove (`would_remove`); `backlog` is true while passes stop at their limits. `memory_vectors.state`:
 `idle`, `working`, `waiting_for_embedder` (the embedding service is away; `waiting` still counts
 the notes written meanwhile), `backing_off` (the last batch failed, `last_error` says why), `blocked` (a setting of the
 embedding server needs changing: its model identity is refused; `last_error` says what to set,

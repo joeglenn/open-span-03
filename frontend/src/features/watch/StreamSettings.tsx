@@ -5,6 +5,8 @@ import { highDetailItems, type DetailChoice, type HighDetail, type SettingsItem 
 import { PictureSizeChoice } from "@/features/picturesize/PictureSizeChoice";
 import { pictureItems, type FrameSize } from "@/features/picturesize/pictureSize";
 import { describeError } from "@/lib/api/messages";
+import { RetentionSetting } from "@/features/storage/RetentionSetting";
+import type { StreamStorage } from "@/features/storage/retention";
 
 import { useWatchApi } from "./api-context";
 import type { Stream, StreamStatus } from "./api/types";
@@ -13,7 +15,8 @@ export type StreamSettingsHandle = { reveal: () => void };
 
 /**
  * Stream settings on the Watch view. High detail is safe on a running stream: it changes from
- * the next few beats, without a restart and without resetting the asks, states or events.
+ * the next few beats, without a restart and without resetting the asks, states or events. How long
+ * the stream keeps its history is here too (the same setting as on Monitors).
  * It shows the setting only; "using standard" is said by the header chip and one note.
  */
 export function StreamSettings({
@@ -24,6 +27,7 @@ export function StreamSettings({
   onChanged,
   onItems,
   handle,
+  usage,
 }: {
   stream: Stream;
   highDetail: HighDetail | undefined | "loading";
@@ -36,6 +40,8 @@ export function StreamSettings({
   onItems?: (items: SettingsItem[]) => void;
   /** `reveal()` scrolls these settings into view and moves focus to their heading. */
   handle?: Ref<StreamSettingsHandle>;
+  /** The stream's disk use (system status), for the "keeping everything" note. */
+  usage?: StreamStorage | undefined;
 }) {
   const api = useWatchApi();
   const [setting, setSetting] = useState<DetailChoice>(stream.detail ?? "standard");
@@ -136,6 +142,20 @@ export function StreamSettings({
         runningAt={runningAt}
         busy={sizeBusy}
         error={sizeError}
+      />
+      {/* Not one of `items`: keeping everything is a choice, and it never raises the settings marker. */}
+      <RetentionSetting
+        value={stream.retention_days}
+        usage={usage}
+        onSave={async (days) => {
+          try {
+            await api.updateStream(stream.id, { retention_days: days });
+          } catch (err) {
+            const m = describeError(err);
+            throw new Error(m.detail ? `${m.title}. ${m.detail}` : m.title, { cause: err });
+          }
+          onChanged();
+        }}
       />
     </section>
   );

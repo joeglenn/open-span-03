@@ -10,15 +10,18 @@ the past are answered. The HTTP routes are `GET /memory/search` and `POST /memor
 |---|---|---|---|
 | L0 frame ring | analysis JPEGs | frame store, per run | last 10 minutes per run (`RingLimits`) |
 | L1 timeline | every evaluated beat (`decisions`) | monthly partitions | the stream's `retention_days`; none set: forever |
-| L2 scene notes | 1-2 sentences, entities, pinned keyframe, text and image vectors | `memory_notes` level 0 | 30 days (`RetentionPolicy.note_days`), then only inside rollups |
+| L2 scene notes | 1-2 sentences, entities, pinned keyframe, text and image vectors | `memory_notes` level 0 | 30 days (`RetentionPolicy.note_days`), or the stream's `retention_days` when shorter; then only inside rollups |
 | L3 rollups | 10-minute, hourly, daily summaries | `memory_notes` levels 1-3 | forever |
 | Working context | latest rollup sentence, last two notes, current states | the fast model's system message | at most ~120 tokens, refreshed at most every 10 s |
 
 Retention runs as one job (`MemoryMaintenance`, every 5 minutes by default):
 
-- A scene note older than 30 days is deleted only after its 10-minute window has a
-  rollup. Its keyframe goes with it (row and file) unless another note or an event still
-  uses that frame.
+- A scene note older than 30 days (or than its stream's `retention_days`, when that is
+  shorter) is deleted only after its 10-minute window has a rollup. Its keyframe goes with it
+  (row and file) unless another note or an event still uses that frame.
+- Events, localizations and kept frames older than the stream's `retention_days` go too, also
+  on a run that is still live ([operations.md](operations.md#retention)). A rollup or a note that
+  cited a removed event keeps its text; following the citation answers 404.
 - Decisions: a monthly partition is dropped when every stream's cut-off is past its end;
   otherwise rows are deleted per stream in batches. One stream that keeps decisions
   forever keeps every partition.

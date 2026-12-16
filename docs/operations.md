@@ -277,8 +277,8 @@ error text, 500 characters at most), `notes` (endpoint facts), `last_frame_age_s
 degraded in this run), `restarts` (runs the monitor started or resumed),
 `effective_hz` and `demand_hz`.
 
-`cadence_preset` and `retention_days` are stored with the monitor. Retention: decisions
-older than `retention_days` are removed by the memory maintenance pass. The cadence
+`cadence_preset` and `retention_days` are stored with the monitor. Retention (what a stream
+keeps and for how long) is described under [Retention](#retention) below. The cadence
 preset is stored only: the engine does not apply it. Each ask runs at its own `cadence_hz`
 (0.2 to 5 Hz). The API says so: `cadence_preset_applied: false` and a
 `cadence_preset_note` on the stream and the monitor. Why it is not applied: the preset is a
@@ -357,6 +357,74 @@ for the network (each ask sends the picture again) and for the shared GPU. Befor
 background work, compare a camera's model time per ask with the round trip to the model host
 (`ping`): on a Wi-Fi link the round trips alone can cost more than the model does.
 
+### Retention
+
+`retention_days` (on the stream, set in the camera form, on the Watch view's stream settings or
+with `PATCH /streams/{id}`) is how many days of history a stream keeps. **Empty (the default)
+keeps everything.** With a number N, everything the stream produced that is older than N days is
+removed, **also while its run is still live** (a camera that runs 24/7 never ends its run):
+
+| Kind | Removed when older than N days | Never removed |
+|---|---|---|
+| decisions (the answers per beat) | yes, per row; whole monthly partitions when every stream lets go of them | anything younger than N days |
+| events (changes, alerts) with their pictures | yes, when the event *ended* more than N days ago | an event still going on (no end); the newest standing change of each ask (it holds the ask's current state); anything younger than N days |
+| localizations (boxes and heatmaps) | yes | anything younger than N days |
+| kept frames (the pictures of events and notes; rows and files) | yes, once nothing that stays points to them | a frame an event or a note that stays points to |
+| scene notes | after `note_days` (30) once rolled up, as before; earlier when N is smaller, once rolled up | the rollups (kept forever) |
+| the frame ring (last 10 minutes) | by its own bounds | |
+
+N is at least 1 day (the API refuses less; an older row holding less is treated as 1), so the last
+24 hours, the window of every ask and the low-disk pass's keep-recent floor are always inside what
+is kept. A stream without a number is never touched: every delete statement and every file
+removal names the stream and a cutoff computed in one place (`domain/retention.py`) from that
+stream's own setting.
+
+**How it runs.** The memory maintenance pass (every 5 minutes) does it, stream by stream, in
+batches: at most 1000 rows per statement and 20 statements per kind and stream in one pass, with
+a short pause between statements; a backlog (an install that has kept months of history) is
+spread over many passes instead of loading the database, and each pass logs what it removed at
+INFO (`retention: stream S: removed 20000 events, ... older than T`). The order within a stream:
+scene notes, then per run its events, then its localizations, then the kept frames nothing points
+to any more, rows first and files last. Rows of a live run are removed up to the run's *mark*
+(table `run_trims`): the media time of the newest decision (or kept frame) found older than the
+cutoff, moved in the same transaction that deletes those decisions; media time and wall time grow
+together in a run, so everything at or before the mark is older than the cutoff too.
+
+**A pass cut short.** Rows go before their files, so a crash between the two leaves files without
+a row, never a row without its file. The hourly frame age pass removes those files (a kept file at
+or before its run's mark whose row is gone); a file whose row exists is left alone. Every step
+deletes by condition, so the next pass simply carries on.
+
+**The first time.** For 24 hours after this version first runs
+(`OPENSPAN03_RETENTION_GRACE_HOURS`), the new kinds (events, localizations, kept frames, scene
+notes) are only counted and logged (`would remove ...`); decisions are trimmed as before. `GET
+/system/status` shows it under `storage.retention` (`dry_run`, `grace_until`, `would_remove`), and
+the System page says it. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it that way. See
+[upgrade.md](upgrade.md).
+
+**Readers of a trimmed run.** The run's status and `GET /runs/{id}` give `kept_from_ms` and
+`kept_from` (where its kept history starts); the Watch view's timeline starts there and says
+"History before ... was removed by retention". Notes and alerts that cite a removed event keep
+their text; the link to the event answers 404.
+
+**With the low-disk pass.** Both remove only frames nothing points to; the emergency pass never
+touches the last 24 hours and retention never the last N days (at least one), and a file the other
+one removed first is simply skipped. They do not wait for each other.
+
+### Disk use per stream
+
+`GET /system/status` has `storage.usage` (and the System page a "Disk use per stream" panel): per
+stream the bytes of its frames on disk, its share of the database (*about*: rows per table times
+the table's measured average row size, from the table sizes PostgreSQL keeps), the growth per day
+over the last 24 hours of that stream (less for a stream younger than a day, from one hour on;
+`null` before), the oldest data kept and its retention; and the totals with the free space of the
+frame volume. The figures are worked out in the background one minute after the start and then
+every 30 minutes (`as_of`); a request never walks the frame directory or counts a large table.
+Rows are counted per run once and then only the new ones, so a refresh costs a few index reads per
+run plus one walk of the frame directory in a worker thread.
+
+DISK_USE_TABLE
+
 ## Storage and database limits
 
 ### Database limits
@@ -421,9 +489,11 @@ so you see it before anything is deleted.
 
 **By age.** A run that ended more than the stream's `retention_days` ago loses its frames,
 except the ones an event (an alert is an event) or a note's keyframe points to: those stay so
-an event keeps its picture. A stream without `retention_days` keeps its frames, like its
-decisions. The pass runs 5 s after start and then every hour; a run that never recorded an end
-(still active, or cut off by a crash) is left alone.
+an event keeps its picture (until retention removes the event itself: [Retention](#retention)).
+A stream without `retention_days` keeps its frames, like its decisions. The pass runs 5 s after
+start and then every hour. The kept frames of a run that is still live are removed by retention
+([Retention](#retention)); this pass also removes the kept files a retention pass cut short left
+without their row.
 
 **Emergency pass.** Every 30 s the app looks at the free space. Under the low-water mark it
 decides, in this order:

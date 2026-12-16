@@ -8,6 +8,7 @@ import type { SettingsItem } from "@/features/detail/highDetail";
 import { StreamSettings, type StreamSettingsHandle } from "./StreamSettings";
 import { SettingsMarker } from "./SettingsMarker";
 import { useSystemStatus } from "@/app/useSystemStatus";
+import { trimmedNote, usageOf } from "@/features/storage/retention";
 import { AnswerChip } from "@/components/AnswerChip";
 import { MIN_SPAN_MS, followView, zoomView, type View } from "@/components/decision-ribbon/binning";
 import { DecisionRibbon, type RibbonEvent, type RibbonTrack } from "@/components/decision-ribbon/DecisionRibbon";
@@ -229,9 +230,12 @@ function WatchLoaded({
     return followView(view, isFile ? displayT + span * 0.2 : head);
   }, [live, view, isFile, displayT, head]);
 
+  // Retention removed this run's beginning: nothing before it can be shown, so the playhead stops there.
+  const keptFromMs = status.kept_from_ms ?? null;
+  const floorMs = keptFromMs === null ? 0 : keptFromMs + 1;
   const seek = useCallback(
     (t: number) => {
-      const clamped = Math.max(0, isFile ? t : Math.min(t, head));
+      const clamped = Math.max(floorMs, isFile ? t : Math.min(t, head));
       if (!isFile) {
         if (clamped >= head - LIVE_SLACK_MS) {
           setLive(true);
@@ -247,7 +251,7 @@ function WatchLoaded({
       }
       setPlayhead(clamped);
     },
-    [head, isFile, shownView],
+    [head, isFile, shownView, floorMs],
   );
 
   const onViewChange = useCallback(
@@ -706,6 +710,12 @@ function WatchLoaded({
               </span>
             </p>
           ) : null}
+          {trimmedNote(status.kept_from, stream.retention_days) ? (
+            <p role="note" className="flex items-center gap-1.5 text-xs text-muted" data-testid="trimmed-note">
+              <History aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>{trimmedNote(status.kept_from, stream.retention_days)}</span>
+            </p>
+          ) : null}
           {historic ? (
             <p role="note" className="flex items-center gap-1.5 text-xs text-muted" data-testid="historic-note">
               <History aria-hidden="true" className="size-3.5 shrink-0" />
@@ -910,6 +920,7 @@ function WatchLoaded({
               status={store.status ?? status}
               onItems={setSettingsItems}
               handle={settingsHandle}
+              usage={system.state === "ready" ? usageOf(system.data, stream.id) : undefined}
               onChanged={() => {
                 onStreamChanged?.();
               }}

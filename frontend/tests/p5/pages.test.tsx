@@ -126,8 +126,8 @@ describe("Monitors page", () => {
     expect(within(dialog).getByRole("textbox", { name: /Replace the camera address/ })).toHaveValue("");
     // The server's own statement about the preset, not a hard-coded one.
     expect(within(dialog).getByText(/stored but the engine does not apply it/)).toBeInTheDocument();
-    await userEvent.clear(within(dialog).getByRole("textbox", { name: /Keep decisions/ }));
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Keep decisions/ }), "14");
+    await userEvent.clear(within(dialog).getByRole("textbox", { name: /Keep history for/ }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Keep history for/ }), "14");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
