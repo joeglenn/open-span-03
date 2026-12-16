@@ -690,3 +690,31 @@ def test_a_repeated_or_older_t_ms_never_reaches_a_client() -> None:
     session2.outbox._queue.clear()
     session2._offer(beat(3800, "yes"))  # the same media time again: dropped
     assert len(session2.outbox) == 0
+
+
+async def test_a_frozen_database_keeps_the_last_mark_and_the_socket(caplog: pytest.LogCaptureFixture) -> None:
+    """S-C: the mark is read in the live pump; a database that does not answer must not end the
+    connection. The last value is sent, and the failure is logged once."""
+    from openspan03.domain.models import Run, RunMode  # noqa: PLC0415
+    from openspan03.errors import DatabaseUnavailable  # noqa: PLC0415
+
+    store = InMemoryStore()
+    run = Run(id="r", stream_id="s", mode=RunMode.LIVE, started_at=T0)
+    store.tables["run_trims"]["r"] = RunTrim("r", 1200, T0)
+    session = RunSession(
+        None, run=run, asks=[], store=store, bus=InMemoryEventBus(), streams=None  # type: ignore[arg-type]
+    )  # fmt: skip
+    status = StreamStatusOut.of_stored("s", run, None)
+    first = await session.with_kept_from(status)
+    assert first.kept_from_ms == 1200
+
+    def frozen() -> Any:
+        raise DatabaseUnavailable("the database does not answer")
+
+    store.unit_of_work = frozen  # type: ignore[method-assign]
+    for _ in range(3):
+        session._kept_at = -ws_module.KEPT_FROM_TTL_S  # the cached value is old: read again
+        with caplog.at_level("WARNING", logger="openspan03.api.ws"):
+            again = await session.with_kept_from(status)
+        assert again.kept_from_ms == 1200  # the last value, no exception
+    assert caplog.text.count("could not be read") == 1

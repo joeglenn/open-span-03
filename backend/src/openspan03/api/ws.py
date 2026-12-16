@@ -263,6 +263,7 @@ class RunSession:
         # where retention cut the run's beginning, read again at most every KEPT_FROM_TTL_S
         self._kept: tuple[int | None, datetime | None] = (None, None)
         self._kept_at: float | None = None
+        self._kept_failed = False
         self.replaying = False
         self.last_t = -1
         self.tasks: list[asyncio.Task[None]] = []
@@ -312,10 +313,19 @@ class RunSession:
             return status
         now = time.monotonic()
         if self._kept_at is None or now - self._kept_at >= KEPT_FROM_TTL_S:
-            async with self.store.unit_of_work() as uow:
-                trim = (await uow.runs.trims([self.run.id])).get(self.run.id)
-            self._kept = (trim.trimmed_to_ms, trim.trimmed_to_at) if trim else (None, None)
             self._kept_at = now
+            try:
+                async with self.store.unit_of_work() as uow:
+                    trim = (await uow.runs.trims([self.run.id])).get(self.run.id)
+            except Exception:  # a frozen database must not close a live view: keep the last value
+                if not self._kept_failed:
+                    _log.warning(
+                        "ws run %s: the retention mark could not be read; sending the last one", self.run.id
+                    )
+                self._kept_failed = True
+            else:
+                self._kept = (trim.trimmed_to_ms, trim.trimmed_to_at) if trim else (None, None)
+                self._kept_failed = False
         return status.model_copy(update={"kept_from_ms": self._kept[0], "kept_from": self._kept[1]})
 
     async def pump(self, beats: Subscription, statuses: Subscription) -> None:

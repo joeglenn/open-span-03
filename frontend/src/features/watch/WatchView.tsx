@@ -233,7 +233,12 @@ function WatchLoaded({
   }, [live, view, isFile, displayT, head]);
 
   // Retention removed this run's beginning: nothing before it can be shown, so the playhead stops there.
-  const keptFromMs = status.kept_from_ms ?? null;
+  // The live mark (WebSocket status messages of this run) moves every retention pass; marks only
+  // move forward, so the later of the loaded one and the live one.
+  const socketStatus = store.status && store.status.run_id === status.run_id ? store.status : null;
+  const liveKept = socketStatus?.kept_from_ms ?? null;
+  const keptFromMs = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? liveKept : (status.kept_from_ms ?? null);
+  const keptFrom = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? (socketStatus?.kept_from ?? null) : (status.kept_from ?? null);
   const floorMs = keptFromMs === null ? 0 : keptFromMs + 1;
   const seek = useCallback(
     (t: number) => {
@@ -712,10 +717,10 @@ function WatchLoaded({
               </span>
             </p>
           ) : null}
-          {trimmedNote(status.kept_from, stream.retention_days) ? (
+          {trimmedNote(keptFrom, stream.retention_days) ? (
             <p role="note" className="flex items-center gap-1.5 text-xs text-muted" data-testid="trimmed-note">
               <History aria-hidden="true" className="size-3.5 shrink-0" />
-              <span>{trimmedNote(status.kept_from, stream.retention_days)}</span>
+              <span>{trimmedNote(keptFrom, stream.retention_days)}</span>
             </p>
           ) : null}
           {historic ? (
