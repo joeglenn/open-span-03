@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from openspan03.domain.retention import MAX_RETENTION_DAYS, MIN_RETENTION_DAYS
 
-_DAYS = "make_interval(days => LEAST(GREATEST({col}, {lo}), {hi}))"
+# N x 24 hours, the same arithmetic as the Python cutoff (`now - timedelta(days=N)`): a `days`
+# interval would follow the session's daylight-saving changes (23 or 25 hours).
+_DAYS = "make_interval(hours => 24 * LEAST(GREATEST({col}, {lo}), {hi}))"
 _ALLOWED = "CAST(:before AS timestamptz) <= CAST(:now AS timestamptz) - " + _DAYS
 
 STREAM_ALLOWS = (  # constant SQL: the numbers are module constants, values bound

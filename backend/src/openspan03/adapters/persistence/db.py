@@ -65,6 +65,9 @@ def make_engine(
     so it is neither in the URL nor in the process environment. With `limits` the engine
     gives up waiting (see DbLimits); without, it waits as long as it takes."""
     connect_args: dict[str, Any] = {} if password is None else {"password": password}
+    # UTC on every connection, whatever the server's TimeZone: no statement may depend on a local
+    # day (retention's bounds are N x 24 h; partitions have UTC bounds already).
+    server_settings: dict[str, str] = {"timezone": "UTC"}
     kwargs: dict[str, Any] = {}
     if poolclass is not None:
         kwargs["poolclass"] = poolclass
@@ -72,13 +75,14 @@ def make_engine(
         connect_args |= {
             "timeout": limits.connect_s,
             "command_timeout": limits.command_s,
-            "server_settings": {
-                "statement_timeout": str(int(limits.statement_s * 1000)),
-                "lock_timeout": str(int(limits.lock_s * 1000)),
-            },
+        }
+        server_settings |= {
+            "statement_timeout": str(int(limits.statement_s * 1000)),
+            "lock_timeout": str(int(limits.lock_s * 1000)),
         }
         if poolclass is None or poolclass is not NullPool:
             kwargs["pool_timeout"] = limits.acquire_s
+    connect_args["server_settings"] = server_settings
     return create_async_engine(async_url(url), pool_pre_ping=True, connect_args=connect_args, **kwargs)
 
 
