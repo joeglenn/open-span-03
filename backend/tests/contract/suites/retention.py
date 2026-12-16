@@ -46,6 +46,7 @@ from openspan03.ports.retention import RetentionRepository
 from openspan03.services.frame_retention import FrameRetention
 from openspan03.services.memory import MemoryDeps, event_history
 from openspan03.services.retention import MaintenanceConfig, MaintenanceReport, MemoryMaintenance
+from openspan03.services.retention_plan import RetentionPlanner
 from openspan03.services.storage_health import StorageHealth
 from tests.contract.suites.repositories import ask, decision, run, stream
 
@@ -472,6 +473,65 @@ class RetentionContract:
         files = w.file_keys()
         for frame_id in rows["frames"]:  # and no row lost its file
             assert w.frame_paths[frame_id] in files
+
+    async def test_counting_only_leaves_marks_rows_and_files_unchanged(self, env: RetentionEnv) -> None:
+        """S4: while retention only counts (the dry-run setting; the grace period and a
+        cooling-off take the same path) neither the maintenance pass nor the frame age pass
+        writes a mark or removes a row or a file, not even a leftover file of an earlier crash.
+        Once removal runs, the leftover at or before the mark goes; a pinned file without a row
+        after the mark stays (it may be a frame being written)."""
+        w, _, _ = await make_world(env, {"short": 2, "forever": None})
+        await w.passes(NOW)
+        sw = w.streams["short"]
+        s, live = sw.stream.id, sw.runs[1]
+        later = NOW + 3 * DAY
+        w.clock.set(later)
+        # a pass that died between the rows and the files (as in the crash test) ...
+        await env.memory.delete_decisions(s, before=NOW + DAY, limit=100_000, now=later)
+        leftover = await env.retention.trim_frames(s, before=NOW + DAY, now=later, limit=100_000)
+        gone_rows = {key for _, key in leftover.files}
+        assert gone_rows
+        # ... and a pinned file without a row after the mark
+        mark = (await env.retention.run_trims([live.id]))[live.id]
+        fresh = await w.frames.put(live.id, mark.trimmed_to_ms + 1_000, b"fresh")
+        await w.frames.pin(fresh)
+        all_runs = {r.id for x in w.streams.values() for r in x.runs}
+        runs = [r.id for x in w.streams.values() for r in x.runs]
+        marks, rows, files = await env.retention.run_trims(runs), await w.existing(), w.files(all_runs)
+
+        dry = MemoryMaintenance(
+            w.deps,
+            MaintenanceConfig(
+                policy=RetentionPolicy(note_days=30), trim_pause_s=0.0, grace_hours=0.0, dry_run=True
+            ),
+            retention=env.retention,
+        )
+        planner = RetentionPlanner(env.store, env.retention, w.clock, grace_hours=0.0, dry_run=True)
+        health = StorageHealth(w.frames, w.clock, env.root)
+        counting = FrameRetention(
+            w.frames, env.memory, health, w.clock, retention=env.retention, planner=planner
+        )
+        for at in (later + HOUR, later + 2 * DAY):
+            w.clock.set(at)
+            await dry.run_once()
+            await counting.age_pass()
+            assert dry.retention_stats.would_remove
+            assert await env.retention.run_trims(runs) == marks
+            assert await w.existing() == rows
+            assert w.files(all_runs) == files
+
+        removing = FrameRetention(
+            w.frames,
+            env.memory,
+            health,
+            w.clock,
+            retention=env.retention,
+            planner=RetentionPlanner(env.store, env.retention, w.clock, grace_hours=0.0),
+        )
+        await removing.age_pass()
+        keys = w.file_keys()
+        assert not (gone_rows & keys)  # the leftovers at or before the mark are gone
+        assert fresh in keys  # the file after the mark stays
 
     async def test_a_partition_drop_moves_the_marks(self, env: RetentionEnv) -> None:
         w, before, untouched = await make_world(env, {"a": 2, "b": 3})  # every stream has a retention
