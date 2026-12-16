@@ -115,7 +115,8 @@ about it.
 ## Storage and retention
 
 - **Retention removes data for good.** Raising or clearing `retention_days` stops further
-  removal; it does not bring back what is gone. Only a backup has it.
+  removal; it does not bring back what is gone. Only a backup has it. A lowered setting waits a
+  24-hour cooling-off first (setting it back cancels it); after that it is final.
 - **The database does not shrink on disk.** Rows removed by retention leave free space inside
   PostgreSQL's files, which new rows reuse; the files themselves only shrink when a whole
   decisions partition is dropped (when every stream lets go of a month). So with retention set,
@@ -133,6 +134,24 @@ about it.
   statement is older than this release and unchanged by it.
 - **A "would remove" count does not include kept frames** whose event would go in the same pass:
   while events are only counted, their pictures are still in use.
+- **Unacknowledged alerts are kept past the retention, with their pictures**, until someone
+  acknowledges them; on a camera that raises alerts nobody reads, they keep growing. They count in
+  its disk use.
+- **A switched-off monitor still loses its history as it ages** past its retention, all of it but
+  what retention always keeps (open events, the newest standing change of each ask, unacknowledged
+  alerts).
+- **A resumed run is briefly treated as ended** in the database (until its first write after the
+  resume): a retention pass in that moment does not apply the "still going on" rule to its events;
+  the newest standing change of each ask is still kept.
+- **Retention assumes a run's media time grows with wall time.** A resumed run whose replay starts
+  before the run's retention mark would write rows that the next pass takes for old ones; this has
+  not been seen, and is not tested.
+- **The disk-use figures do not subtract every removal**: kept frames removed with expired scene
+  notes, and frames the frame age or low-disk passes remove, stay in a stream's database share
+  until its run is counted again. The first refresh after this version first runs counts every
+  run once (a long, read-only refresh on a large install).
+- **Removal counters count a file as removed when it was already gone** (the low-disk pass, or the
+  repair of a crashed pass, got there first).
 
 ## Not run or not proven
 

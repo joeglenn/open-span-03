@@ -675,6 +675,25 @@ a run restarted with changed asks continues on it). Each connection has a small 
 a beat not yet sent is replaced by the next one (latest wins) and hands its events on,
 so events are never dropped; a client that falls further behind is closed with 4429.
 
+### Retention
+
+`retention_days` on `PATCH /streams/{id}` and `PATCH /streams/{id}/monitor` (absent: unchanged;
+`null`: keep everything; 1 to 36500) is how many days of history the stream keeps: decisions,
+events with their pictures, boxes and heatmaps, kept frames and scene notes older than that are
+removed, also while the run is live ([operations.md](operations.md#retention)). Unacknowledged
+alerts, events still going on and the newest standing change of each ask are kept.
+
+The API has no confirmation dialog (the app asks for a second step; API and MCP clients do not get
+one). Instead a save that would remove existing history (a smaller number, or a number where it
+was `null`) starts a **cooling-off**: the stream (and its monitor) then carry
+`retention_hold_until` (when removal by the new setting starts; `OPENSPAN03_RETENTION_GRACE_HOURS`,
+24 h, after the save) and `retention_held_days` (the setting removal keeps using until then; `null`:
+nothing is removed). Until `retention_hold_until` the new setting is only counted and logged.
+Changing the value back to `retention_held_days` or more, or to `null`, before then cancels it
+(both fields go back to `null`); a still smaller value starts it again. Raising or clearing a
+setting needs no cooling-off. The same value again, or a PATCH without `retention_days`, changes
+nothing. A `retention_hold_until` in the past means the cooling-off is over.
+
 ## Monitors
 
 A monitor is a camera stream (`rtsp`, `http`) that runs by itself (docs/operations.md).
@@ -978,7 +997,11 @@ history on, scaled to a day; null before); streams are listed largest first, at 
 `storage.retention` is what retention of events, localizations, kept frames and scene notes
 ([operations.md](operations.md#retention)) did since the app started: while `dry_run` is true (until
 `grace_until` after an upgrade, or with `OPENSPAN03_RETENTION_DRY_RUN`) it only counts what it would
-remove (`would_remove`); `backlog` is true while passes stop at their limits. `memory_vectors.state`:
+remove (`would_remove`); `dry_run_setting` is true when that is the dry-run setting (it has no end);
+`paused_until` is set while removal pauses after the clock jumped forward; `cooling_off_hours` is how
+long a lowered setting only counts ([Retention](#retention)); `backlog` is true while passes stop at
+their limits. Each entry of `storage.usage.streams` carries the stream's `retention_days` and
+`retention_hold_until` as they are now (not as of the refresh). `memory_vectors.state`:
 `idle`, `working`, `waiting_for_embedder` (the embedding service is away; `waiting` still counts
 the notes written meanwhile), `backing_off` (the last batch failed, `last_error` says why), `blocked` (a setting of the
 embedding server needs changing: its model identity is refused; `last_error` says what to set,

@@ -56,12 +56,23 @@ are only counted: the log says `retention: stream S: would remove ...` at INFO e
 and the System page (and `storage.retention` of `GET /system/status`) shows the numbers and
 when removal starts. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it counting only. On an install with
 months of history the backlog is removed in small batches over many passes (at most 20000 rows of
-each kind per stream every 5 minutes), never in one go; the log and the System page show progress.
+each kind per stream every 5 minutes, shared by all of the stream's runs; a year of a 24/7 camera
+takes about two days), never in one go; the log and the System page show progress.
 
-Migration `0014` adds one table, `run_trims` (where each run's kept history starts). It changes
-nothing that exists. `alembic downgrade 0013` drops it; what retention has removed by then stays
+After the upgrade, lowering a stream's setting (or setting one where it was empty) also waits: for
+24 hours (the same `OPENSPAN03_RETENTION_GRACE_HOURS`) removal keeps the previous setting and only
+counts what the new one would remove; setting it back cancels it. The app asks for a second step
+before such a save; API and MCP users get no dialog, only this cooling-off
+([api.md](api.md#retention)).
+
+Migration `0014` adds one table, `run_trims` (where each run's kept history starts), two columns
+on `streams` (`retention_held_days`, `retention_hold_until`: the cooling-off), and one partial index
+on `events` (`ix_events_standing`: the newest standing change of each ask and state is found by it
+instead of by sorting the stream's events). It changes nothing that exists. `alembic downgrade 0013`
+drops them; what retention has removed by then stays
 removed, so going back with everything means restoring the archive `tools/deploy` takes before the
-migration. The backup tool takes the new table with the rest.
+migration. The backup tool takes the new table and columns with the rest (the backup test checks
+both, and that an older archive comes back with neither).
 
 ## The camera templates migration (1.1.0)
 
