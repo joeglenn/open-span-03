@@ -23,6 +23,7 @@ from openspan03.api.deps import SESSION_COOKIE
 from openspan03.api.schemas import StreamStatusOut
 from openspan03.api.ws import Outbox, RunSession, SlowConsumer, replay_beats
 from openspan03.domain.models import Ask, AskBeat, Beat, Decision, Event, EventKind, Run, RunMode, new_id
+from openspan03.domain.retention import RunTrim
 from openspan03.ports.repositories import Store, UnitOfWork
 from openspan03.services.auth import sha256
 from openspan03.services.stream_manager import StreamManager
@@ -166,6 +167,20 @@ def test_ended_run_sends_its_status(api: Api, clip: Path) -> None:
         "stopped",
         3800,
     )
+
+
+def test_the_socket_status_says_where_retention_cut_the_run(api: Api, clip: Path) -> None:
+    """The WebSocket status carries the run's retention mark as GET /streams/{id}/status does
+    (it used to be always null, which reads as "nothing removed")."""
+    _, run_id, _ = api.run_clip(clip, (RED_Q,))
+    with api.client.websocket_connect(f"/ws/runs/{run_id}") as ws:
+        assert receive_json(ws)["kept_from_ms"] is None
+    store = api.store
+    assert isinstance(store, InMemoryStore)
+    store.tables["run_trims"][run_id] = RunTrim(run_id, 1200, T0)
+    with api.client.websocket_connect(f"/ws/runs/{run_id}") as ws:
+        first = receive_json(ws)
+    assert (first["kept_from_ms"], first["kept_from"]) == (1200, T0.isoformat().replace("+00:00", "Z"))
 
 
 def test_replay_of_an_ended_run_matches_the_stored_decisions(api: Api, clip: Path) -> None:

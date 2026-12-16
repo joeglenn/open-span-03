@@ -57,8 +57,10 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections import deque
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, Final
 
 from fastapi import APIRouter, WebSocket
@@ -229,6 +231,9 @@ async def watch_credential(
         ended.close()
 
 
+KEPT_FROM_TTL_S = 300.0  # a run's retention mark moves at most once a maintenance pass
+
+
 class RunSession:
     """One WebSocket connection watching one run."""
 
@@ -255,6 +260,9 @@ class RunSession:
         self.streams = streams
         self.outbox = Outbox()
         self.held: list[dict[str, Any]] = []
+        # where retention cut the run's beginning, read again at most every KEPT_FROM_TTL_S
+        self._kept: tuple[int | None, datetime | None] = (None, None)
+        self._kept_at: float | None = None
         self.replaying = False
         self.last_t = -1
         self.tasks: list[asyncio.Task[None]] = []
@@ -297,6 +305,19 @@ class RunSession:
             None,
         )
 
+    async def with_kept_from(self, status: StreamStatusOut) -> StreamStatusOut:
+        """The status with where retention cut this run's beginning (`kept_from_ms`), as
+        GET /streams/{id}/status gives it; a status of another run is left as it is."""
+        if status.run_id != self.run.id:
+            return status
+        now = time.monotonic()
+        if self._kept_at is None or now - self._kept_at >= KEPT_FROM_TTL_S:
+            async with self.store.unit_of_work() as uow:
+                trim = (await uow.runs.trims([self.run.id])).get(self.run.id)
+            self._kept = (trim.trimmed_to_ms, trim.trimmed_to_at) if trim else (None, None)
+            self._kept_at = now
+        return status.model_copy(update={"kept_from_ms": self._kept[0], "kept_from": self._kept[1]})
+
     async def pump(self, beats: Subscription, statuses: Subscription) -> None:
         """Bus -> outbox, in publish order per topic, until the client leaves."""
         beat_task: asyncio.Task[Any] = asyncio.create_task(beats.get())
@@ -313,7 +334,7 @@ class RunSession:
                 if status_task in done:
                     status: StreamStatus = status_task.result()
                     status_task = asyncio.create_task(statuses.get())
-                    self._offer(status_message(StreamStatusOut.of(status)))
+                    self._offer(status_message(await self.with_kept_from(StreamStatusOut.of(status))))
         finally:
             for task in (beat_task, status_task):
                 task.cancel()
@@ -555,6 +576,7 @@ async def ws_run(ws: WebSocket, run_id: str) -> None:
         auth=state.auth,
     )
     try:
+        status = await session.with_kept_from(status)
         await _serve(
             session, since_ms=since_ms, status=status, snapshot=state.clock if want_snapshot else None
         )
