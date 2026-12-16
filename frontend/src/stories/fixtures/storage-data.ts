@@ -86,6 +86,8 @@ export const RETENTION_PASSES = {
   backlog: false,
   last_at: "2026-12-10T07:55:00Z",
   last: [],
+  failures: 0,
+  last_failure: null as string | null,
 };
 export const RETENTION_GRACE = {
   ...RETENTION_PASSES,

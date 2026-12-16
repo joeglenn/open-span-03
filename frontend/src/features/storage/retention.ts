@@ -135,10 +135,11 @@ export function retentionPassLine(pass: RetentionPass | null | undefined): strin
   if (pass.paused_until) {
     return `Retention is paused until ${formatDateTime(pass.paused_until)}: the clock jumped forward, and nothing is removed until it has run steadily for a day.`;
   }
+  const failed = pass.failures > 0 ? ` Retention failed for a stream ${String(pass.failures)} time${pass.failures === 1 ? "" : "s"} since the app started (the other streams went on); the log says why.` : "";
   const removed = Object.entries(pass.removed).filter(([, n]) => n > 0);
-  if (!removed.length) return pass.passes > 0 ? "Retention has had nothing to remove since the app started." : null;
+  if (!removed.length) return pass.passes > 0 ? `Retention has had nothing to remove since the app started.${failed}` : null;
   const backlog = pass.backlog ? " Older history is still being removed, a batch at a time." : "";
-  return `Removed by retention since the app started: ${removed.map(([k, n]) => `${String(n)} ${k}`).join(", ")}.${backlog}`;
+  return `Removed by retention since the app started: ${removed.map(([k, n]) => `${String(n)} ${k}`).join(", ")}.${backlog}${failed}`;
 }
 
 /** The note on the Watch view when the run's beginning was removed by retention. */

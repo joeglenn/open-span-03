@@ -97,6 +97,11 @@ describe("the confirmation and the cooling-off in words", () => {
     expect(retentionPassLine({ ...RETENTION_GRACE, dry_run_setting: true })).toMatch(/^Retention only reports for now: it would remove/);
     expect(retentionPassLine({ ...RETENTION_PASSES, paused_until: "2026-12-11T12:00:00Z" })).toMatch(/^Retention is paused until .+: the clock jumped forward/);
   });
+  it("a stream whose retention failed is said, without hiding what was removed", () => {
+    expect(retentionPassLine({ ...RETENTION_PASSES, failures: 2, last_failure: "stream s-yard: OperationalError" })).toMatch(
+      /^Removed by retention since the app started: .+\. Retention failed for a stream 2 times since the app started \(the other streams went on\); the log says why\.$/,
+    );
+  });
 });
 
 describe("System page: disk use per stream", () => {
