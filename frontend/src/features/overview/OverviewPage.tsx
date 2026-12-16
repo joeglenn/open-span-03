@@ -257,6 +257,11 @@ function Counters({ data, status }: { data: OverviewData; status: Loadable<Syste
           {counters.unread === 1 ? "One stream" : `${String(counters.unread)} streams`} could not be read this time; its numbers are missing or from earlier.
         </p>
       ) : null}
+      {counters.retention ? (
+        <p className="text-xs text-muted" data-testid="retention-totals-note">
+          Frames, decisions and events are counted since each stream began, including history that retention has since removed.
+        </p>
+      ) : null}
       {capacity ? <p className="text-xs text-muted" data-testid="capacity-line">{capacity}</p> : null}
     </div>
   );

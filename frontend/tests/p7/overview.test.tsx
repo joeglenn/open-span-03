@@ -66,6 +66,10 @@ describe("overview numbers", () => {
     expect(counters.streams).toEqual({ watching: 1, total: 3 });
     expect(counters.monitors).toEqual({ watching: 2, total: 4 });
     expect(counters.unread).toBe(1);
+    // a camera keeps a limited history: the totals say they include what retention removed
+    expect(counters.retention).toBe(SAMPLE_MONITORS.some((m) => typeof m.retention_days === "number"));
+    expect(countersOf([], SAMPLE_MONITORS.map((m) => ({ ...m, retention_days: null }))).retention).toBe(false);
+    expect(countersOf([], SAMPLE_MONITORS.map((m) => ({ ...m, retention_days: 7 }))).retention).toBe(true);
     expect(isWatching("degraded")).toBe(true);
     expect(isWatching("paused")).toBe(false);
     expect(isFresh(0, 0)).toBe(true);

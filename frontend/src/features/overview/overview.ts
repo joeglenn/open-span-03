@@ -49,6 +49,8 @@ export type Counters = {
   monitors: { watching: number; total: number };
   /** Streams whose numbers could not be read this time. */
   unread: number;
+  /** Some stream keeps a limited history: the totals count work done, including history since removed. */
+  retention: boolean;
 };
 
 export function monitorWatching(monitor: Monitor): boolean {
@@ -71,6 +73,7 @@ export function countersOf(
     streams: { watching: perStream.filter((s) => s.now.status && isWatching(s.now.status.state)).length, total: perStream.length },
     monitors: { watching: monitors.filter(monitorWatching).length, total: monitors.length },
     unread,
+    retention: monitors.some((m) => typeof m.retention_days === "number"),
   };
 }
 

@@ -168,15 +168,17 @@ function WatchLoaded({
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [savedTemplate, setSavedTemplate] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<Drawer>(null);
-  // Opened at a moment (an event, a cited note): paused there, not following.
-  const [live, setLive] = useState(atMs === null);
-  const [playing, setPlaying] = useState(atMs === null);
-  const [playhead, setPlayhead] = useState(atMs ?? status.head_ms);
-  const [seekToken, setSeekToken] = useState(atMs === null ? 0 : 1);
+  // Opened at a moment (an event, a cited note): paused there, not following. A moment that
+  // retention has removed opens where the kept history starts.
+  const openAt = atMs === null ? null : Math.max(atMs, (status.kept_from_ms ?? -1) + 1);
+  const [live, setLive] = useState(openAt === null);
+  const [playing, setPlaying] = useState(openAt === null);
+  const [playhead, setPlayhead] = useState(openAt ?? status.head_ms);
+  const [seekToken, setSeekToken] = useState(openAt === null ? 0 : 1);
   const [view, setView] = useState<View>(() =>
-    atMs === null
+    openAt === null
       ? followView({ start: 0, end: DEFAULT_SPAN_MS }, Math.max(status.head_ms, DEFAULT_SPAN_MS))
-      : { start: Math.max(0, atMs - DEFAULT_SPAN_MS / 2), end: Math.max(0, atMs - DEFAULT_SPAN_MS / 2) + DEFAULT_SPAN_MS },
+      : { start: Math.max(0, openAt - DEFAULT_SPAN_MS / 2), end: Math.max(0, openAt - DEFAULT_SPAN_MS / 2) + DEFAULT_SPAN_MS },
   );
   const [mediaProblem, setMediaProblem] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
@@ -921,6 +923,7 @@ function WatchLoaded({
               onItems={setSettingsItems}
               handle={settingsHandle}
               usage={system.state === "ready" ? usageOf(system.data, stream.id) : undefined}
+              coolingOffHours={system.state === "ready" ? system.data.storage?.retention?.cooling_off_hours : undefined}
               onChanged={() => {
                 onStreamChanged?.();
               }}

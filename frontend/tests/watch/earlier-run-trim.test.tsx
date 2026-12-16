@@ -12,7 +12,7 @@ import { FAKE_STATUS } from "@/stories/fixtures/fakeApi";
 
 import { mockApi } from "../helpers";
 
-async function open(earlierMark: { kept_from_ms: number; kept_from: string } | null) {
+async function open(earlierMark: { kept_from_ms: number; kept_from: string } | null, atMs = 1_000_000) {
   const api = createMockWatchApi({ latencyMs: 0, renderFrames: false });
   const [stream] = await api.listStreams();
   if (!stream) throw new Error("no stream");
@@ -37,7 +37,7 @@ async function open(earlierMark: { kept_from_ms: number; kept_from: string } | n
   render(
     <WatchApiContext value={api}>
       <MemoryRouter>
-        <WatchView stream={{ ...stream, retention_days: 7 }} runId={earlier.id} atMs={1_000_000} />
+        <WatchView stream={{ ...stream, retention_days: 7 }} runId={earlier.id} atMs={atMs} />
       </MemoryRouter>
     </WatchApiContext>,
   );
@@ -72,5 +72,11 @@ describe("an earlier run of a trimmed stream", () => {
     expect(screen.getByTestId("timecode")).toHaveTextContent("Time 16:25.0");
     for (let i = 0; i < 30; i++) press("j"); // far back: it stops just after its own mark, not the current run's
     expect(screen.getByTestId("timecode")).toHaveTextContent("Time 15:00.0");
+  });
+
+  it("a link to a moment retention removed opens where the kept history starts", async () => {
+    await open({ kept_from_ms: 1_200_000, kept_from: "2026-11-20T10:20:00Z" }, 600_000);
+    expect(screen.getByTestId("timecode")).toHaveTextContent("Time 20:00.0");
+    expect(screen.getByTestId("trimmed-note")).toBeInTheDocument();
   });
 });
