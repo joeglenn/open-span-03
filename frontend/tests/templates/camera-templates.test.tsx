@@ -271,9 +271,9 @@ describe("Use this template", () => {
     open();
     await userEvent.click(within(await card("Front door / entrance")).getByRole("button", { name: /Use this template/ }));
     const dialog = await screen.findByTestId("use-template");
-    expect(within(dialog).getByText("Questions to add (4 of 4)")).toBeInTheDocument();
+    expect(within(dialog).getByText("Questions to add (3 of 3)")).toBeInTheDocument();
     const boxes = within(dialog).getAllByRole("checkbox");
-    expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(4); // the four asks, the alert is off
+    expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(3); // the three asks, the alert is off
     expect(within(dialog).getByRole("checkbox", { name: /Raise an alert/ })).not.toBeChecked();
     await userEvent.type(within(dialog).getByLabelText("Camera address or link"), "rtsp://cam.example/front");
     await userEvent.type(within(dialog).getByLabelText("Name of the stream"), "Front");
@@ -291,7 +291,6 @@ describe("Use this template", () => {
       asks: [
         { index: 0, alert: true },
         { index: 2, alert: false },
-        { index: 3, alert: false },
       ],
     });
     expect(calls.some((c) => c.url.endsWith("/start"))).toBe(false);
@@ -456,8 +455,8 @@ describe("Your own templates", () => {
     await userEvent.click(within(await card("Front door / entrance")).getByRole("button", { name: /Duplicate to edit/ }));
     const dialog = await screen.findByTestId("template-editor");
     expect(within(dialog).getByLabelText("Name")).toHaveValue("Front door / entrance (copy)");
-    expect(within(dialog).getAllByTestId("editor-ask")).toHaveLength(4);
-    expect(within(dialog).getByText("Questions (4 of 12)")).toBeInTheDocument();
+    expect(within(dialog).getAllByTestId("editor-ask")).toHaveLength(3);
+    expect(within(dialog).getByText("Questions (3 of 12)")).toBeInTheDocument();
   });
 
   it("edits one: changes the name, removes and moves questions, and sends the patch", async () => {

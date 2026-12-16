@@ -134,6 +134,11 @@ export function UseTemplateDialog({
           <h2 id={`${id}-title`} className="text-base font-semibold text-text">
             Use “{template.name}”
           </h2>
+          {template.description ? (
+            <p className="text-sm text-muted" data-testid="use-template-description">
+              {template.description}
+            </p>
+          ) : null}
           <p className="text-sm text-muted">
             This makes a new stream from your camera&apos;s link, with the questions you keep ticked. It does not start
             watching: you start it on the next page, once you have looked at the questions.

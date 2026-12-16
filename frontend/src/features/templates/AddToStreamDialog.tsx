@@ -78,6 +78,11 @@ export function AddToStreamDialog({
           <h2 id={`${id}-title`} className="text-base font-semibold text-text">
             Add “{template.name}” to a stream
           </h2>
+          {template.description ? (
+            <p className="text-sm text-muted" data-testid="add-to-stream-description">
+              {template.description}
+            </p>
+          ) : null}
           <p className="text-sm text-muted">
             The questions you keep ticked are added to the stream you pick. A question it already asks is left out.
           </p>

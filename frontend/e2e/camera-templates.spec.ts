@@ -105,7 +105,7 @@ test.describe("desktop", () => {
     await open.click();
     const dialog = page.getByTestId("use-template");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("Questions to add (4 of 4)")).toBeVisible();
+    await expect(dialog.getByText("Questions to add (3 of 3)")).toBeVisible();
     // Focus moved into the dialog, and Escape gives it back to the button that opened it.
     await expect(dialog.locator(":focus")).toHaveCount(1);
     await page.keyboard.press("Escape");
@@ -127,9 +127,9 @@ test.describe("desktop", () => {
     await dialog.getByRole("button", { name: "Create the stream" }).click();
     await page.waitForURL(/\/live\/[^/?]+$/, { timeout: 20_000 });
     const id = decodeURIComponent(new URL(page.url()).pathname.split("/").pop() ?? "");
-    // The stream and its three asks are there, and nothing was started.
+    // The stream and its two asks are there, and nothing was started.
     const asks = (await (await page.request.get(`/api/v1/streams/${id}/asks`)).json()) as { question: string; spec: { alert: unknown } }[];
-    expect(asks.map((a) => a.question)).toEqual(["Is a person at the door?", "Is a package on the ground near the door?", "Is the door open?"]);
+    expect(asks.map((a) => a.question)).toEqual(["Is a person at the door?", "Is a package on the ground near the door?"]);
     expect(asks[0]?.spec.alert, "the suggested alert is off unless ticked").toBeNull();
     const status = (await (await page.request.get(`/api/v1/streams/${id}/status`)).json()) as { state: string };
     expect(status.state).toBe("idle");
@@ -164,7 +164,7 @@ test.describe("desktop", () => {
     await page.getByRole("menuitem", { name: /Save these asks as a template/ }).click();
     const editor = page.getByTestId("template-editor");
     await expect(editor.getByLabel("Name")).toHaveValue("Asks of E2E door");
-    await expect(editor.getByTestId("editor-ask")).toHaveCount(3);
+    await expect(editor.getByTestId("editor-ask")).toHaveCount(2);
     await editor.getByLabel("Name").fill("E2E my door");
     await expectNoSeriousA11yIssues(page);
     await shotAll(page, "real-template-editor");
@@ -188,14 +188,14 @@ test.describe("desktop", () => {
     await editor.getByRole("textbox", { name: "Add a question" }).fill("Is a bicycle leaning on the wall?");
     await editor.getByRole("textbox", { name: "Add a question" }).press("Enter");
     await editor.getByRole("button", { name: "Add to the template" }).click();
-    await expect(editor.getByTestId("editor-ask")).toHaveCount(5);
-    await editor.getByRole("button", { name: /Remove “Is the door open\?”/ }).click();
+    await expect(editor.getByTestId("editor-ask")).toHaveCount(4);
+    await editor.getByRole("button", { name: /Remove “Is a package on the ground near the door\?”/ }).click();
     await editor.getByLabel("Name").fill("E2E front door edited");
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor).toHaveCount(0);
     const edited = card(page, "E2E front door edited");
     await expect(edited.getByText("Is a bicycle leaning on the wall?")).toBeVisible();
-    await expect(edited.getByText("Is the door open?")).toHaveCount(0);
+    await expect(edited.getByText("Is a package on the ground near the door?")).toHaveCount(0);
     // Delete asks first.
     await edited.getByRole("button", { name: /^Delete/ }).click();
     const confirm = page.getByTestId("delete-template");
@@ -223,7 +223,7 @@ test.describe("desktop", () => {
     await dialog.getByRole("button", { name: "Add the questions" }).click();
     const result = dialog.getByTestId("add-to-stream-result");
     await expect(result).toContainText("Nothing new to add.");
-    await expect(result).toContainText("3 questions left out because the stream already asks them");
+    await expect(result).toContainText("2 questions left out because the stream already asks them");
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toHaveCount(0);
   });

@@ -50,12 +50,13 @@ export const SAMPLE_CAMERA_TEMPLATES = [
     builtin: true,
     created_at: null,
     updated_at: null,
-    asks: [bool("Is a person at the door?", "person", true, 2), count("How many people are in view?", "person"), bool("Is a package on the ground near the door?", "package"), bool("Is the door open?", null)],
+    asks: [bool("Is a person at the door?", "person", true, 2), count("How many people are in view?", "person"), bool("Is a package on the ground near the door?", "package")],
   },
   {
     id: "driveway",
     name: "Driveway / parking",
-    description: "A camera over a driveway, a parking space or a small car park.",
+    description:
+      "A camera over a driveway, a parking space or a small car park. These questions count every vehicle in the camera's view, including a street or car park in the background, so they suit a camera that sees only your own driveway.",
     builtin: true,
     created_at: null,
     updated_at: null,
@@ -77,7 +78,7 @@ export const SAMPLE_CAMERA_TEMPLATES = [
     builtin: true,
     created_at: null,
     updated_at: null,
-    asks: [count("How many people are in view?", "person"), bool("Is anyone at the counter or desk?", "person"), bool("Are the lights on?", null)],
+    asks: [count("How many people are in view?", "person"), bool("Is anyone at the counter or desk?", "person"), bool("Is anyone in the room?", "person", true, 2), bool("Is someone waiting at the counter?", "person")],
   },
   {
     id: "u1",
