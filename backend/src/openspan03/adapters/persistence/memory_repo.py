@@ -595,14 +595,22 @@ class SqlMemoryRepository:
                 )
             await conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
+    async def delete_decisions(
+        self,
+        stream_id: str,
+        *,
+        before: datetime,
+        limit: int,
+        now: datetime,
+        per_run: dict[str, int] | None = None,
+    ) -> int:
         if limit <= 0:
             return 0
         async with self._tx() as conn:
             # The newest deleted decision of each run (older than the cutoff) becomes the run's mark
             # in the same statement: events, localizations and frames up to it may go next
             # (domain.retention). A pass that stops after this leaves a mark that is never behind.
-            deleted = await conn.scalar(
+            result = await conn.execute(
                 text(
                     "WITH k AS (SELECT x.run_id, x.ask_id, x.t_media_ms, x.wall_time FROM decisions x "  # noqa: S608  # constant SQL, values bound
                     "JOIN runs r ON r.id = x.run_id WHERE r.stream_id = :s AND x.wall_time < :before "
@@ -613,11 +621,15 @@ class SqlMemoryRepository:
                     "top AS (SELECT DISTINCT ON (run_id) run_id, t_media_ms, wall_time FROM gone "
                     "ORDER BY run_id, t_media_ms DESC), "
                     f"marked AS ({UPSERT_MARK.format(source='top')} RETURNING 1) "
-                    "SELECT count(*) FROM gone"
+                    "SELECT run_id, count(*) AS n FROM gone GROUP BY run_id"
                 ),
                 {"s": stream_id, "before": before, "limit": limit, "now": now},
             )
-            return int(deleted or 0)
+            counts = {str(r.run_id): int(r.n) for r in result}
+            if per_run is not None:
+                for run_id, n in counts.items():
+                    per_run[run_id] = per_run.get(run_id, 0) + n
+            return sum(counts.values())
 
     async def counts(self) -> MemoryCounts:
         async with self._tx() as conn:

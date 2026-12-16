@@ -317,7 +317,15 @@ class InMemoryMemoryRepository:
                 del self._t["decisions"][key]
         self._mark(gone)
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
+    async def delete_decisions(
+        self,
+        stream_id: str,
+        *,
+        before: datetime,
+        limit: int,
+        now: datetime,
+        per_run: dict[str, int] | None = None,
+    ) -> int:
         if not self._allows(stream_id, before, now):
             return 0
         runs = {r.id for r in self._t["runs"].values() if getattr(r, "stream_id", None) == stream_id}
@@ -331,6 +339,9 @@ class InMemoryMemoryRepository:
         )[: max(limit, 0)]
         self._mark([self._t["decisions"][key] for key in doomed])
         for key in doomed:
+            if per_run is not None:
+                run_id = self._t["decisions"][key].run_id
+                per_run[run_id] = per_run.get(run_id, 0) + 1
             del self._t["decisions"][key]
         return len(doomed)
 

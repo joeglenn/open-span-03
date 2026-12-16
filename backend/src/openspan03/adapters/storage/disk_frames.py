@@ -29,7 +29,7 @@ import re
 import secrets
 import shutil
 from collections.abc import Callable, Collection, Sequence, Set
-from concurrent.futures import Executor
+from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,6 +157,9 @@ class DiskFrameStore:
         self._limits = limits or RingLimits()
         self._clock = clock or SystemClock()
         self._executor = executor
+        # The disk-use walk (every 30 minutes, possibly millions of files) has its own thread, so
+        # it never holds up ring writes on the shared I/O pool.
+        self._walker: ThreadPoolExecutor | None = None
         self._rings: dict[str, _Ring] = {}
         self._lock = asyncio.Lock()
         self.write_failures = 0  # frames not kept because the disk was full
@@ -307,8 +310,11 @@ class DiskFrameStore:
 
     async def usage(self, *, since: float) -> dict[str, RunFiles]:
         """Bytes and files per run, and the bytes of kept frames written since `since` (clock
-        seconds), from one walk of the directory in a worker thread (the disk-use figures)."""
-        return await self._run(self._usage, since)
+        seconds), from one walk of the directory in its own thread (the disk-use figures)."""
+        if self._walker is None:
+            self._walker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="openspan03-frames-usage")
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._walker, functools.partial(self._usage, since))
 
     async def remove_files(self, files: Sequence[FrameFile]) -> int:
         """Delete these frame files (retention); returns the bytes freed. A file that is

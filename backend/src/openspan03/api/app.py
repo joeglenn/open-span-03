@@ -15,6 +15,7 @@ from typing import Any
 from argon2 import PasswordHasher
 from fastapi import FastAPI, HTTPException
 from pydantic.json_schema import models_json_schema
+from starlette.datastructures import State
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from openspan03.adapters.eventbus.memory import InMemoryEventBus
@@ -494,7 +495,19 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
 
     usage = StorageUsage(retention_repo, state.work_store, state.clock, files=disk, heads=heads)
     state.storage_usage = usage
+    _connect_usage(state)
     stack.push_async_callback(_cancel, asyncio.create_task(usage.run(), name="openspan03-storage-usage"))
+
+
+def _connect_usage(state: State) -> None:
+    """The disk-use figures take what each retention pass removed, right after the pass (whichever
+    of the two is set up second connects them)."""
+    usage: StorageUsage | None = getattr(state, "storage_usage", None)
+    maintenance: MemoryMaintenance | None = getattr(state, "memory_maintenance", None)
+    if usage is None or maintenance is None or usage.settle in maintenance.after_pass:
+        return
+    usage.attach(maintenance.ledger)
+    maintenance.after_pass.append(usage.settle)
 
 
 def _retention_planner(app: FastAPI) -> RetentionPlanner:
@@ -594,6 +607,7 @@ def _start_memory(
         retention=_retention_repo(state.work_store),
         planner=_retention_planner(app),
     )
+    _connect_usage(state)
     stack.push_async_callback(memory.aclose)
     backfill = VectorBackfill(
         deps.repo,

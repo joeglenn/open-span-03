@@ -61,6 +61,7 @@ from openspan03.domain.memory import (
 )
 from openspan03.domain.models import new_id
 from openspan03.domain.retention import (
+    RemovalLedger,
     StreamTrimReport,
     TrimBatch,
     TrimRun,
@@ -163,6 +164,8 @@ class MemoryMaintenance:
                 slack_s=3 * self.config.interval_s + 3600.0,
             )
         self._planner = planner
+        self.ledger = RemovalLedger()  # rows removed per run, for the disk-use figures
+        self.after_pass: list[Callable[[], Awaitable[None]]] = []  # e.g. the figures take the ledger
         self.passes = 0
         self.last: MaintenanceReport | None = None
         self.retention_stats = RetentionStats()
@@ -194,6 +197,11 @@ class MemoryMaintenance:
             await self._trim_streams(now, report, self._retention, plan, notes=rolled_up)
         self.passes += 1
         self.last = report
+        for listener in self.after_pass:
+            try:
+                await listener()
+            except Exception:  # the figures are a report: they never fail the pass
+                _log.exception("retention: a listener after the pass failed")
         return report
 
     # --- rollups --------------------------------------------------------------------------
@@ -330,13 +338,17 @@ class MemoryMaintenance:
         for name in droppable_partitions(partitions, list(cutoffs.values())):
             await repo.drop_decision_partition(name)
             report.partitions_dropped.append(name)
+            self.ledger.recount_decisions = True
         for stream_id, cutoff in cutoffs.items():
             if cutoff is None:
                 continue
             for _ in range(self.config.max_batches):
+                per_run: dict[str, int] = {}
                 deleted = await repo.delete_decisions(
-                    stream_id, before=cutoff, limit=self.config.batch, now=now
+                    stream_id, before=cutoff, limit=self.config.batch, now=now, per_run=per_run
                 )
+                for run_id, n in per_run.items():
+                    self.ledger.add("decisions", run_id, n)
                 report.decisions_deleted += deleted
                 await asyncio.sleep(0)
                 if deleted < self.config.batch:
@@ -450,16 +462,22 @@ class MemoryMaintenance:
                 trim.more = True
                 break
             if run.events:
-                await self._loop(trim, "events", partial(target.events, run), budgets["events"])
+                await self._loop(trim, "events", partial(target.events, run), budgets["events"], run.run_id)
             if run.localizations:
                 await self._loop(
-                    trim, "localizations", partial(target.localizations, run), budgets["localizations"]
+                    trim,
+                    "localizations",
+                    partial(target.localizations, run),
+                    budgets["localizations"],
+                    run.run_id,
                 )
         # Kept frames last: removing events above may have freed theirs. Rows first, then files.
         frames = _Budget(cfg.trim_max_batches, cfg.trim_batch * cfg.trim_max_batches)
         await self._loop(trim, "frames", target.frames, frames)
 
-    async def _loop(self, trim: StreamTrimReport, kind: str, batch: _BatchCall, budget: _Budget) -> None:
+    async def _loop(
+        self, trim: StreamTrimReport, kind: str, batch: _BatchCall, budget: _Budget, run_id: str | None = None
+    ) -> None:
         """Statements of one kind for one run (or the stream's frames) until nothing is left or the
         stream's budget for the kind in this pass is spent. A dry pass counts with one statement."""
         cfg = self.config
@@ -478,6 +496,10 @@ class MemoryMaintenance:
             done = await batch(limit)
             budget.take(done.count)
             trim.add(kind, done.count)
+            if run_id is not None:
+                self.ledger.add(kind, run_id, done.count)
+            else:  # kept frames: one (run, key) per row
+                self.ledger.add_files(done.files)
             if done.files:
                 trim.files += await self._remove_files(done.files)
             if done.count:

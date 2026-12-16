@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import event, text
@@ -177,3 +178,31 @@ async def test_row_bytes_do_not_grow_when_retention_leaves_free_space(sql_store:
         assert abs(b.row_bytes - a.row_bytes) / a.row_bytes < 0.1, name  # the estimate did not
         # and it is close to the file size per row of the fresh table (no free space yet)
         assert 0.7 < a.row_bytes / (a.bytes / a.rows) < 1.1, (name, a)
+
+
+async def test_table_sizes_never_count_a_table_that_was_not_analysed(sql_store: SqlStore) -> None:
+    """S5: right after a restore (or on a new table) the planner has no row estimate
+    (reltuples = -1); the figures then read no rows rather than count a table that may be huge."""
+    engine = sql_store.engine
+    await _seed_live_run(engine, "size-b")
+    async with engine.begin() as conn:
+        # what pg_restore leaves: data without statistics
+        await conn.execute(text("UPDATE pg_class SET reltuples = -1 WHERE relname = 'localizations'"))
+    seen: list[str] = []
+
+    def spy(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        seen.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", spy)
+    try:
+        sizes = await SqlRetentionRepository(engine).table_sizes()
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", spy)
+    assert sizes["localizations"].rows == 0
+    assert not [
+        q for q in seen if re.search(r"count\(\*\) from (localizations|events|frames|decisions)", q.lower())
+    ]
+    async with engine.connect() as plain:
+        auto = await plain.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.execute(text("ANALYZE localizations"))
+    assert (await SqlRetentionRepository(engine).table_sizes())["localizations"].rows > 0

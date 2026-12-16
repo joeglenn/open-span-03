@@ -491,9 +491,9 @@ class SqlRetentionRepository:
                 for table in tables:
                     r = (await conn.execute(text(_ROW_BYTES_SQL), {"t": table})).one()
                     size += int(r.total_b)
-                    n = int(r.rows) if r.rows is not None and r.rows >= 0 else -1
-                    if n < 0:  # never analysed (a new, small table): count it
-                        n = int(await conn.scalar(text(f"SELECT count(*) FROM {table}")) or 0)  # noqa: S608  # names from the catalogue
+                    # never analysed (-1: a new table, or just after a restore): no count of a table
+                    # that may be large; its share shows once autovacuum has analysed it
+                    n = int(r.rows) if r.rows is not None and r.rows >= 0 else 0
                     if name == "decisions" or table == tables[0]:
                         rows += n
                     if used is None or n == 0:

@@ -21,6 +21,7 @@ from openspan03.domain.memory import RetentionPolicy
 from openspan03.domain.models import Event, EventKind, FrameRecord, Localization, new_id
 from openspan03.domain.retention import (
     MIN_RETENTION_DAYS,
+    RemovalLedger,
     RunTrim,
     StreamTrimReport,
     TrimBatch,
@@ -208,11 +209,64 @@ async def test_the_figures_per_stream_and_their_cache() -> None:
     repo.calls.clear()
     await usage.refresh()
     assert not [c for c in repo.calls if c[2] is None]
-    # Retention trimmed the old run (its mark moved): that run, and only it, is counted in full again.
+    # Retention trimmed the old run (its mark moved): nothing is counted in full again (S5).
     store.tables["run_trims"][old_run] = RunTrim(old_run, 10 * 3_600_000, NOW - 62 * HOUR)
     repo.calls.clear()
     await usage.refresh()
-    assert {c[1] for c in repo.calls if c[2] is None} == {old_run}
+    assert not [c for c in repo.calls if c[2] is None]
+
+
+async def test_the_figures_follow_removals_without_counting_again_and_survive_a_restart() -> None:
+    """S5: what retention removes is subtracted per run (also from an ended run trimmed after it
+    was counted); a restart reads the counts back instead of counting every run again; a dropped
+    decision partition makes the decisions be counted once more."""
+    store = InMemoryStore()
+    clock = FakeClock(NOW - 100 * HOUR)
+    frames = InMemoryFrameStore(clock=clock)
+    sid, run_id = await _history(store, frames, clock, hours=72, name="old", retention_days=1)
+    async with store.unit_of_work() as u:  # the run ended an hour ago
+        r = await u.runs.get(run_id)
+        assert r is not None
+        await u.runs.update(r.model_copy(update={"ended_at": NOW - HOUR}))
+        await u.commit()
+    clock.advance((NOW - clock.now()).total_seconds())
+    repo = CountingRepo(store)
+    usage = StorageUsage(repo, store, clock, files=frames, first_delay_s=0)
+    first = usage.per_stream() or {s.stream_id: s for s in (await usage.refresh()).streams}
+    assert first[sid].rows["decisions"] == 144
+    ledger = RemovalLedger()
+    usage.attach(ledger)
+    # a retention pass removed 100 decisions and 20 heatmap rows of the ended run
+    async with store.unit_of_work() as u:
+        doomed = sorted(store.tables["decisions"], key=str)[:100]
+        for k in doomed:
+            del store.tables["decisions"][k]
+        await u.commit()
+    for k in sorted(store.tables["localizations"], key=str)[:20]:
+        del store.tables["localizations"][k]
+    ledger.add("decisions", run_id, 100)
+    ledger.add("localizations", run_id, 20)
+    await usage.settle()
+    repo.calls.clear()
+    snap = await usage.refresh()
+    figures = {s.stream_id: s for s in snap.streams}[sid]
+    assert figures.rows["decisions"] == 44
+    assert figures.rows["localizations"] == 52
+    # an ended run is never counted again (only its last day, for the growth figure)
+    assert not [c for c in repo.calls if c[2] is None]
+    # a restart: a new instance reads the counts back
+    again = CountingRepo(store)
+    restarted = StorageUsage(again, store, clock, files=frames, first_delay_s=0)
+    snap = await restarted.refresh()
+    assert not [c for c in again.calls if c[2] is None]
+    assert {s.stream_id: s for s in snap.streams}[sid].rows["decisions"] == 44
+    # a dropped partition: rows of unknown runs went, the decisions are counted once more
+    restarted.attach(ledger)
+    ledger.recount_decisions = True
+    await restarted.settle()
+    again.calls.clear()
+    await restarted.refresh()
+    assert {c[0] for c in again.calls if c[2] is None} == {"decisions"}
 
 
 # --- the job and the readers --------------------------------------------------------------------

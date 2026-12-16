@@ -200,6 +200,30 @@ class RunTrim:
     trimmed_to_at: datetime
 
 
+@dataclass(slots=True)
+class RemovalLedger:
+    """Rows retention removed per (table, run) since the disk-use figures last took them
+    (services.storage_usage): the figures subtract them instead of counting a trimmed run again.
+    A dropped decision partition removes rows of unknown runs: their decisions are recounted."""
+
+    rows: dict[tuple[str, str], int] = field(default_factory=dict)
+    recount_decisions: bool = False
+
+    def add(self, table: str, run_id: str, n: int) -> None:
+        if n > 0:
+            self.rows[(table, run_id)] = self.rows.get((table, run_id), 0) + n
+
+    def add_files(self, files: list[tuple[str, str]]) -> None:
+        """Kept-frame rows removed, one (run id, key) per row."""
+        for run_id, _ in files:
+            self.add("frames", run_id, 1)
+
+    def drain(self) -> tuple[dict[tuple[str, str], int], bool]:
+        out, again = self.rows, self.recount_decisions
+        self.rows, self.recount_decisions = {}, False
+        return out, again
+
+
 @dataclass(frozen=True, slots=True)
 class TrimBatch:
     """One statement's result: rows removed (or, dry, rows that would be), and for frames the

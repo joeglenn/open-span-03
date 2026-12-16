@@ -6,11 +6,13 @@ Every `interval_s` (30 minutes; the first time a minute after start) one refresh
   and the bytes of kept frames written in the last 24 hours). The ring of each run is a bounded
   constant (10 minutes), so it counts in the bytes but not in the growth.
 - **Database share, about**: rows per stream of `decisions`, `events`, `localizations` and
-  `frames` times the measured average row size of each table (its size on disk with indexes,
-  divided by the planner's row estimate), plus memory notes the same way. Rows are counted by
-  index per run and kept between refreshes: a run is counted in full once (at the first refresh,
-  and again after retention trimmed it), and after that only its new rows. A run that ended and
-  was not trimmed is never counted again. No COUNT over a whole table, no walk per request.
+  `frames` times the measured size of a row of each table (column statistics), plus memory notes
+  the same way. Rows are counted by index per run and kept between refreshes and across restarts
+  (settings key `storage.row_counts`): a run is counted in full once in the life of the install,
+  after that only its new rows. What retention removes is subtracted per run from the rows it
+  reports (`RemovalLedger`), right after each pass, so a trimmed run is never counted again; a
+  dropped decision partition (rows of unknown runs) makes the decisions be counted again once.
+  No COUNT over a whole table after the first refresh of an install, no walk per request.
 - **Growth per day**: what the stream added in the last 24 hours of wall time (kept frames written,
   rows of the runs that were running then, by media time back from each run's head). A stream with
   less than 24 hours of data is scaled up from what it has, once it has at least an hour; before
@@ -31,6 +33,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from openspan03.clock import Clock
+from openspan03.domain.retention import RemovalLedger
 from openspan03.ports.repositories import Store
 from openspan03.ports.retention import COUNTED_TABLES, CountedTable, RetentionRepository, RunInfo, TableSize
 from openspan03.ports.storage import RunFiles
@@ -39,6 +42,7 @@ _log = logging.getLogger(__name__)
 
 DAY = timedelta(hours=24)
 MIN_MEASURED = timedelta(hours=1)  # less data than this: no rate yet
+COUNTS_SETTING_KEY = "storage.row_counts"  # the rows counted per run, kept across restarts
 SETTLE_MS = 60_000  # rows of a live run younger than this (media time) may still be in the writer
 
 
@@ -78,7 +82,6 @@ class UsageSnapshot:
 class _Count:
     rows: int
     upto_ms: int | None  # counted up to this media time (None: the whole run, which ended)
-    mark: int | None  # the run's retention mark when counted
 
 
 @dataclass(slots=True)
@@ -97,6 +100,7 @@ class StorageUsage:
         interval_s: float = 1800.0,
         first_delay_s: float = 60.0,
         heads: Callable[[], Mapping[str, int]] = dict,
+        ledger: RemovalLedger | None = None,
     ) -> None:
         self._repo = repo
         self._store = store
@@ -106,6 +110,8 @@ class StorageUsage:
         self.first_delay_s = first_delay_s
         self._heads = heads  # run id -> newest media time of the runs the engine is running now
         self._cache = _Cache()
+        self._loaded = False
+        self._ledger = ledger  # rows retention removed, per run (services.retention)
         self.snapshot: UsageSnapshot | None = None
         self.refreshes = 0
 
@@ -124,14 +130,58 @@ class StorageUsage:
         snap = self.snapshot
         return {} if snap is None else {s.stream_id: s for s in snap.streams}
 
+    def attach(self, ledger: RemovalLedger) -> None:
+        self._ledger = ledger
+
+    async def settle(self) -> None:
+        """Take what retention removed since (called after each pass): subtract it from the runs'
+        counts and keep them, so neither a refresh nor a restart counts a trimmed run again."""
+        await self._load()
+        if self._ledger is None:
+            return
+        removed, recount = self._ledger.drain()
+        if not removed and not recount:
+            return
+        for (table, run_id), n in removed.items():
+            cached = self._cache.counts.get((table, run_id))
+            if cached is not None:
+                cached.rows = max(0, cached.rows - n)
+        if recount:  # a dropped decision partition: which runs lost how many is not known
+            self._cache.counts = {k: v for k, v in self._cache.counts.items() if k[0] != "decisions"}
+        await self._save()
+
+    async def _load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        async with self._store.unit_of_work() as uow:
+            raw = await uow.settings.get(COUNTS_SETTING_KEY)
+        if not isinstance(raw, dict) or raw.get("v") != 1 or not isinstance(raw.get("counts"), list):
+            return
+        for item in raw["counts"]:
+            try:
+                table, run_id, rows, upto = item
+                if table in COUNTED_TABLES:
+                    self._cache.counts[(str(table), str(run_id))] = _Count(
+                        int(rows), None if upto is None else int(upto)
+                    )
+            except TypeError, ValueError:
+                continue
+
+    async def _save(self) -> None:
+        counts = [[t, r, c.rows, c.upto_ms] for (t, r), c in sorted(self._cache.counts.items())]
+        async with self._store.unit_of_work() as uow:
+            await uow.settings.set(COUNTS_SETTING_KEY, {"v": 1, "counts": counts})
+            await uow.commit()
+
     async def refresh(self) -> UsageSnapshot:
         started = time.monotonic()
+        await self.settle()
         now = self._clock.now()
         since = now - DAY
         files = await self._files.usage(since=since.timestamp()) if self._files is not None else {}
         runs = await self._repo.usage_runs()
         live = self._heads()
-        marks = await self._repo.run_trims([r.run_id for r in runs])
         sizes = await self._repo.table_sizes()
         notes = await self._repo.note_counts(since=since)
         oldest = await self._repo.oldest_kept()
@@ -143,11 +193,10 @@ class StorageUsage:
         frames_by_stream: dict[str, RunFiles] = {}
         for run in runs:
             head = max(run.head_ms, live.get(run.run_id, -1))
-            mark = marks[run.run_id].trimmed_to_ms if run.run_id in marks else None
             per = rows.setdefault(run.stream_id, {})
             last = recent.setdefault(run.stream_id, {})
             for table in COUNTED_TABLES:
-                per[table] = per.get(table, 0) + await self._count(table, run, head, mark)
+                per[table] = per.get(table, 0) + await self._count(table, run, head)
                 n = await self._recent(table, run, head, now)
                 if n:
                     last[table] = last.get(table, 0) + n
@@ -195,6 +244,7 @@ class StorageUsage:
         )
         self.snapshot = snap
         self.refreshes += 1
+        await self._save()
         _log.info(
             "disk use per stream: %d stream(s), frames %d B, database %d B, in %.2f s",
             len(out),
@@ -204,14 +254,14 @@ class StorageUsage:
         )
         return snap
 
-    async def _count(self, table: CountedTable, run: RunInfo, head: int, mark: int | None) -> int:
-        """The run's rows of `table`: counted in full once (and after retention trimmed the run),
-        then only the rows added since."""
+    async def _count(self, table: CountedTable, run: RunInfo, head: int) -> int:
+        """The run's rows of `table`: counted in full once, then only the rows added since (what
+        retention removes is subtracted by `settle`)."""
         key = (table, run.run_id)
         cached = self._cache.counts.get(key)
         ended = run.ended_at is not None
         upto = None if ended else head - SETTLE_MS
-        if cached is not None and cached.mark == mark:
+        if cached is not None:
             if cached.upto_ms is None:
                 return cached.rows  # an ended run, counted after it ended
             if upto is not None and upto <= cached.upto_ms:
@@ -221,7 +271,7 @@ class StorageUsage:
             cached.upto_ms = upto
             return cached.rows
         rows = await self._repo.count_rows(table, run.run_id, after_ms=None, upto_ms=upto)
-        self._cache.counts[key] = _Count(rows, upto, mark)
+        self._cache.counts[key] = _Count(rows, upto)
         return rows
 
     async def _recent(self, table: CountedTable, run: RunInfo, head: int, now: datetime) -> int:

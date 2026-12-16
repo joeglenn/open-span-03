@@ -191,11 +191,20 @@ class MemoryRepository(Protocol):
 
     async def drop_decision_partition(self, name: str) -> None: ...
 
-    async def delete_decisions(self, stream_id: str, *, before: datetime, limit: int, now: datetime) -> int:
+    async def delete_decisions(
+        self,
+        stream_id: str,
+        *,
+        before: datetime,
+        limit: int,
+        now: datetime,
+        per_run: dict[str, int] | None = None,
+    ) -> int:
         """Delete up to `limit` decisions of the stream's runs with wall_time < before, oldest
         first, only while the stream's own setting allows `before` at `now` (it checks the row
         itself); in the same transaction each run's mark (domain.retention) moves up to the newest
-        decision deleted from it. Dropping a partition moves the marks the same way."""
+        decision deleted from it. Dropping a partition moves the marks the same way. `per_run`:
+        filled with the rows deleted per run (the disk-use figures subtract them)."""
         ...
 
     async def counts(self) -> MemoryCounts: ...
