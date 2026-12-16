@@ -131,6 +131,17 @@ def seed(base: str, code_file: str, clip: str, state_file: str) -> None:
           f"{len(snap['events'])} events, frames at {times}")
 
 
+def resnap(base: str, state_file: str) -> None:
+    """Take the snapshot again (after the test changed rows behind the API's back: the retention
+    mark and the cooling-off), so `check` compares with what the API said just before the backup."""
+    state = json.load(open(state_file, encoding="utf-8"))
+    c = Client(base)
+    c.json("POST", "/api/v1/auth/login", {"password": PASSWORD})
+    state["snapshot"] = snapshot(c, state["token"], state["stream_id"], state["run_id"], state["frame_times"])
+    with open(state_file, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+
+
 def check(base: str, state_file: str) -> None:
     state = json.load(open(state_file, encoding="utf-8"))
     c = Client(base)
@@ -164,6 +175,8 @@ if __name__ == "__main__":
         seed(*args)
     elif cmd == "check" and len(args) == 2:
         check(*args)
+    elif cmd == "resnap" and len(args) == 2:
+        resnap(*args)
     elif cmd == "frame" and len(args) == 3:
         frame_status(*args)
     else:

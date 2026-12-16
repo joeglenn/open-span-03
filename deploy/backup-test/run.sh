@@ -62,8 +62,9 @@ TEMPLATE_ASKS='[{"question": "Is the shed door open?", "spec": {"kind": "bool"}}
 sql "insert into camera_templates (id, name, name_key, description, asks, created_at, updated_at) values ('dddddddddddddddddddddddddddddddd', 'Back garden', 'back garden', 'The lawn and the shed.', '$TEMPLATE_ASKS'::jsonb, now(), now())" >/dev/null
 # Retention (migration 0014): a run's mark and a stream's cooling-off after its setting was
 # shortened; both must come back.
-sql "insert into run_trims (run_id, trimmed_to_ms, trimmed_to_at) values ('$RUN', 1000, now() - interval '3 days')" >/dev/null
+sql "insert into run_trims (run_id, trimmed_to_ms, trimmed_to_at, updated_at) values ('$RUN', 1000, now() - interval '3 days', now())" >/dev/null
 sql "update streams set retention_days = 2, retention_held_days = 30, retention_hold_until = timestamptz '2030-01-02 03:04:05+00' where id = (select stream_id from runs where id = '$RUN')" >/dev/null
+python3 "$HERE/drive.py" resnap "$BASE" "$STATE"  # the API's answers now include the mark and the wait
 counts > "$WORK/counts.before"
 filesums > "$WORK/files.before"
 echo "backup-test: before: $(wc -l < "$WORK/files.before") frame/upload files, $(du -sh "$DATA/app" | cut -f1) app data, db $(sql "select pg_size_pretty(pg_database_size('openspan03'))")"
