@@ -39,7 +39,16 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("run_id", name="pk_run_trims"),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], name="fk_run_trims_run_id_runs", ondelete="CASCADE"),
     )
+    # The newest standing change of each ask and state is kept: retention probes this index once
+    # per candidate event instead of sorting every event of the stream.
+    op.create_index(
+        "ix_events_standing",
+        "events",
+        ["run_id", "ask_id", "to_state", "start_ms", "id"],
+        postgresql_where=sa.text("kind = 'state_change' AND confirmed IS NOT FALSE"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_events_standing", table_name="events")
     op.drop_table("run_trims")

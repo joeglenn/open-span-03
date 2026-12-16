@@ -382,3 +382,63 @@ def test_row_bytes_come_from_the_statistics_when_known() -> None:
     assert _average(TableSize(10_000_000, 1000, row_bytes=250.0)) == 250.0
     assert _average(TableSize(10_000, 40)) == 250.0  # no statistics yet: the file size per row
     assert _average(TableSize(0, 0)) == 0.0
+
+
+async def test_a_caught_up_pass_issues_no_statement_for_emptied_runs() -> None:
+    """B3: after the backlog of many old runs is gone, a pass makes no per-run call at all."""
+    store = InMemoryStore()
+
+    class Calls(InMemoryRetentionRepository):
+        def __init__(self) -> None:
+            super().__init__(store)
+            self.per_run: list[str] = []
+
+        async def trim_events(self, stream_id: str, run: TrimRun, **kw: Any) -> TrimBatch:
+            if not kw.get("dry_run"):  # the fake's own trim_runs probes with dry counts
+                self.per_run.append(run.run_id)
+            return await super().trim_events(stream_id, run, **kw)
+
+        async def trim_localizations(self, stream_id: str, run: TrimRun, **kw: Any) -> TrimBatch:
+            if not kw.get("dry_run"):
+                self.per_run.append(run.run_id)
+            return await super().trim_localizations(stream_id, run, **kw)
+
+    s = stream(retention_days=1, created_at=NOW - 400 * DAY)
+    a = ask(s.id)
+    async with store.unit_of_work() as u:
+        await u.streams.add(s)
+        await u.asks.add(a)
+        for i in range(365):
+            r = run(s.id, started_at=NOW - (400 - i) * DAY, ended_at=NOW - (400 - i) * DAY + HOUR)
+            await u.runs.add(r)
+            await u.localizations.add(
+                Localization(id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=0, w=1, h=1, grid=b"\x00")
+            )
+        await u.commit()
+    calls = Calls()
+    deps = MemoryDeps(
+        repo=InMemoryMemoryRepository(store),
+        bus=InMemoryEventBus(),
+        frame_store=InMemoryFrameStore(),
+        clock=FakeClock(NOW),
+        store=store,
+    )
+    job = MemoryMaintenance(
+        deps,
+        MaintenanceConfig(trim_pause_s=0, grace_hours=0, trim_batch=50, trim_max_batches=40),
+        retention=calls,
+    )
+    statements = []
+    for _ in range(30):
+        calls.per_run.clear()
+        report = await job.run_once()
+        statements.append(len(calls.per_run))
+        # 40 statements for the stream's heatmap rows in a pass, whatever the number of runs; none
+        # for events (no run has any)
+        assert len(calls.per_run) <= 40
+        if report.complete:
+            break
+    assert not store.tables["localizations"]
+    calls.per_run.clear()
+    await job.run_once()
+    assert calls.per_run == []  # 365 emptied runs, no statement for any of them

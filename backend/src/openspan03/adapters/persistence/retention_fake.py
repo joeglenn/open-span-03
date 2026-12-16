@@ -11,7 +11,7 @@ from typing import Any
 
 from openspan03.adapters.persistence.fake import InMemoryStore, Tables
 from openspan03.domain.models import Decision, Event, EventKind, FrameRecord, Localization, Run
-from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun
+from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun, event_is_kept, is_standing
 from openspan03.ports.retention import CountedTable, RunInfo, TableSize
 
 
@@ -68,7 +68,16 @@ class InMemoryRetentionRepository:
             mark: RunTrim | None = self._t["run_trims"].get(run.id)
             whole = run.ended_at is not None and run.ended_at < before
             if whole or (mark is not None and mark.trimmed_to_at < before):
-                out.append(TrimRun(run.id, whole, mark.trimmed_to_ms if mark else None))
+                candidate = TrimRun(run.id, whole, mark.trimmed_to_ms if mark else None)
+                # only runs a batch would find something in (the same rule as the SQL)
+                ev = (
+                    await self.trim_events(stream_id, candidate, before=before, limit=1, dry_run=True)
+                ).count
+                locs = (
+                    await self.trim_localizations(stream_id, candidate, before=before, limit=1, dry_run=True)
+                ).count
+                if ev or locs:
+                    out.append(TrimRun(run.id, whole, candidate.trimmed_to_ms, bool(ev), bool(locs)))
         return out
 
     async def run_trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]:
@@ -86,23 +95,19 @@ class InMemoryRetentionRepository:
 
     # --- deletes ------------------------------------------------------------------------
 
-    async def keep_events(self, stream_id: str) -> list[str]:
+    def _newest_standing(self, stream_id: str) -> set[str]:
+        """Ids of the newest standing change of each (ask, state) of the stream."""
         runs = self._runs(stream_id)
-        best: dict[str, tuple[Any, ...]] = {}
+        best: dict[tuple[str, str], tuple[Any, ...]] = {}
         for e in self._t["events"].values():
             run = runs.get(e.run_id)
-            if (
-                run is None
-                or e.ask_id is None
-                or e.kind is not EventKind.STATE_CHANGE
-                or e.confirmed is False
-                or e.to_state is None
-            ):
+            if run is None or not is_standing(e):
                 continue
             key = (run.started_at, run.id, e.start_ms, e.id)
-            if e.ask_id not in best or best[e.ask_id][0] < key:
-                best[e.ask_id] = (key, e.id)
-        return sorted(v[1] for v in best.values())
+            slot = (str(e.ask_id), str(e.to_state))
+            if slot not in best or best[slot][0] < key:
+                best[slot] = (key, e.id)
+        return {v[1] for v in best.values()}
 
     def _take(self, table: str, keys: list[Any], *, dry_run: bool) -> int:
         if not dry_run:
@@ -116,18 +121,18 @@ class InMemoryRetentionRepository:
         run: TrimRun,
         *,
         before: datetime,
-        keep: Sequence[str],
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
         row = self._runs(stream_id).get(run.run_id)
         if row is None or limit <= 0:
             return TrimBatch(0)
+        newest = self._newest_standing(stream_id)
         mark: RunTrim | None = self._t["run_trims"].get(row.id)
         whole = row.ended_at is not None and row.ended_at < before
         doomed: list[Event] = []
         for e in self._t["events"].values():
-            if e.run_id != row.id or e.id in keep:
+            if e.run_id != row.id or event_is_kept(e, e.id not in newest):
                 continue
             older = (
                 mark is not None and (e.end_ms if e.end_ms is not None else e.start_ms) <= mark.trimmed_to_ms

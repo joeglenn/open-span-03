@@ -18,8 +18,9 @@ Each pass, at `now = clock.now()`:
    moves the run's mark (domain.retention) in the same transaction.
 4. The rest of a stream's history older than its retention, also on a run that is still live
    (`_trim_streams`, with a RetentionRepository): scene notes (when the stream keeps fewer days
-   than `note_days`), events (never the newest standing one of an ask, never one still going
-   on), localizations, then kept-frame rows nothing points to any more, and last their files.
+   than `note_days`), events (never one still going on, the newest standing one of an ask and
+   state, or an alert nobody acknowledged: domain.retention.event_is_kept), localizations,
+   then kept-frame rows nothing points to any more, and last their files.
    Rows go before files: a pass cut short between the two leaves files without a row, which
    the frame retention's age pass removes (services.frame_retention); never a row without its
    file. For `retention_grace_hours` after this version first ran (and always with
@@ -90,10 +91,11 @@ class MaintenanceConfig:
     max_batches: int = 50  # per step and pass; the next pass carries on
     rollup_timeout_s: float = 120.0
     rollup_max_tokens: int = 300
-    # Retention of events, localizations, frames and notes (step 4): rows per statement, statements
-    # per kind and stream in one pass, and a pause between statements, so a first pass over months
-    # of history spreads over many passes instead of loading the database (about 20000 rows per
-    # kind and stream every 5 minutes at most).
+    # Retention of events, localizations, frames and notes (step 4): rows per statement, and
+    # statements per kind and stream in one pass, shared by all the stream's runs (so at most
+    # trim_batch x trim_max_batches = 20000 rows of each kind per stream every 5 minutes), and a
+    # pause after each statement that removed something: a first pass over months of history
+    # spreads over many passes instead of loading the database.
     trim_batch: int = 1000
     trim_max_batches: int = 20
     trim_pause_s: float = 0.05
@@ -416,32 +418,58 @@ class MemoryMaintenance:
                     )
                     trim.add("notes", expired.deleted)
                     trim.files += await self._remove_files([(None, p) for p in expired.frame_paths])
-                    await self._pause()
+                    if expired.deleted:
+                        await self._pause()
                     if expired.deleted < cfg.trim_batch:
                         break
                 else:
                     trim.more = True
-        keep = await repo.keep_events(stream_id)
+        # Only the runs with something left to remove (trim_runs checks that in one statement): a
+        # run retention has emptied is not visited again, however old the install.
         runs = await repo.trim_runs(stream_id, before=cutoff)
-        target = _Target(repo, stream_id, cutoff, dry, keep)
+        target = _Target(repo, stream_id, cutoff, dry)
+        # One budget per kind for the whole stream in this pass, shared by its runs.
+        budgets = {
+            kind: _Budget(cfg.trim_max_batches, cfg.trim_batch * cfg.trim_max_batches) for kind in _RUN_KINDS
+        }
         for run in runs:
-            await self._loop(trim, "events", partial(target.events, run))
-            await self._loop(trim, "localizations", partial(target.localizations, run))
+            if all(b.spent for b in budgets.values()):
+                trim.more = True
+                break
+            if run.events:
+                await self._loop(trim, "events", partial(target.events, run), budgets["events"])
+            if run.localizations:
+                await self._loop(
+                    trim, "localizations", partial(target.localizations, run), budgets["localizations"]
+                )
         # Kept frames last: removing events above may have freed theirs. Rows first, then files.
-        await self._loop(trim, "frames", target.frames)
+        frames = _Budget(cfg.trim_max_batches, cfg.trim_batch * cfg.trim_max_batches)
+        await self._loop(trim, "frames", target.frames, frames)
 
-    async def _loop(self, trim: StreamTrimReport, kind: str, batch: _BatchCall) -> None:
+    async def _loop(self, trim: StreamTrimReport, kind: str, batch: _BatchCall, budget: _Budget) -> None:
+        """Statements of one kind for one run (or the stream's frames) until nothing is left or the
+        stream's budget for the kind in this pass is spent. A dry pass counts with one statement."""
         cfg = self.config
-        if trim.dry_run:
-            trim.add(kind, (await batch(cfg.trim_batch * cfg.trim_max_batches)).count)
+        if budget.spent:
+            trim.more = True
             return
-        for _ in range(cfg.trim_max_batches):
-            done = await batch(cfg.trim_batch)
+        if trim.dry_run:
+            n = (await batch(budget.rows)).count
+            budget.take(n)
+            trim.add(kind, n)
+            if budget.spent:
+                trim.more = True
+            return
+        while not budget.spent:
+            limit = min(cfg.trim_batch, budget.rows)
+            done = await batch(limit)
+            budget.take(done.count)
             trim.add(kind, done.count)
             if done.files:
                 trim.files += await self._remove_files(done.files)
-            await self._pause()
-            if done.count < cfg.trim_batch:
+            if done.count:
+                await self._pause()  # only after a batch that removed something
+            if done.count < limit:
                 return
         trim.more = True
 
@@ -462,6 +490,25 @@ class MemoryMaintenance:
         return removed
 
 
+_RUN_KINDS = ("events", "localizations")
+
+
+@dataclass(slots=True)
+class _Budget:
+    """What one kind may still do for one stream in this pass: statements and rows."""
+
+    statements: int
+    rows: int
+
+    @property
+    def spent(self) -> bool:
+        return self.statements <= 0 or self.rows <= 0
+
+    def take(self, rows: int) -> None:
+        self.statements -= 1
+        self.rows -= rows
+
+
 @dataclass(frozen=True, slots=True)
 class _Target:
     """One stream's statements in one pass: its id and cutoff, given to every statement."""
@@ -470,11 +517,10 @@ class _Target:
     stream_id: str
     before: datetime
     dry: bool
-    keep: list[str]
 
     async def events(self, run: TrimRun, limit: int) -> TrimBatch:
         return await self.repo.trim_events(
-            self.stream_id, run, before=self.before, keep=self.keep, limit=limit, dry_run=self.dry
+            self.stream_id, run, before=self.before, limit=limit, dry_run=self.dry
         )
 
     async def localizations(self, run: TrimRun, limit: int) -> TrimBatch:

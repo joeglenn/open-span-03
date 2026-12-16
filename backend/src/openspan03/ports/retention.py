@@ -66,24 +66,20 @@ class RetentionRepository(Protocol):
 
     # --- deletes, one bounded statement each ------------------------------------------------
 
-    async def keep_events(self, stream_id: str) -> list[str]:
-        """Ids of the newest standing state-change event of each ask of the stream, over all its
-        runs: it holds the ask's state (and a latch), so retention never removes it."""
-        ...
-
     async def trim_events(
         self,
         stream_id: str,
         run: TrimRun,
         *,
         before: datetime,
-        keep: Sequence[str],
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
         """Events of `run` (a run of this stream) that ended at or before its mark (all of a
-        `whole` run), oldest first, except `keep` and except a standing change that has not
-        ended (it is still going on)."""
+        `whole` run), oldest first. Never removed (domain.retention.event_is_kept): a standing
+        change that has not ended (it is still going on), the newest standing change of each ask
+        and state (the state readers read it: a latch, an ask's last state), and an alert nobody
+        has acknowledged."""
         ...
 
     async def trim_localizations(

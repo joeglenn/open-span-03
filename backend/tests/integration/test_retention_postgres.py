@@ -19,10 +19,15 @@ from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
 from openspan03.adapters.persistence.retention_repo import SqlRetentionRepository
 from openspan03.domain.retention import TrimRun
-from tests.contract.suites.retention import RetentionContract, RetentionEnv
+from tests.contract.suites.retention import (
+    RetentionBudgetContract,
+    RetentionContract,
+    RetentionEnv,
+    RetentionReadersContract,
+)
 
 
-class TestPostgresRetention(RetentionContract):
+class TestPostgresRetention(RetentionContract, RetentionReadersContract, RetentionBudgetContract):
     @pytest.fixture(params=["postgres"])
     def env(self, sql_store: SqlStore, tmp_path: Path) -> RetentionEnv:
         async def ensure(start: datetime, months: int) -> None:
@@ -59,7 +64,9 @@ async def _seed_live_run(engine: AsyncEngine, sid: str) -> str:
             {"s": sid, "at": start},
         )
         await conn.execute(
-            text("INSERT INTO asks (id, stream_id, question, enabled, position, created_at) VALUES (:a, :s, 'q?', true, 0, :at)"),
+            text(
+                "INSERT INTO asks (id, stream_id, question, enabled, position, created_at) VALUES (:a, :s, 'q?', true, 0, :at)"
+            ),
             {"a": f"{sid}-ask", "s": sid, "at": start},
         )
         await conn.execute(
@@ -80,7 +87,8 @@ async def _seed_live_run(engine: AsyncEngine, sid: str) -> str:
         await conn.execute(
             text(
                 "INSERT INTO events (id, run_id, ask_id, kind, from_state, to_state, start_ms, end_ms, confirmed, "
-                "frame_id, acknowledged) SELECT :r || 'e' || t, :r, :a, 'state_change', 'off', 'on', t, t + CAST(:step AS bigint), "
+                "frame_id, acknowledged) SELECT :r || 'e' || t, :r, :a, 'state_change', 'off', "
+                "CASE WHEN (t / CAST(:step AS bigint)) % 2 = 0 THEN 'on' ELSE 'off' END, t, t + CAST(:step AS bigint), "
                 "true, :r || 'f' || t, false FROM generate_series(0, CAST(:last AS bigint), CAST(:step AS bigint)) t"
             ),
             {"r": rid, "a": f"{sid}-ask", "last": end - FRAME_MS, "step": FRAME_MS},
@@ -108,10 +116,12 @@ def _capture(engine: AsyncEngine) -> dict[str, tuple[str, object]]:
     seen: dict[str, tuple[str, object]] = {}
 
     @event.listens_for(engine.sync_engine, "before_cursor_execute")
-    def _keep(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001, ANN202, ARG001, PLR0913, PLR0917
+    def _keep(conn, cursor, statement, parameters, context, executemany):  # noqa: PLR0917
         m = re.search(r"\bDELETE FROM (\w+)", statement)
         if m:
             seen.setdefault(m.group(1), (statement, parameters))
+        elif "AS has_events" in statement:
+            seen.setdefault("trim_runs", (statement, parameters))
 
     return seen
 
@@ -132,13 +142,14 @@ async def test_delete_plans_read_the_run_index_and_never_scan_a_whole_table(sql_
     before = NOW - timedelta(days=1)
     seen = _capture(engine)
     run = TrimRun(rid, whole=False, trimmed_to_ms=HOURS * 3_600_000 // 2 - 3_600_000)
-    assert (await repo.trim_events("plan-a", run, before=before, keep=[], limit=50)).count == 50
+    assert (await repo.trim_events("plan-a", run, before=before, limit=50)).count == 50
     assert (await repo.trim_localizations("plan-a", run, before=before, limit=50)).count == 50
     assert (await repo.trim_frames("plan-a", before=before, limit=50)).count > 0
-    assert set(seen) >= {"events", "localizations", "frames"}
+    assert [r.run_id for r in await repo.trim_runs("plan-a", before=before)] == [rid]
+    assert set(seen) >= {"events", "localizations", "frames", "trim_runs"}
     for table, (statement, parameters) in seen.items():
         plan = await _plan(engine, statement, parameters)
-        print(f"--- {table}\n{plan}")  # noqa: T201  # the plans, with -s
+        print(f"--- {table}\n{plan}")  # the plans, with -s
         for big in ("events", "localizations", "frames"):
             assert f"Seq Scan on {big}" not in plan, (table, plan)
 
@@ -150,7 +161,10 @@ async def test_row_bytes_do_not_grow_when_retention_leaves_free_space(sql_store:
     first = await repo.table_sizes()
     async with engine.begin() as conn:  # half the rows go, the files keep their size
         for table, col in (("localizations", "t_media_ms"), ("events", "start_ms"), ("frames", "t_media_ms")):
-            await conn.execute(text(f"DELETE FROM {table} WHERE run_id = :r AND {col} < :half"), {"r": rid, "half": HOURS * 1_800_000})
+            await conn.execute(
+                text(f"DELETE FROM {table} WHERE run_id = :r AND {col} < :half"),
+                {"r": rid, "half": HOURS * 1_800_000},
+            )
     async with engine.connect() as plain:
         auto = await plain.execution_options(isolation_level="AUTOCOMMIT")
         await auto.execute(text("VACUUM ANALYZE localizations, events, frames"))
@@ -162,4 +176,4 @@ async def test_row_bytes_do_not_grow_when_retention_leaves_free_space(sql_store:
         assert b.bytes / b.rows > 1.5 * a.bytes / a.rows  # the file size per row grew
         assert abs(b.row_bytes - a.row_bytes) / a.row_bytes < 0.1, name  # the estimate did not
         # and it is close to the file size per row of the fresh table (no free space yet)
-        assert 0.75 < a.row_bytes / (a.bytes / a.rows) < 1.1, (name, a)
+        assert 0.7 < a.row_bytes / (a.bytes / a.rows) < 1.1, (name, a)

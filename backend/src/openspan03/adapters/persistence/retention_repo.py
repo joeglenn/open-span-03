@@ -42,6 +42,43 @@ def _past(older: str) -> str:
     return f"((r.ended_at IS NOT NULL AND r.ended_at < :before) OR (w.trimmed_to_at < :before AND {older}))"
 
 
+# An event of run `r` (alias `x`) that retention may remove at all, whatever its age (the rule of
+# domain.retention.event_is_kept, in SQL): not an alert nobody acknowledged, and not the newest
+# standing change of its ask and state. "Newer" is a later standing change of the same ask and
+# state in the same run, or in a run of the stream that started later. Each is one backward probe
+# of ix_events_standing (ORDER BY ... DESC LIMIT 1 in the index's own order), never a sort or a
+# scan of the stream's events.
+_NEWEST_IN_RUN = (
+    "(SELECT y.start_ms, y.id FROM events y WHERE y.run_id = {run} AND y.ask_id = x.ask_id "
+    "AND y.to_state = x.to_state AND y.kind = 'state_change' AND y.confirmed IS NOT FALSE "
+    "ORDER BY y.start_ms DESC, y.id DESC LIMIT 1)"
+)
+_EVENT_REMOVABLE = (
+    "NOT (x.kind = 'alert' AND NOT x.acknowledged) "  # noqa: S608  # constant SQL text
+    "AND (x.kind <> 'state_change' OR x.ask_id IS NULL OR x.to_state IS NULL OR x.confirmed IS FALSE "
+    f"OR (x.start_ms, x.id) < {_NEWEST_IN_RUN.format(run='x.run_id')} "
+    "OR EXISTS (SELECT 1 FROM runs r2 WHERE r2.stream_id = r.stream_id "
+    "AND (r2.started_at, r2.id) > (r.started_at, r.id) "
+    f"AND (SELECT n.id FROM {_NEWEST_IN_RUN.format(run='r2.id')} n) IS NOT NULL OFFSET 0))"
+)
+
+
+# Rows of run `r` (mark `w`) retention may remove now, up to the media time `{upto}` (the run's
+# mark as the pass read it; no bound for a run that ended before the cutoff). The same text
+# selects a batch (trim_events, trim_localizations) and tells whether a run has anything left
+# (trim_runs), so a run is visited exactly while a batch would find something.
+_EVENTS_PAST = (
+    _past("COALESCE(x.end_ms, x.start_ms) <= w.trimmed_to_ms")
+    # a standing change that has not ended is still going on (in a run that did not end)
+    + " AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
+    "AND NOT (r.ended_at IS NOT NULL AND r.ended_at < :before)) "
+    f"AND {_EVENT_REMOVABLE} AND x.start_ms <= {{upto}}"
+)
+_LOCS_PAST = _past("x.t_media_ms <= w.trimmed_to_ms") + " AND x.t_media_ms <= {upto}"
+# A run's bound in trim_runs: the same as _upto, in SQL.
+_RUN_UPTO = "CASE WHEN r.ended_at IS NOT NULL AND r.ended_at < :before THEN :nobound ELSE w.trimmed_to_ms END"
+
+
 def _finish(select_doomed: str, delete: str, *, dry_run: bool) -> str:
     """The doomed rows counted (dry run) or deleted (with RETURNING `delete`'s columns)."""
     if dry_run:
@@ -146,14 +183,28 @@ class SqlRetentionRepository:
         async with self._tx() as conn:
             rows = await conn.execute(
                 text(
-                    "SELECT r.id, (r.ended_at IS NOT NULL AND r.ended_at < :before) AS whole, "
-                    "w.trimmed_to_ms FROM runs r LEFT JOIN run_trims w ON w.run_id = r.id "
+                    # only runs a batch would find something in, and which kinds: one probe each,
+                    # no statement per emptied run on every pass
+                    "SELECT * FROM (SELECT r.id, r.started_at, "  # noqa: S608  # constant SQL, values bound
+                    "(r.ended_at IS NOT NULL AND r.ended_at < :before) AS whole, w.trimmed_to_ms, "
+                    # the first removable event in the run index's order, and the oldest heatmap row
+                    # (both a forward probe of the run index, stopping at the first hit)
+                    "(SELECT x.id FROM events x WHERE x.run_id = r.id AND "
+                    f"{_EVENTS_PAST.format(upto=_RUN_UPTO)} ORDER BY x.start_ms LIMIT 1) "
+                    "IS NOT NULL AS has_events, "
+                    "COALESCE((SELECT x.t_media_ms FROM localizations x WHERE x.run_id = r.id "
+                    f"ORDER BY x.t_media_ms LIMIT 1) <= {_RUN_UPTO}, false) AS has_localizations "
+                    "FROM runs r LEFT JOIN run_trims w ON w.run_id = r.id "
                     "WHERE r.stream_id = :s AND ((r.ended_at IS NOT NULL AND r.ended_at < :before) "
-                    "OR w.trimmed_to_at < :before) ORDER BY r.started_at, r.id"
+                    "OR w.trimmed_to_at < :before)) q "
+                    "WHERE q.has_events OR q.has_localizations ORDER BY q.started_at, q.id"
                 ),
-                {"s": stream_id, "before": before},
+                {"s": stream_id, "before": before, "nobound": _NO_BOUND},
             )
-            return [TrimRun(r.id, bool(r.whole), r.trimmed_to_ms) for r in rows]
+            return [
+                TrimRun(r.id, bool(r.whole), r.trimmed_to_ms, bool(r.has_events), bool(r.has_localizations))
+                for r in rows
+            ]
 
     async def run_trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]:
         if not run_ids:
@@ -178,19 +229,6 @@ class SqlRetentionRepository:
 
     # --- deletes ------------------------------------------------------------------------------
 
-    async def keep_events(self, stream_id: str) -> list[str]:
-        async with self._tx() as conn:
-            rows = await conn.execute(
-                text(
-                    "SELECT DISTINCT ON (e.ask_id) e.id FROM events e JOIN runs r ON r.id = e.run_id "
-                    "WHERE r.stream_id = :s AND e.ask_id IS NOT NULL AND e.kind = 'state_change' "
-                    "AND e.confirmed IS NOT FALSE AND e.to_state IS NOT NULL "
-                    "ORDER BY e.ask_id, r.started_at DESC, r.id DESC, e.start_ms DESC, e.id DESC"
-                ),
-                {"s": stream_id},
-            )
-            return sorted(rows.scalars())
-
     async def _batch(self, sql: str, params: dict[str, Any], *, dry_run: bool) -> int:
         async with self._tx() as conn:
             if dry_run:
@@ -204,33 +242,19 @@ class SqlRetentionRepository:
         run: TrimRun,
         *,
         before: datetime,
-        keep: Sequence[str],
         limit: int,
         dry_run: bool = False,
     ) -> TrimBatch:
         if limit <= 0:
             return TrimBatch(0)
-        past = _past("COALESCE(x.end_ms, x.start_ms) <= w.trimmed_to_ms")
         doomed = (
             "SELECT x.id FROM events x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
-            f"WHERE x.run_id = :r AND r.stream_id = :s AND {past} "
-            # a standing change that has not ended is still going on (in a run that did not end)
-            "AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
-            "AND NOT (r.ended_at IS NOT NULL AND r.ended_at < :before)) "
-            "AND x.id <> ALL(CAST(:keep AS text[])) "
-            "AND x.start_ms <= :upto "
+            f"WHERE x.run_id = :r AND r.stream_id = :s AND {_EVENTS_PAST.format(upto=':upto')} "
             "ORDER BY x.start_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM events e USING doomed d WHERE e.id = d.id", dry_run=dry_run)
-        params = {
-            "r": run.run_id,
-            "s": stream_id,
-            "before": before,
-            "keep": list(keep),
-            "limit": limit,
-            "upto": _upto(run),
-        }
+        params = {"r": run.run_id, "s": stream_id, "before": before, "limit": limit, "upto": _upto(run)}
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
     async def trim_localizations(
@@ -241,8 +265,7 @@ class SqlRetentionRepository:
         doomed = (
             "SELECT x.id FROM localizations x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
-            f"WHERE x.run_id = :r AND r.stream_id = :s AND {_past('x.t_media_ms <= w.trimmed_to_ms')} "
-            "AND x.t_media_ms <= :upto "
+            f"WHERE x.run_id = :r AND r.stream_id = :s AND {_LOCS_PAST.format(upto=':upto')} "
             "ORDER BY x.t_media_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM localizations l USING doomed d WHERE l.id = d.id", dry_run=dry_run)
@@ -267,7 +290,8 @@ class SqlRetentionRepository:
             # planner may hash the whole events table, every stream's, for each batch.
             "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id OFFSET 0) "
             "AND NOT EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id OFFSET 0) "
-            "ORDER BY f.t_media_ms LIMIT :limit" + ("" if dry_run else " FOR UPDATE OF f SKIP LOCKED")
+            "ORDER BY f.t_media_ms LIMIT :limit"
+            + ("" if dry_run else " FOR UPDATE OF f SKIP LOCKED")
             + ") f WHERE r.stream_id = :s ORDER BY f.wall_time, f.id LIMIT :limit"
         )
         params = {"s": stream_id, "before": before, "limit": limit, "nobound": _NO_BOUND}

@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
 
+from openspan03.domain.models import Event, EventKind
+
 MIN_RETENTION_DAYS = 1  # the floor: never below the low-disk pass's 24 h or an ask's window
 GRACE_SETTING_KEY = "retention.live_since"  # when this version first ran (settings table)
 
@@ -57,6 +59,29 @@ def in_grace(since: datetime | None, grace_hours: float, now: datetime) -> bool:
     return since is None or now < since + timedelta(hours=grace_hours)
 
 
+def is_standing(event: Event) -> bool:
+    """A standing state change: what the state readers (domain.memory.history_state) read."""
+    return (
+        event.kind is EventKind.STATE_CHANGE
+        and event.ask_id is not None
+        and event.to_state is not None
+        and event.confirmed is not False
+    )
+
+
+def event_is_kept(event: Event, newer_same_state: bool) -> bool:
+    """Events retention never removes, whatever their age (besides one still going on in a live
+    run): an alert nobody has acknowledged, with its picture; and the newest standing change of
+    each ask and state (`newer_same_state`: a later standing change of the same ask and state
+    exists in the stream, in the order runs started, then media time). Keeping the newest of each
+    state, not only the newest of the ask, keeps a latched ask's last ON even after a later OFF:
+    the state readers read "any ON" for a latch and "the last" for the others, over the stream's
+    recent runs, and both read the same after trimming."""
+    if event.kind is EventKind.ALERT and not event.acknowledged:
+        return True
+    return is_standing(event) and not newer_same_state
+
+
 @dataclass(frozen=True, slots=True)
 class TrimRun:
     """A run of the stream with something past its cutoff: all of it (`whole`, the run ended before
@@ -65,6 +90,8 @@ class TrimRun:
     run_id: str
     whole: bool
     trimmed_to_ms: int | None
+    events: bool = True  # it has events to remove
+    localizations: bool = True  # it has heatmap rows to remove
 
 
 @dataclass(frozen=True, slots=True)

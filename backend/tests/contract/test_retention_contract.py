@@ -10,10 +10,15 @@ import pytest
 from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.persistence.memory_fake import InMemoryMemoryRepository
 from openspan03.adapters.persistence.retention_fake import InMemoryRetentionRepository
-from tests.contract.suites.retention import RetentionContract, RetentionEnv
+from tests.contract.suites.retention import (
+    RetentionBudgetContract,
+    RetentionContract,
+    RetentionEnv,
+    RetentionReadersContract,
+)
 
 
-class TestFakeRetention(RetentionContract):
+class TestFakeRetention(RetentionContract, RetentionReadersContract, RetentionBudgetContract):
     @pytest.fixture(params=["fake"])
     def env(self, tmp_path: Path) -> RetentionEnv:
         store = InMemoryStore()

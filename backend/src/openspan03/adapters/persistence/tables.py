@@ -422,3 +422,14 @@ run_trims = Table(
 # Retention looks up which notes and events still use a keyframe before deleting it.
 Index("ix_memory_notes_keyframe_id", memory_notes.c.keyframe_id)
 Index("ix_events_frame_id", events.c.frame_id)
+# Retention keeps the newest standing change of each ask and state: one probe per candidate event
+# (retention_repo._EVENT_REMOVABLE), in the same run or in a later run of the stream.
+Index(
+    "ix_events_standing",
+    events.c.run_id,
+    events.c.ask_id,
+    events.c.to_state,
+    events.c.start_ms,
+    events.c.id,
+    postgresql_where=text("kind = 'state_change' AND confirmed IS NOT FALSE"),
+)

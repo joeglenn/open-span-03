@@ -27,6 +27,7 @@ import pytest
 
 from openspan03.adapters.eventbus.memory import InMemoryEventBus
 from openspan03.adapters.storage.disk_frames import DiskFrameStore
+from openspan03.domain.asks import AskOption, AskSpec, HysteresisAggregate
 from openspan03.domain.memory import RetentionPolicy
 from openspan03.domain.models import (
     Decision,
@@ -43,7 +44,7 @@ from openspan03.ports.memory import MemoryRepository
 from openspan03.ports.repositories import Store
 from openspan03.ports.retention import RetentionRepository
 from openspan03.services.frame_retention import FrameRetention
-from openspan03.services.memory import MemoryDeps
+from openspan03.services.memory import MemoryDeps, event_history
 from openspan03.services.retention import MaintenanceConfig, MaintenanceReport, MemoryMaintenance
 from openspan03.services.storage_health import StorageHealth
 from tests.contract.suites.repositories import ask, decision, run, stream
@@ -100,6 +101,19 @@ class StreamWorld:
     runs: list[Run]
     rows: list[Row] = field(default_factory=list)
     keep_events: set[str] = field(default_factory=set)
+    events: list[tuple[Run, Event]] = field(default_factory=list)  # every event as stored
+    asks: dict[str, str] = field(default_factory=dict)  # role (door, latch, other) -> ask id
+
+    def compute_keep(self) -> None:
+        """The newest standing change of each (ask, state): kept whatever its age."""
+        best: dict[tuple[str, str], tuple[Any, ...]] = {}
+        for r, e in self.events:
+            if e.kind is EventKind.STATE_CHANGE and e.ask_id and e.to_state and e.confirmed is not False:
+                key = (r.started_at, r.id, e.start_ms, e.id)
+                slot = (e.ask_id, e.to_state)
+                if slot not in best or best[slot][0] < key:
+                    best[slot] = (key, e.id)
+        self.keep_events = {v[1] for v in best.values()}
 
 
 class World:
@@ -144,13 +158,14 @@ class World:
             await u.runs.add(ended)
             await u.runs.add(live)
             await u.commit()
-        world = StreamWorld(s, [ended, live])
+        world = StreamWorld(s, [ended, live], asks={"door": door.id, "latch": latch.id, "other": other.id})
         self.streams[name] = world
         await self._run(world, ended, door.id, other.id, ENDED_HOURS, latch_ask=latch.id)
         hours = int((NOW - LIVE_START) / HOUR)
         await self._run(world, live, door.id, other.id, hours, latch_ask=None)
+        world.compute_keep()
 
-    async def _run(  # noqa: PLR0912, PLR0915 - one run's history, hour by hour
+    async def _run(  # noqa: PLR0912 - one run's history, hour by hour
         self, w: StreamWorld, r: Run, door: str, other: str, hours: int, *, latch_ask: str | None
     ) -> None:
         decisions: list[Decision] = []
@@ -192,6 +207,8 @@ class World:
                 w.rows.append(Row("frames", frame.id, r.id, at))
             if h % 6 == 3:  # a change the deep model rejected, and an alert: both have no end
                 for kind, confirmed in ((EventKind.STATE_CHANGE, False), (EventKind.ALERT, None)):
+                    # every other alert has been acknowledged; one nobody acknowledged is kept
+                    acked = kind is EventKind.ALERT and h % 12 == 3
                     e = Event(
                         id=new_id(),
                         run_id=r.id,
@@ -201,32 +218,33 @@ class World:
                         to_state="on",
                         start_ms=t,
                         confirmed=confirmed,
+                        acknowledged=acked,
                     )
                     events.append(e)
-                    w.rows.append(Row("events", e.id, r.id, at))
+                    unacked = kind is EventKind.ALERT and not acked
+                    w.rows.append(Row("events", e.id, r.id, at, protected=unacked))
             if h % 4 == 1:  # a kept frame nothing points to any more (its note went)
                 frame = await self._frame(r.id, t, at)
                 frames.append(frame)
                 w.rows.append(Row("frames", frame.id, r.id, at))
-            if latch_ask is not None and h == 1:  # the only event of a latched ask: kept forever
+            if latch_ask is not None and h in (1, 2):
+                # A latched ask turned on (h 1), then a standing OFF after it (h 2): the newest ON
+                # and the newest OFF are both kept forever, so the latch still reads "on".
                 latch = Event(
                     id=new_id(),
                     run_id=r.id,
                     ask_id=latch_ask,
                     kind=EventKind.STATE_CHANGE,
-                    from_state="off",
-                    to_state="on",
+                    from_state="off" if h == 1 else "on",
+                    to_state="on" if h == 1 else "off",
                     start_ms=t,
                     end_ms=t,
                 )
                 events.append(latch)
-                w.rows.append(Row("events", latch.id, r.id, at, protected=True))
-                w.keep_events.add(latch.id)
-        if previous is not None:
-            if r.ended_at is None:
-                w.keep_events.add(previous.id)  # the newest standing event of the door ask
-            else:  # the ended run's last door event has no end: it lasted until the run ended
-                self._replace(w, previous.id, r.ended_at)
+                w.rows.append(Row("events", latch.id, r.id, at))
+        if previous is not None and r.ended_at is not None:
+            # the ended run's last door event has no end: it lasted until the run ended
+            self._replace(w, previous.id, r.ended_at)
         async with self.env.store.unit_of_work() as u:
             await u.decisions.add_many(decisions)
             for e in events:
@@ -239,6 +257,7 @@ class World:
         for f in frames:
             self.frame_paths[f.id] = f.path
         for e in events:
+            w.events.append((r, e))
             if e.frame_id:
                 self.event_of_frame[e.frame_id] = e.id
 
@@ -499,7 +518,7 @@ class RetentionContract:
         far = NOW + 100 * DAY
         for r in await env.retention.trim_runs(short.stream.id, before=far):
             assert (
-                await env.retention.trim_events(forever.stream.id, r, before=far, keep=[], limit=10_000)
+                await env.retention.trim_events(forever.stream.id, r, before=far, limit=10_000)
             ).count == 0
             assert (
                 await env.retention.trim_localizations(forever.stream.id, r, before=far, limit=10_000)
@@ -508,3 +527,117 @@ class RetentionContract:
         assert (await env.retention.trim_frames(short.stream.id, before=T0, limit=10_000)).count == 0
         assert (await env.memory.expire_scene_notes(T0, limit=10_000, stream_id=short.stream.id)).deleted == 0
         assert await w.existing() == snap
+
+
+async def many_old_runs(env: RetentionEnv, runs: int, *, per_run: int = 3) -> tuple[World, str, list[str]]:
+    """A stream (1 day) with `runs` short runs that all ended long ago (a scheduled camera, one run
+    a day), each with `per_run` rejected changes and heatmap rows, all past the cutoff."""
+    w = World(env, {}, trim_batch=7, trim_max_batches=2)
+    await env.ensure_partitions(datetime(2026, 4, 1, tzinfo=UTC), 4)
+    s = stream(name="scheduled", retention_days=1, created_at=T0)
+    a = ask(s.id)
+    ids = []
+    async with env.store.unit_of_work() as u:
+        await u.streams.add(s)
+        await u.asks.add(a)
+        for i in range(runs):
+            r = run(s.id, started_at=T0 + i * HOUR, ended_at=T0 + i * HOUR + 30 * timedelta(minutes=1))
+            ids.append(r.id)
+            await u.runs.add(r)
+            for k in range(per_run):
+                await u.events.put(
+                    Event(
+                        id=new_id(),
+                        run_id=r.id,
+                        ask_id=a.id,
+                        kind=EventKind.STATE_CHANGE,
+                        from_state="off",
+                        to_state="on",
+                        start_ms=k * 1000,
+                        confirmed=False,
+                    )
+                )
+                await u.localizations.add(
+                    Localization(
+                        id=new_id(), run_id=r.id, ask_id=a.id, t_media_ms=k * 1000, w=1, h=1, grid=b"\x00"
+                    )
+                )
+        await u.commit()
+    return w, s.id, ids
+
+
+class RetentionBudgetContract:
+    """B3: one budget per kind and stream in a pass, shared by its runs; emptied runs are not visited."""
+
+    async def test_the_budget_is_per_stream_across_many_runs(self, env: RetentionEnv) -> None:
+        w, sid, run_ids = await many_old_runs(env, 50)
+        w.clock.set(NOW)
+        first = await w.job.run_once()
+        trim = next(t for t in first.trims if t.stream_id == sid)
+        assert trim.removed["events"] <= 7 * 2
+        assert trim.removed["localizations"] <= 7 * 2
+        assert trim.more
+        assert not first.complete
+        reports = await w.passes(NOW, limit=100)
+        total = {"events": 0, "localizations": 0}
+        for r in [first, *reports]:
+            for t in r.trims:
+                for kind in total:
+                    total[kind] += t.removed.get(kind, 0)
+                    assert t.removed.get(kind, 0) <= 14
+        assert total == {"events": 150, "localizations": 150}
+        # everything is gone: no run is listed any more, so a pass issues no statement for them
+        assert await env.retention.trim_runs(sid, before=NOW - DAY) == []
+        async with env.store.unit_of_work() as u:
+            for rid in run_ids:
+                assert await u.events.list_for_run(rid) == []
+
+
+def _bool_spec(*, latch: bool) -> AskSpec:
+    return AskSpec(
+        kind="bool",
+        probe="Is the door open?",
+        options=[AskOption(label="A", key="yes"), AskOption(label="B", key="no")],
+        aggregate=HysteresisAggregate(latch=latch),
+    )
+
+
+class RetentionReadersContract:
+    """What the state readers read (domain.memory.history_state through services.memory.event_history:
+    resume, a latch across runs, priming an ask that joins the current run) is the same before and
+    after retention removed old events, on every stream and at every clock."""
+
+    async def test_the_state_readers_read_the_same_after_trimming(self, env: RetentionEnv) -> None:
+        w, _, _ = await make_world(env, {"short": 1, "long": 3, "forever": None})
+        specs = {}
+        for sw in w.streams.values():
+            specs[sw.stream.id] = [
+                (sw.asks["door"], _bool_spec(latch=False)),
+                (sw.asks["latch"], _bool_spec(latch=True)),
+                (sw.asks["other"], _bool_spec(latch=False)),
+            ]
+
+        async def read() -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            for sw in w.streams.values():
+                sid = sw.stream.id
+                out[sid] = (
+                    await event_history(env.store, sid, specs[sid]),
+                    await event_history(env.store, sid, specs[sid], latched_only=True),
+                    await event_history(env.store, sid, specs[sid], run_id=sw.runs[1].id),
+                )
+            return out
+
+        before = await read()
+        # the latch turned on, then a standing OFF came after it: still "on" for a latch
+        for sw in w.streams.values():
+            assert before[sw.stream.id][1] == {sw.asks["latch"]: "on"}
+        for at in (NOW, NOW + DAY, NOW + 10 * DAY):
+            await w.passes(at)
+            assert await read() == before, at
+        # and the old latch events really were past the cutoff (kept by the rule, not by luck)
+        async with env.store.unit_of_work() as u:
+            left = await u.events.list_for_run(w.streams["short"].runs[0].id)
+        assert {e.ask_id for e in left if e.acknowledged is False and e.kind is EventKind.STATE_CHANGE} >= {
+            w.streams["short"].asks["latch"]
+        }
