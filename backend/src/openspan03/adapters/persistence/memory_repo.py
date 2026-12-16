@@ -483,7 +483,9 @@ class SqlMemoryRepository:
         doomed = (
             "SELECT n.id, n.keyframe_id FROM memory_notes n "  # noqa: S608  # constant SQL, values bound
             "JOIN memory_note_meta m ON m.note_id = n.id "
-            "WHERE m.level = 0 AND m.wall_start < :before "
+            # by its end: a note a static scene keeps extending is still current (wall_start is
+            # there too, so the (stream_id, level, wall_start) index bounds the scan)
+            "WHERE m.level = 0 AND m.wall_start < :before AND m.wall_end < :before "
             + ("AND m.stream_id = :s AND n.stream_id = :s " if stream_id is not None else "")
             + (f"AND {STREAM_ALLOWS} " if stream_id is not None and not dry_run else "")
             + "AND EXISTS ("

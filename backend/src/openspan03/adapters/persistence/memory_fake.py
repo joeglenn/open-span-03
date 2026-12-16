@@ -248,6 +248,7 @@ class InMemoryMemoryRepository:
                 for n in live
                 if n.level == NoteLevel.SCENE
                 and n.wall_start < before
+                and n.wall_end < before
                 and (stream_id is None or n.stream_id == stream_id)
                 and (n.stream_id, window_floor(n.wall_start, NoteLevel.TEN_MINUTES)) in covered
             ),

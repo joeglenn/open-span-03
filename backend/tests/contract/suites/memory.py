@@ -356,6 +356,39 @@ class MemoryRepositoryContract:
         assert counts.notes == {0: 2, 1: 1}
         assert counts.note_vectors == 2
 
+    async def test_scene_notes_by_stream_retention_and_by_their_end(self, env: MemoryEnv) -> None:
+        """A stream's own retention expires its scene notes (by when they ended: a note a static
+        scene keeps extending stays); the stream that keeps everything loses none, whatever it is
+        called with; the statement checks the stream's setting itself."""
+        short, short_run = await seed_stream(env.store, retention_days=2)
+        forever, _ = await seed_stream(env.store, retention_days=None)
+        now = T0 + timedelta(days=10)
+        notes = {}
+        for s in (short, forever):
+            notes[s.id] = [
+                scene(s.id, "old", T0 + timedelta(minutes=1)),
+                scene(s.id, "extended", T0 + timedelta(minutes=2), wall_end=now - timedelta(hours=1)),
+            ]
+            for n in notes[s.id]:
+                await env.repo.add_note(n, vec(1, 0, 0, 0))
+            await env.repo.add_note(rollup(s.id, NoteLevel.TEN_MINUTES, T0))
+        cutoff = now - timedelta(days=2)
+        called_wrong = await env.repo.expire_scene_notes(
+            now, limit=100, stream_id=forever.id, now=now + timedelta(days=1000)
+        )
+        assert called_wrong.deleted == 0
+        too_late = await env.repo.expire_scene_notes(now, limit=100, stream_id=short.id, now=now)
+        assert too_late.deleted == 0  # a cutoff later than the stream's setting allows
+        done = await env.repo.expire_scene_notes(cutoff, limit=100, stream_id=short.id, now=now)
+        assert done.deleted == 1
+        left = await env.repo.get_notes([n.id for ns in notes.values() for n in ns])
+        assert sorted((n.stream_id == short.id, n.text) for n in left) == [
+            (False, "extended"),
+            (False, "old"),
+            (True, "extended"),
+        ]
+        assert short_run
+
     async def test_decisions_by_stream_and_partition(self, env: MemoryEnv) -> None:
         keep, keep_run = await seed_stream(env.store, retention_days=None)
         short, short_run = await seed_stream(env.store, retention_days=10)
