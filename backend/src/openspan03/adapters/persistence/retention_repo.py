@@ -164,6 +164,9 @@ def row_bytes_estimate(heap_width: float, index_widths: Sequence[float]) -> floa
     return heap_width + _TUPLE_OVERHEAD + sum((w + _INDEX_OVERHEAD) / _INDEX_FILL for w in index_widths)
 
 
+UNANALYSED_COUNT_CAP = 100_000  # rows counted of a table PostgreSQL has not analysed yet
+
+
 class SqlRetentionRepository:
     def __init__(self, engine: AsyncEngine, *, acquire_s: float | None = None) -> None:
         self._engine = engine
@@ -493,9 +496,17 @@ class SqlRetentionRepository:
                 for table in tables:
                     r = (await conn.execute(text(_ROW_BYTES_SQL), {"t": table})).one()
                     size += int(r.total_b)
-                    # never analysed (-1: a new table, or just after a restore): no count of a table
-                    # that may be large; its share shows once autovacuum has analysed it
-                    n = int(r.rows) if r.rows is not None and r.rows >= 0 else 0
+                    n = int(r.rows) if r.rows is not None and r.rows >= 0 else -1
+                    if n < 0:  # never analysed (a new table, or just after a restore): a bounded
+                        # count, never one of a whole table that may be large (exact up to the cap,
+                        # an underestimate above it until autovacuum has analysed the table)
+                        n = int(
+                            await conn.scalar(
+                                text(f"SELECT count(*) FROM (SELECT 1 FROM {table} LIMIT :cap) c"),  # noqa: S608  # names from the catalogue
+                                {"cap": UNANALYSED_COUNT_CAP},
+                            )
+                            or 0
+                        )
                     if name == "decisions" or table == tables[0]:
                         rows += n
                     if used is None or n == 0:

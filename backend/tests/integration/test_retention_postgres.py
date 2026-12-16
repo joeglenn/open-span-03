@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from openspan03.adapters.persistence.db import ensure_decision_partitions
 from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
-from openspan03.adapters.persistence.retention_repo import SqlRetentionRepository
+from openspan03.adapters.persistence.retention_repo import UNANALYSED_COUNT_CAP, SqlRetentionRepository
 from openspan03.domain.retention import TrimRun
 from tests.contract.suites.retention import (
     RetentionBudgetContract,
@@ -189,7 +189,8 @@ async def test_row_bytes_do_not_grow_when_retention_leaves_free_space(sql_store:
 
 async def test_table_sizes_never_count_a_table_that_was_not_analysed(sql_store: SqlStore) -> None:
     """S5: right after a restore (or on a new table) the planner has no row estimate
-    (reltuples = -1); the figures then read no rows rather than count a table that may be huge."""
+    (reltuples = -1); the figures then count at most UNANALYSED_COUNT_CAP rows, never a whole table
+    that may be huge (and never show such a table as empty)."""
     engine = sql_store.engine
     await _seed_live_run(engine, "size-b")
     async with engine.begin() as conn:
@@ -205,10 +206,10 @@ async def test_table_sizes_never_count_a_table_that_was_not_analysed(sql_store: 
         sizes = await SqlRetentionRepository(engine).table_sizes()
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", spy)
-    assert sizes["localizations"].rows == 0
-    assert not [
-        q for q in seen if re.search(r"count\(\*\) from (localizations|events|frames|decisions)", q.lower())
-    ]
+    seeded = sizes["localizations"].rows
+    assert 0 < seeded <= UNANALYSED_COUNT_CAP  # counted, but only up to the cap
+    assert not [q for q in seen if re.search(r"count\(\*\) from (localizations|events|frames|decisions)", q.lower())]
+    assert [q for q in seen if "limit" in q.lower() and "from localizations" in q.lower()]
     async with engine.connect() as plain:
         auto = await plain.execution_options(isolation_level="AUTOCOMMIT")
         await auto.execute(text("ANALYZE localizations"))

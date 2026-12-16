@@ -470,8 +470,8 @@ on a large install that is a long, read-only first refresh); the counts are kept
 table (`storage.row_counts`), so a restart does not count again. What retention removes is
 subtracted per run right after each pass, so a trimmed run, live or ended, is never counted again;
 a dropped monthly decision partition makes the decisions be counted once more. A table PostgreSQL
-has not analysed yet (just after a restore) counts as no rows until autovacuum has analysed it: the
-database share of every stream is low for that while, never a count of a large table. Kept frames
+has not analysed yet (a new install, or just after a restore) is counted up to 100,000 rows, never
+in full, until autovacuum has analysed it: the database share is low for that while. Kept frames
 removed with expired scene notes, and frames the frame age or low-disk passes remove, are not
 subtracted: their share is overstated until that run is counted again (it is small; see
 [known-issues.md](known-issues.md)).
