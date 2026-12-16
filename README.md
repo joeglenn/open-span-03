@@ -141,7 +141,7 @@ machine-specific details such as private addresses and host names out of the rep
 
 ## Status
 
-Version 1.1.0 ([changelog](CHANGELOG.md)). It has run on one two-machine home install; see
+Version 1.1.1 ([changelog](CHANGELOG.md)). It has run on one two-machine home install; see
 [the roadmap](docs/roadmap.md) for what exists, what is not planned and where the limits are
 ([known issues](docs/known-issues.md)).
 

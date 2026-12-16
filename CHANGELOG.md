@@ -3,6 +3,14 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1]
+
+### Fixed
+
+- A stream slowed by the deep model, or with a full data disk, now says so (`deep_endpoint_slow`, `disk_full`) instead of "running with fewer features than the asks want".
+- The app no longer keeps skipped events in memory for the whole run, and it forgets a deleted stream's runtime, locks and metric series.
+- A start request that was queued behind a delete no longer starts a run for the deleted stream.
+
 ## [1.1.0]
 
 This release has a database migration (`0013`, one new table). `tools/deploy` takes its usual backup first; see [docs/upgrade.md](docs/upgrade.md#the-camera-templates-migration-110).
