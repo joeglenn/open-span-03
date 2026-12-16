@@ -123,9 +123,16 @@ about it.
 - **One stream that keeps everything keeps every decisions partition.** The other streams'
   old decisions are then deleted row by row, which is slower and leaves more free space inside
   the files than dropping a month.
-- **A stream's database share is an estimate** (rows times the table's average row size), within
-  about 10 % of the measured table sizes in the check in
-  [operations.md](operations.md#disk-use-per-stream). The figures are up to 30 minutes old (`as_of`).
+- **A stream's database share is an estimate** (its rows times the bytes a row takes, from the
+  column statistics), about 10 % under the tables' real size in the check in
+  [operations.md](operations.md#disk-use-per-stream); notes and vectors were not part of that
+  check. The figures are up to 30 minutes old (`as_of`).
+- **The decisions retention reads a run's whole month for each batch.** Each batch of 200 old
+  decisions sorts the run's rows in that month's partition by time (44 ms for 360,000 rows in the
+  check); a stream that has run 24/7 for a month with many asks takes longer per pass. This
+  statement is older than this release and unchanged by it.
+- **A "would remove" count does not include kept frames** whose event would go in the same pass:
+  while events are only counted, their pictures are still in use.
 
 ## Not run or not proven
 

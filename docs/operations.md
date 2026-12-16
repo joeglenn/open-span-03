@@ -423,7 +423,32 @@ every 30 minutes (`as_of`); a request never walks the frame directory or counts 
 Rows are counted per run once and then only the new ones, so a refresh costs a few index reads per
 run plus one walk of the frame directory in a worker thread.
 
-DISK_USE_TABLE
+Measured (a check with synthetic rows at the soak's rates and real 448 px JPEG frames of a
+security clip: per stream and hour about 3760 decisions, 1250 heatmap rows, 415 events and 343 kept
+frames of 16.5 kB; three cameras with four days each on one live run; PostgreSQL 17):
+
+| Stream (retention) | Frames on disk | Database (figure; the tables' own size) | Growth a day (figure) |
+|---|---|---|---|
+| before, each of the three | 545 MB (32,915 files) | about 268 MB (299 MB) | about 203 MB (136 MB frames, 67 MB database) |
+| A (3 days), after | 409 MB | about 201 MB | about 203 MB |
+| B (1 day), after | 136 MB | about 67 MB | about 203 MB |
+| C (keeps everything), after | 545 MB, the same files | about 268 MB, the same rows | about 203 MB |
+
+The database figure is about 10 % under the tables' size on disk while they have no free space,
+and 2 to 9 % under their size rewritten without it (`VACUUM FULL`); after retention it does not
+grow with the free space the removed rows left, so a stream that loses nothing keeps its figure
+when another stream's rows go. The soak's database grew
+about 8.5 MB an hour per stream, more than the rows above (its notes, vectors and write-ahead log
+are not in this check). A refresh took 0.6 s, the next one 0.2 s (only new rows are counted).
+
+The first passes on that install (passes back to back, without the 5 minutes between them):
+events, heatmaps and kept frames older than the retention were gone after three passes (9969 +
+29882 events, 30037 + 90037 heatmap rows, 8238 + 24695 kept frames with their files); the decisions
+(340,852 rows) took 27 passes, 76 s in all, the longest pass 13 s. A query of another stream's
+newest decisions every 0.2 s meanwhile answered in 1.1 ms (median), 14 ms at most. The frame
+directory went from 1.63 GB to 1.09 GB; the database stayed at 908 MB (its free space is reused by
+new rows, [known-issues.md](known-issues.md#storage-and-retention)). Stream C's rows and the
+listing of its frame directory (names, sizes, times) had the same checksums before and after.
 
 ## Storage and database limits
 

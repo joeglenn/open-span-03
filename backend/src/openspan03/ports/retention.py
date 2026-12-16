@@ -38,6 +38,9 @@ class TableSize:
 
     bytes: int
     rows: int
+    # Bytes a live row really takes (row and indexes), without the free space deleted rows left
+    # in the files; None: not known (no statistics yet), use bytes / rows.
+    row_bytes: float | None = None
 
 
 class RetentionRepository(Protocol):

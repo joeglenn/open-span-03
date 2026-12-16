@@ -2,17 +2,23 @@
 statements (they use the run indexes, not a scan of a whole table), and the disk-use figures
 against relation sizes."""
 
+# ruff: noqa: S608, E501  # test-owned SQL that builds synthetic data
+
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event, text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from openspan03.adapters.persistence.db import ensure_decision_partitions
 from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
 from openspan03.adapters.persistence.retention_repo import SqlRetentionRepository
+from openspan03.domain.retention import TrimRun
 from tests.contract.suites.retention import RetentionContract, RetentionEnv
 
 
@@ -30,3 +36,130 @@ class TestPostgresRetention(RetentionContract):
             ensure_partitions=ensure,
             root=tmp_path / "frames",
         )
+
+
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+HOURS = 48
+FRAME_MS, LOC_MS = 10_500, 2_880
+
+
+async def _seed_live_run(engine: AsyncEngine, sid: str) -> str:
+    """One stream with a live run of two days: kept frames with their events, and localizations
+    (the soak's rates), the run's mark set at the middle."""
+    rid = f"{sid}-run"
+    start = NOW - timedelta(hours=HOURS)
+    end = HOURS * 3_600_000
+    async with engine.begin() as conn:
+        await ensure_decision_partitions(conn, start - timedelta(days=31), 3)
+        await conn.execute(
+            text(
+                "INSERT INTO streams (id, name, kind, cadence_preset, retention_days, created_at) "
+                "VALUES (:s, :s, 'rtsp', 'balanced', 1, :at)"
+            ),
+            {"s": sid, "at": start},
+        )
+        await conn.execute(
+            text("INSERT INTO asks (id, stream_id, question, enabled, position, created_at) VALUES (:a, :s, 'q?', true, 0, :at)"),
+            {"a": f"{sid}-ask", "s": sid, "at": start},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO runs (id, stream_id, mode, models, started_at, stats) "
+                "VALUES (:r, :s, 'live', '{}'::jsonb, :at, '{}'::jsonb)"
+            ),
+            {"r": rid, "s": sid, "at": start},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO frames (id, run_id, t_media_ms, wall_time, path) SELECT :r || 'f' || t, :r, t, "
+                "CAST(:at AS timestamptz) + t * interval '1 millisecond', :r || '/' || lpad(t::text, 12, '0') || '.jpg' "
+                "FROM generate_series(0, :end, :step) t"
+            ),
+            {"r": rid, "at": start, "end": end, "step": FRAME_MS},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO events (id, run_id, ask_id, kind, from_state, to_state, start_ms, end_ms, confirmed, "
+                "frame_id, acknowledged) SELECT :r || 'e' || t, :r, :a, 'state_change', 'off', 'on', t, t + CAST(:step AS bigint), "
+                "true, :r || 'f' || t, false FROM generate_series(0, CAST(:last AS bigint), CAST(:step AS bigint)) t"
+            ),
+            {"r": rid, "a": f"{sid}-ask", "last": end - FRAME_MS, "step": FRAME_MS},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO localizations (id, run_id, ask_id, t_media_ms, w, h, grid, boxes, tracks, count) "
+                "SELECT :r || 'l' || t, :r, :a, t, 32, 32, convert_to(repeat(md5(t::text), 32), 'UTF8'), "
+                "'[[0.1, 0.2, 0.3, 0.4]]'::jsonb, '[]'::jsonb, 1 FROM generate_series(0, :end, :step) t"
+            ),
+            {"r": rid, "a": f"{sid}-ask", "end": end, "step": LOC_MS},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO run_trims (run_id, trimmed_to_ms, trimmed_to_at, updated_at) "
+                "VALUES (:r, CAST(:ms AS bigint), CAST(:at AS timestamptz) + CAST(:ms AS bigint) * interval '1 millisecond', now())"
+            ),
+            {"r": rid, "ms": end // 2 - 3_600_000, "at": start},
+        )
+        await conn.execute(text("ANALYZE frames, events, localizations, run_trims, runs"))
+    return rid
+
+
+def _capture(engine: AsyncEngine) -> dict[str, tuple[str, object]]:
+    seen: dict[str, tuple[str, object]] = {}
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def _keep(conn, cursor, statement, parameters, context, executemany):  # noqa: ANN001, ANN202, ARG001, PLR0913, PLR0917
+        m = re.search(r"\bDELETE FROM (\w+)", statement)
+        if m:
+            seen.setdefault(m.group(1), (statement, parameters))
+
+    return seen
+
+
+async def _plan(engine: AsyncEngine, statement: str, parameters: object) -> str:
+    async with engine.connect() as conn:
+        tx = await conn.begin()
+        rows = (await conn.exec_driver_sql("EXPLAIN (COSTS OFF) " + statement, parameters)).all()  # type: ignore[arg-type]
+        await tx.rollback()
+    return "\n".join(r[0] for r in rows)
+
+
+async def test_delete_plans_read_the_run_index_and_never_scan_a_whole_table(sql_store: SqlStore) -> None:
+    engine = sql_store.engine
+    rid = await _seed_live_run(engine, "plan-a")
+    await _seed_live_run(engine, "plan-b")  # another stream's rows the statements must not read
+    repo = SqlRetentionRepository(engine)
+    before = NOW - timedelta(days=1)
+    seen = _capture(engine)
+    run = TrimRun(rid, whole=False, trimmed_to_ms=HOURS * 3_600_000 // 2 - 3_600_000)
+    assert (await repo.trim_events("plan-a", run, before=before, keep=[], limit=50)).count == 50
+    assert (await repo.trim_localizations("plan-a", run, before=before, limit=50)).count == 50
+    assert (await repo.trim_frames("plan-a", before=before, limit=50)).count > 0
+    assert set(seen) >= {"events", "localizations", "frames"}
+    for table, (statement, parameters) in seen.items():
+        plan = await _plan(engine, statement, parameters)
+        print(f"--- {table}\n{plan}")  # noqa: T201  # the plans, with -s
+        for big in ("events", "localizations", "frames"):
+            assert f"Seq Scan on {big}" not in plan, (table, plan)
+
+
+async def test_row_bytes_do_not_grow_when_retention_leaves_free_space(sql_store: SqlStore) -> None:
+    engine = sql_store.engine
+    rid = await _seed_live_run(engine, "size-a")
+    repo = SqlRetentionRepository(engine)
+    first = await repo.table_sizes()
+    async with engine.begin() as conn:  # half the rows go, the files keep their size
+        for table, col in (("localizations", "t_media_ms"), ("events", "start_ms"), ("frames", "t_media_ms")):
+            await conn.execute(text(f"DELETE FROM {table} WHERE run_id = :r AND {col} < :half"), {"r": rid, "half": HOURS * 1_800_000})
+    async with engine.connect() as plain:
+        auto = await plain.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.execute(text("VACUUM ANALYZE localizations, events, frames"))
+    second = await repo.table_sizes()
+    for name in ("localizations", "events", "frames"):
+        a, b = first[name], second[name]
+        assert a.row_bytes is not None
+        assert b.row_bytes is not None
+        assert b.bytes / b.rows > 1.5 * a.bytes / a.rows  # the file size per row grew
+        assert abs(b.row_bytes - a.row_bytes) / a.row_bytes < 0.1, name  # the estimate did not
+        # and it is close to the file size per row of the fresh table (no free space yet)
+        assert 0.75 < a.row_bytes / (a.bytes / a.rows) < 1.1, (name, a)

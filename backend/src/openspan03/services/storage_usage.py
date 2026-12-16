@@ -238,6 +238,8 @@ class StorageUsage:
 
 
 def _average(size: TableSize) -> float:
+    if size.row_bytes is not None:
+        return size.row_bytes
     return size.bytes / size.rows if size.rows > 0 else 0.0
 
 

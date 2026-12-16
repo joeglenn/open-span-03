@@ -49,6 +49,59 @@ def _finish(select_doomed: str, delete: str, *, dry_run: bool) -> str:
     return f"WITH doomed AS ({select_doomed}) {delete}"
 
 
+# One table: its bytes, rows, the average stored width of a row's columns (pg_stats), the key
+# width of each plain b-tree index, and the bytes estimated per table instead of per row (other
+# indexes, such as vector indexes, and TOAST).
+_ROW_BYTES_SQL = """
+WITH t AS (SELECT CAST(:t AS regclass) AS oid),
+s AS (
+  SELECT st.attname, st.avg_width FROM pg_stats st, t
+  WHERE st.schemaname = current_schema() AND st.tablename = (SELECT relname FROM pg_class WHERE oid = t.oid)
+    AND NOT st.inherited
+),
+idx AS (
+  SELECT am.amname = 'btree' AND NOT (0 = ANY(i.indkey::int2[])) AS plain,
+    (SELECT COALESCE(sum(s.avg_width), 0) FROM unnest(i.indkey::int2[]) k
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k JOIN s ON s.attname = a.attname) AS w,
+    pg_relation_size(i.indexrelid) AS b
+  FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am am ON am.oid = c.relam, t
+  WHERE i.indrelid = t.oid
+)
+SELECT pg_total_relation_size(t.oid) AS total_b,
+  (SELECT reltuples FROM pg_class WHERE oid = t.oid) AS rows,
+  (SELECT sum(avg_width) FROM s) AS heap_w,
+  (SELECT count(*) FROM s) AS n_stats,
+  (SELECT count(*) FROM pg_attribute WHERE attrelid = t.oid AND attnum > 0 AND NOT attisdropped) AS n_cols,
+  (SELECT array_agg(w) FROM idx WHERE plain) AS btree_w,
+  COALESCE((SELECT sum(b) FROM idx WHERE NOT plain), 0)
+    + pg_total_relation_size(t.oid) - pg_relation_size(t.oid) - pg_indexes_size(t.oid) AS other_b
+FROM t
+"""
+
+_NO_BOUND = 9223372036854775807
+
+
+def _upto(run: TrimRun) -> int:
+    """An upper bound for the run index scan of one statement: the run's mark as the pass read it
+    (marks only move forward, so it can only keep more than the statement's own condition), none
+    for a run that ended before the cutoff. A live run's rows above its mark are never read."""
+    if run.whole or run.trimmed_to_ms is None:
+        return _NO_BOUND
+    return run.trimmed_to_ms
+
+
+_TUPLE_OVERHEAD = 40  # heap tuple header (24), line pointer (4), alignment padding of the columns (about 12)
+_INDEX_OVERHEAD = 12  # index tuple header (8) and line pointer (4)
+_INDEX_FILL = 0.9  # b-tree leaf pages are filled to 90 %
+
+
+def row_bytes_estimate(heap_width: float, index_widths: Sequence[float]) -> float:
+    """Bytes one row takes in its table and its plain b-tree indexes, from the columns' average
+    stored widths. Measured against tables rewritten without free space (VACUUM FULL), on rows
+    like the soak's: 2 to 9 % under the real size (docs/operations.md, "Disk use per stream")."""
+    return heap_width + _TUPLE_OVERHEAD + sum((w + _INDEX_OVERHEAD) / _INDEX_FILL for w in index_widths)
+
+
 class SqlRetentionRepository:
     def __init__(self, engine: AsyncEngine, *, acquire_s: float | None = None) -> None:
         self._engine = engine
@@ -166,10 +219,18 @@ class SqlRetentionRepository:
             "AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
             "AND NOT (r.ended_at IS NOT NULL AND r.ended_at < :before)) "
             "AND x.id <> ALL(CAST(:keep AS text[])) "
+            "AND x.start_ms <= :upto "
             "ORDER BY x.start_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM events e USING doomed d WHERE e.id = d.id", dry_run=dry_run)
-        params = {"r": run.run_id, "s": stream_id, "before": before, "keep": list(keep), "limit": limit}
+        params = {
+            "r": run.run_id,
+            "s": stream_id,
+            "before": before,
+            "keep": list(keep),
+            "limit": limit,
+            "upto": _upto(run),
+        }
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
     async def trim_localizations(
@@ -181,10 +242,11 @@ class SqlRetentionRepository:
             "SELECT x.id FROM localizations x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
             f"WHERE x.run_id = :r AND r.stream_id = :s AND {_past('x.t_media_ms <= w.trimmed_to_ms')} "
+            "AND x.t_media_ms <= :upto "
             "ORDER BY x.t_media_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM localizations l USING doomed d WHERE l.id = d.id", dry_run=dry_run)
-        params = {"r": run.run_id, "s": stream_id, "before": before, "limit": limit}
+        params = {"r": run.run_id, "s": stream_id, "before": before, "limit": limit, "upto": _upto(run)}
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
     async def trim_frames(
@@ -192,14 +254,23 @@ class SqlRetentionRepository:
     ) -> TrimBatch:
         if limit <= 0:
             return TrimBatch(0)
+        # Per run of the stream, in the order of the run index (run_id, t_media_ms), up to the first
+        # frame that is not older than the cutoff: only the run's old frames are read (a few pinned
+        # ones once the backlog is gone), never every frame of the run, and each candidate is checked
+        # against events and notes through their indexes, never by a scan of either table.
         doomed = (
-            "SELECT f.id FROM frames f JOIN runs r ON r.id = f.run_id "  # noqa: S608  # constant SQL, values bound
-            "WHERE r.stream_id = :s AND f.wall_time < :before "
-            "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id) "
-            "AND NOT EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id) "
-            "ORDER BY f.wall_time, f.id LIMIT :limit" + ("" if dry_run else " FOR UPDATE OF f SKIP LOCKED")
+            "SELECT f.id FROM runs r CROSS JOIN LATERAL (SELECT f.id, f.wall_time FROM frames f "  # noqa: S608  # constant SQL, values bound
+            "WHERE f.run_id = r.id AND f.wall_time < :before "
+            "AND f.t_media_ms < COALESCE((SELECT min(g.t_media_ms) FROM frames g "
+            "WHERE g.run_id = r.id AND g.wall_time >= :before), :nobound) "
+            # OFFSET 0 keeps each check a lookup per candidate (an index probe): as a join, the
+            # planner may hash the whole events table, every stream's, for each batch.
+            "AND NOT EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id OFFSET 0) "
+            "AND NOT EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id OFFSET 0) "
+            "ORDER BY f.t_media_ms LIMIT :limit" + ("" if dry_run else " FOR UPDATE OF f SKIP LOCKED")
+            + ") f WHERE r.stream_id = :s ORDER BY f.wall_time, f.id LIMIT :limit"
         )
-        params = {"s": stream_id, "before": before, "limit": limit}
+        params = {"s": stream_id, "before": before, "limit": limit, "nobound": _NO_BOUND}
         if dry_run:
             return TrimBatch(await self._batch(_finish(doomed, "", dry_run=True), params, dry_run=True))
         sql = _finish(
@@ -284,39 +355,47 @@ class SqlRetentionRepository:
             return {r.stream_id: r.oldest for r in rows if r.oldest is not None}
 
     async def table_sizes(self) -> dict[str, TableSize]:
+        """Bytes on disk and, per live row, the bytes the row really takes (`row_bytes`): from the
+        column statistics (ANALYZE keeps them), not from the file size. Rows that retention removed
+        leave free space in the files, which new rows reuse; dividing the file size by the rows left
+        would charge that space to the streams that kept theirs."""
         async with self._tx() as conn:
-            decisions = (
-                await conn.execute(
-                    text(
-                        "SELECT COALESCE(sum(pg_total_relation_size(p.relid)), 0) AS b, "
-                        "COALESCE(sum(GREATEST(c.reltuples, 0)) FILTER (WHERE p.isleaf), 0) AS n "
-                        "FROM pg_partition_tree('decisions') p JOIN pg_class c ON c.oid = p.relid"
+            leaves = list(
+                (
+                    await conn.execute(
+                        text("SELECT relid::regclass::text FROM pg_partition_tree('decisions') WHERE isleaf")
                     )
-                )
-            ).one()
-            out = {"decisions": TableSize(int(decisions.b), int(decisions.n))}
-            groups = {
+                ).scalars()
+            )
+            groups: dict[str, Sequence[str]] = {
+                "decisions": leaves,
                 "events": ("events",),
                 "localizations": ("localizations",),
                 "frames": ("frames", "frame_vectors"),
                 "notes": ("memory_notes", "memory_note_meta", "memory_note_vectors"),
             }
+            out: dict[str, TableSize] = {}
             for name, tables in groups.items():
-                size = 0
+                size = rows = 0
+                used: float | None = 0.0
                 for table in tables:
-                    size += int(
-                        await conn.scalar(
-                            text("SELECT pg_total_relation_size(CAST(:t AS regclass))"), {"t": table}
-                        )
-                        or 0
-                    )
-                main = tables[0]
-                rows = await conn.scalar(
-                    text("SELECT reltuples FROM pg_class WHERE oid = CAST(:t AS regclass)"), {"t": main}
-                )
-                if rows is None or rows < 0:  # never analysed (a new, small table): count it
-                    rows = await conn.scalar(text(f"SELECT count(*) FROM {main}"))  # noqa: S608  # constant names
-                out[name] = TableSize(size, int(rows or 0))
+                    r = (await conn.execute(text(_ROW_BYTES_SQL), {"t": table})).one()
+                    size += int(r.total_b)
+                    n = int(r.rows) if r.rows is not None and r.rows >= 0 else -1
+                    if n < 0:  # never analysed (a new, small table): count it
+                        n = int(await conn.scalar(text(f"SELECT count(*) FROM {table}")) or 0)  # noqa: S608  # names from the catalogue
+                    if name == "decisions" or table == tables[0]:
+                        rows += n
+                    if used is None or n == 0:
+                        continue
+                    if r.heap_w is None or r.n_stats < r.n_cols:  # no statistics yet: the file size
+                        used = None
+                        continue
+                    used += n * row_bytes_estimate(
+                        float(r.heap_w), [float(w) for w in r.btree_w or []]
+                    ) + float(r.other_b)
+                per_row = None if used is None or rows == 0 else used / rows
+                out[name] = TableSize(size, rows, per_row)
             db = await conn.scalar(text("SELECT pg_database_size(current_database())"))
             out["database"] = TableSize(int(db or 0), 0)
         return out

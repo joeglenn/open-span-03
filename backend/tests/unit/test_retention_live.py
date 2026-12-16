@@ -368,3 +368,17 @@ def test_the_api_says_where_a_trimmed_run_starts_and_shows_disk_use(tmp_path: Pa
         api.write(seed2)
         assert client.get(f"/api/v1/runs/{r2.id}").json()["kept_from_ms"] is None
         assert client.get("/api/v1/system/status").status_code == 200
+
+
+def test_row_bytes_come_from_the_statistics_when_known() -> None:
+    from openspan03.adapters.persistence.retention_repo import row_bytes_estimate  # noqa: PLC0415
+    from openspan03.ports.retention import TableSize  # noqa: PLC0415
+    from openspan03.services.storage_usage import _average  # noqa: PLC0415
+
+    # 100 bytes of columns and one 20-byte index: row, header and padding, index entry at 90 % fill
+    assert row_bytes_estimate(100, [20]) == pytest.approx(100 + 40 + 32 / 0.9)
+    assert row_bytes_estimate(100, []) == 140
+    # the free space retention leaves in the files is not charged to the rows that stay
+    assert _average(TableSize(10_000_000, 1000, row_bytes=250.0)) == 250.0
+    assert _average(TableSize(10_000, 40)) == 250.0  # no statistics yet: the file size per row
+    assert _average(TableSize(0, 0)) == 0.0
