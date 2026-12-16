@@ -129,13 +129,16 @@ def _builtins() -> tuple[CameraTemplate, ...]:
                         target="package",
                     ),
                 ),
-                _ask("Is the door open?", _bool("Is the door open?")),
             ],
         ),
         CameraTemplate(
             id="driveway",
             name="Driveway / parking",
-            description="A camera over a driveway, a parking space or a small car park.",
+            description=(
+                "A camera over a driveway, a parking space or a small car park. These questions count every "
+                "vehicle in the camera's view, including a street or car park in the background, so they "
+                "suit a camera that sees only your own driveway."
+            ),
             builtin=True,
             asks=[
                 _ask(
@@ -151,9 +154,10 @@ def _builtins() -> tuple[CameraTemplate, ...]:
                     _bool("Is a person visible in this frame?", target="person", hz=2.0, alert=person_alert),
                 ),
                 _ask(
-                    "Is a vehicle moving?",
+                    "Is a vehicle driving?",
                     _window(
-                        "Looking at these frames from the last 4 s, is a vehicle moving?",
+                        "Looking at these frames from the last 4 s, is any vehicle driving, with its "
+                        "position changing from frame to frame? A parked vehicle is not driving.",
                         target="vehicle",
                         window_s=4.0,
                     ),
@@ -205,8 +209,6 @@ def _builtins() -> tuple[CameraTemplate, ...]:
                     "Is anyone at the counter or desk?",
                     _bool("Is a person standing or sitting at the counter or desk?", target="person"),
                 ),
-                _ask("Are the lights on?", _bool("Are the lights on in this room?")),
-                _ask("Is the entrance door open?", _bool("Is the entrance door open?")),
             ],
         ),
     )

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from openspan03.domain.asks import AskSpec
-from openspan03.domain.camera_templates import MAX_TEMPLATE_ASKS
+from openspan03.domain.camera_templates import DESCRIPTION_MAX, MAX_TEMPLATE_ASKS
 from openspan03.domain.models import AuditEntry
 from openspan03.ports.repositories import Store, UnitOfWork
 from openspan03.services.camera_templates import BUILTIN_TEMPLATES, same_wording
@@ -65,7 +65,7 @@ def test_the_four_built_in_templates_are_valid_and_listed_first(api: Api) -> Non
     assert all(t["builtin"] and t["created_at"] is None for t in items[:4])
     assert items[4]["id"] == made["id"] and items[4]["builtin"] is False
     for t in items[:4]:
-        assert 3 <= len(t["asks"]) <= 5
+        assert 2 <= len(t["asks"]) <= 5
         for ask in t["asks"]:
             AskSpec.model_validate(ask["spec"])
             assert ask["preview"]
@@ -78,6 +78,56 @@ def test_built_in_asks_have_no_duplicates_and_alerts_only_where_suggested() -> N
         assert all(len(q) <= 60 for q in questions)
     alerts = {(t.id, a.question) for t in BUILTIN_TEMPLATES for a in t.asks if a.spec.alert is not None}
     assert alerts == {("front-door", "Is a person at the door?"), ("driveway", "Is a person in view?")}
+
+
+def test_the_built_in_sets_after_the_template_trial() -> None:
+    """The sets as docs/templates.md lists them: the trial (docs/benchmarks/template-trial-more.md) took
+    out the door-open and lights asks and reworded the window ask; the driveway description says what
+    its asks count."""
+    sets = {t.id: [a.question for a in t.asks] for t in BUILTIN_TEMPLATES}
+    assert sets == {
+        "front-door": [
+            "Is a person at the door?",
+            "How many people are in view?",
+            "Is a package on the ground near the door?",
+        ],
+        "driveway": [
+            "Is a car in the driveway?",
+            "How many vehicles are in view?",
+            "Is a person in view?",
+            "Is a vehicle driving?",
+        ],
+        "yard": [
+            "Is an animal in view?",
+            "Which animal is in view?",
+            "How many animals are in view?",
+            "Is a person in view?",
+        ],
+        "shop-office": ["How many people are in view?", "Is anyone at the counter or desk?"],
+    }
+    driveway = next(t for t in BUILTIN_TEMPLATES if t.id == "driveway")
+    window = driveway.asks[3].spec
+    assert window.kind == "window" and window.window_s == 4.0 and window.target == "vehicle"
+    assert window.probe.endswith("A parked vehicle is not driving.")
+    assert "is any vehicle driving" in window.probe
+    assert "count every vehicle in the camera's view, including a street or car park in the background" in (
+        driveway.description
+    )
+    assert "suit a camera that sees only your own driveway" in driveway.description
+    assert len(driveway.description) <= DESCRIPTION_MAX
+
+
+def test_a_stream_made_from_a_template_keeps_its_own_copy_of_the_asks(api: Api) -> None:
+    """Apply copies the question and the spec into ordinary asks of the stream: a stream made earlier is not
+    touched by what a built-in set says later (the built-in has no `updated_at`, nothing to compare)."""
+    r = api.client.post(f"{URL}/driveway/apply", json={"uri": RTSP, "name": "Drive"})
+    assert r.status_code == 201, r.text
+    sid = r.json()["stream"]["id"]
+    asks = api.client.get(f"/api/v1/streams/{sid}/asks").json()
+    assert [a["question"] for a in asks][-1] == "Is a vehicle driving?"
+    driveway = next(t for t in BUILTIN_TEMPLATES if t.id == "driveway")
+    assert asks[3]["spec"]["probe"] == driveway.asks[3].spec.probe
+    assert api.client.get(f"{URL}/driveway").json()["updated_at"] is None  # no version to go stale
 
 
 def test_a_built_in_template_cannot_be_changed_or_deleted(api: Api) -> None:
@@ -210,7 +260,7 @@ def test_apply_makes_a_stream_with_all_the_asks_and_does_not_start_it(api: Api) 
     assert all(a["spec"]["alert"] is None for a in body["added"])  # suggested alerts are off unless chosen
     sid = body["stream"]["id"]
     assert api.status(sid)["state"] == "idle"
-    assert len(api.client.get(f"/api/v1/streams/{sid}/asks").json()) == 4
+    assert len(api.client.get(f"/api/v1/streams/{sid}/asks").json()) == 3
     assert "uri" not in body["stream"]
 
 
@@ -282,11 +332,11 @@ def test_adding_to_an_existing_stream_skips_the_same_wording(api: Api) -> None:
     body = r.json()
     assert body["created_stream"] is False
     assert body["skipped"] == ["Is a person at the door?"]
-    assert len(body["added"]) == 3
+    assert len(body["added"]) == 2
     asks = api.client.get(f"/api/v1/streams/{stream}/asks").json()
-    assert len(asks) == 5 and [a["position"] for a in asks] == sorted(a["position"] for a in asks)
+    assert len(asks) == 4 and [a["position"] for a in asks] == sorted(a["position"] for a in asks)
     again = api.client.post(f"{URL}/front-door/apply", json={"stream_id": stream}).json()
-    assert again["added"] == [] and len(again["skipped"]) == 4  # nothing twice
+    assert again["added"] == [] and len(again["skipped"]) == 3  # nothing twice
     assert_problem(
         api.client.post(f"{URL}/front-door/apply", json={"stream_id": "nope"}), 404, "resource.not_found"
     )
@@ -296,7 +346,7 @@ def test_the_asks_limit_is_a_plain_409_and_adds_nothing(
     tmp_path: Any, make_store: Callable[[], Store]
 ) -> None:
     store = make_store()
-    client, backend = make_api(tmp_path, store, max_asks_per_stream=5)
+    client, backend = make_api(tmp_path, store, max_asks_per_stream=4)
     with client:
         api = Api(client, store, tmp_path, backend)
         api.login()
@@ -307,7 +357,7 @@ def test_the_asks_limit_is_a_plain_409_and_adds_nothing(
         api.add_ask(stream, "Is it snowing?")
         r = client.post(f"{URL}/front-door/apply", json={"stream_id": stream})
         body = assert_problem(r, 409, "limit.asks")
-        assert "holds 5 asks" in body["detail"] and "has 2" in body["detail"]
+        assert "holds 4 asks" in body["detail"] and "has 2" in body["detail"]
         assert len(client.get(f"/api/v1/streams/{stream}/asks").json()) == 2
         ok = client.post(
             f"{URL}/front-door/apply", json={"stream_id": stream, "asks": [{"index": 0}, {"index": 1}]}
@@ -360,7 +410,7 @@ def test_apply_to_a_new_stream_rolls_back_the_stream_when_the_asks_are_over_the_
         api.login()
         r = client.post(f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front"})
         body = assert_problem(r, 409, "limit.asks")
-        assert "holds 2 asks" in body["detail"] and "adds 4" in body["detail"]
+        assert "holds 2 asks" in body["detail"] and "adds 3" in body["detail"]
         assert client.get("/api/v1/streams").json() == []
         ok = client.post(
             f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front", "asks": [{"index": 1}]}
