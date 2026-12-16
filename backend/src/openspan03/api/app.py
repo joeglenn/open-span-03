@@ -525,6 +525,8 @@ def _start_memory(
     )
     state.memory = memory
     state.streams.note_stats = memory.note_stats  # a run's stats show what its note writer skipped
+    state.streams.on_forget.append(memory.forget_stream)
+    state.streams.on_forget.append(state.alerts.forget_stream)
     state.text_embedder = (
         deps.text_embedder
     )  # the embedder in use (Settings > Models says what a change means)
@@ -711,7 +713,7 @@ def create_app(  # noqa: PLR0915 - one wiring list
 
     app = FastAPI(
         title="Open-Span-03",
-        version="1.1.0",
+        version="1.1.1",
         summary="Watch a video stream and answer plain-English questions about it continuously.",
         description=(
             "Open-Span-03 is an unofficial, independent open-source project. It is not affiliated with "

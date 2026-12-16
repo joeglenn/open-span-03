@@ -18,13 +18,14 @@ from typing import Any
 import pytest
 
 from openspan03.adapters.persistence.fake import InMemoryStore
+from openspan03.clock import FakeClock
 from openspan03.domain.models import RunMode
 from openspan03.errors import NotFound
 from openspan03.metrics import Metrics, render
 from openspan03.services.executors import Executors
 from openspan03.services.persistence_writer import PersistenceWriter, WriterConfig
 from openspan03.services.stream_runtime import Lifecycle
-from tests.runtime_support import RED, ListSource, scene_frames, seed, stream_and_asks
+from tests.runtime_support import RED, T0, ListSource, scene_frames, seed, stream_and_asks
 from tests.unit.api_support import (  # noqa: F401  # fixtures
     RED_Q,
     Api,
@@ -33,6 +34,7 @@ from tests.unit.api_support import (  # noqa: F401  # fixtures
     clip_fixture,
     make_store_fixture,
 )
+from tests.unit.test_monitors import Rig, camera
 from tests.unit.test_persistence_writer import rows, seeded
 from tests.unit.test_stream_manager import manager_for
 
@@ -221,3 +223,56 @@ def test_a_start_that_waits_while_the_stream_is_deleted_is_a_404_and_starts_noth
 
 async def _release(lock: asyncio.Lock) -> None:
     lock.release()
+
+
+# --- the services that keep a per-stream entry of their own --------------------------------------
+
+
+async def test_forget_calls_the_hooks_of_the_services_with_a_per_stream_entry(executors: Executors) -> None:
+    manager = manager_for(executors, InMemoryStore())
+    seen: list[str] = []
+    manager.on_forget.append(seen.append)
+    assert manager.forget("s1") is True
+    assert seen == ["s1"]
+    stream, asks = stream_and_asks((RED,))
+    store = InMemoryStore()
+    await seed(store, stream, asks)
+    running = manager_for(executors, store)
+    running.on_forget.append(seen.append)
+    await running.start(stream, asks, mode=RunMode.LIVE, source_factory=short_source())
+    assert running.forget(stream.id) is False  # a run that goes on keeps everything, hooks included
+    assert seen == ["s1"]
+    await running.stop(stream.id)
+
+
+def test_delete_drops_the_alert_count_and_the_memory_status_lock(api: Api, clip: Path) -> None:
+    sid, _run, _ = api.run_clip(clip, (RED_Q,))
+    app: Any = api.client.app
+    app.state.alerts.lost_by_stream[sid] = 2
+    app.state.memory._status_locks[sid] = asyncio.Lock()
+    other = "another-stream"
+    app.state.alerts.lost_by_stream[other] = 1
+    assert api.client.delete(f"/api/v1/streams/{sid}").status_code == 204
+    assert sid not in app.state.alerts.lost_by_stream
+    assert sid not in app.state.memory._status_locks
+    assert app.state.alerts.lost_by_stream[other] == 1  # only the deleted stream's entry goes
+
+
+async def test_the_monitor_finds_its_stream_deleted_and_leaves_nothing_behind() -> None:
+    """The monitor read the stream, then it was deleted before the monitor took the lock: no run is
+    started, and neither its lock nor its state is kept."""
+    rig = Rig(FakeClock(T0))
+    try:
+        stream = await camera(rig.store)
+        async with rig.store.unit_of_work() as uow:
+            await uow.streams.delete(stream.id)
+            await uow.commit()
+        await rig.monitors._launch(stream, rig.monitors._state(stream.id))
+        assert rig.manager.runtime(stream.id) is None
+        assert stream.id not in rig.monitors.locks
+        assert stream.id not in rig.monitors._states
+        await rig.monitors.reconcile()  # a pass afterwards has nothing to do and leaves nothing
+        assert rig.monitors.locks == {}
+        assert rig.monitors._states == {}
+    finally:
+        await rig.close()

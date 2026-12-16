@@ -716,6 +716,7 @@ class MemoryService:
         self._contexts = contexts
         self.retriever = MemoryRetriever(deps.search_repo, deps.text_embedder, deps.image_embedder, retrieval)
         self._writers: dict[str, NoteWriter] = {}
+        self._status_locks: dict[str, asyncio.Lock] = {}  # one per stream: its statuses in order
         self._finishing: set[asyncio.Task[None]] = set()  # writers of ended runs, finishing their notes
         self._searching = 0  # searches running now (capped: MemoryConfig.max_concurrent_searches)
         self._answering = 0  # answers streaming now (capped: MemoryConfig.max_concurrent_answers)
@@ -724,6 +725,10 @@ class MemoryService:
 
     def writer(self, stream_id: str) -> NoteWriter | None:
         return self._writers.get(stream_id)
+
+    def forget_stream(self, stream_id: str) -> None:
+        """The stream was deleted: drop its status lock (a handler that holds it keeps its own reference)."""
+        self._status_locks.pop(stream_id, None)
 
     def note_stats(self, stream_id: str, run_id: str) -> dict[str, int]:
         """The `notes_*` counters of a run's note writer, for the run's stats; none for another run."""
@@ -799,7 +804,7 @@ class MemoryService:
         Each stream's statuses are handled in order in their own task, so one slow
         stream does not hold up the others."""
         sub = self._deps.bus.subscribe(STATUS_TOPIC, maxsize=256)
-        locks: dict[str, asyncio.Lock] = {}
+        locks = self._status_locks
         tasks: set[asyncio.Task[None]] = set()
 
         async def handle(status: StreamStatus) -> None:

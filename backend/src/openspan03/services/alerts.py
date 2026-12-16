@@ -265,6 +265,10 @@ class AlertService:
         held += sum(1 for h in self._held_events if h.message.stream_id == stream_id)
         return held, self.lost_by_stream.get(stream_id, 0)
 
+    def forget_stream(self, stream_id: str) -> None:
+        """The stream was deleted: its count of lost alerts is not shown again."""
+        self.lost_by_stream.pop(stream_id, None)
+
     def _lose(self, stream_id: str, *, alert: bool) -> None:
         if alert:
             self.lost_alerts += 1

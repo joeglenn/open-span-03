@@ -335,6 +335,9 @@ class StreamManager:
         self.alert_health: Callable[[str], tuple[int, int]] = lambda stream_id: (0, 0)
         # (stream id, run id) -> the `notes_*` counters of the run's note writer; the app sets it
         self.note_stats: Callable[[str, str], Mapping[str, int]] = lambda stream_id, run_id: {}
+        # Called with the stream id when a deleted stream is forgotten: services that keep a
+        # per-stream entry of their own drop it (the app adds the memory service and the alerts).
+        self.on_forget: list[Callable[[str], None]] = []
         self._perception = perception  # boxes, tracks and counts for asks with a target
         self._sources = sources or default_source_factory  # a stream's frames unless a call passes some
         self._scheduler = scheduler
@@ -428,6 +431,8 @@ class StreamManager:
         self._scheduler.forget_stream(stream_id)
         if self._metrics is not None:
             self._metrics.forget_stream(stream_id)
+        for hook in self.on_forget:
+            hook(stream_id)
         return True
 
     def status(self, stream_id: str) -> StreamStatus | None:
