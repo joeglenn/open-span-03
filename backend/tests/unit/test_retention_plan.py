@@ -373,6 +373,13 @@ def test_patch_starts_and_cancels_a_cooling_off_on_both_routes(tmp_path: Path) -
         assert (
             client.patch(f"/api/v1/streams/{sid}/monitor", json={"retention_days": 36501}).status_code == 422
         )
+        # the disk-use figures take each pass's removals (app wiring)
+        state = client.app.state  # type: ignore[attr-defined]
+        usage = getattr(state, "storage_usage", None)
+        maintenance = getattr(state, "memory_maintenance", None)
+        if usage is not None and maintenance is not None:
+            assert usage.settle in maintenance.after_pass
+            assert usage._ledger is maintenance.ledger
         status = client.get("/api/v1/system/status").json()["storage"]
         if status is not None and status["retention"] is not None:
             assert status["retention"]["cooling_off_hours"] == 24.0

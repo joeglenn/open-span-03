@@ -123,6 +123,8 @@ def _capture(engine: AsyncEngine) -> dict[str, tuple[str, object]]:
             seen.setdefault(m.group(1), (statement, parameters))
         elif "AS has_events" in statement:
             seen.setdefault("trim_runs", (statement, parameters))
+        elif statement.lstrip().startswith("WITH r AS") and "events x" in statement:
+            seen.setdefault("count_older_events", (statement, parameters))
 
     return seen
 
@@ -147,7 +149,12 @@ async def test_delete_plans_read_the_run_index_and_never_scan_a_whole_table(sql_
     assert (await repo.trim_localizations("plan-a", run, before=before, now=NOW, limit=50)).count == 50
     assert (await repo.trim_frames("plan-a", before=before, now=NOW, limit=50)).count > 0
     assert [r.run_id for r in await repo.trim_runs("plan-a", before=before)] == [rid]
-    assert set(seen) >= {"events", "localizations", "frames", "trim_runs"}
+    await repo.count_older("plan-a", before=before, cap=20_000)
+    assert set(seen) >= {"events", "localizations", "frames", "trim_runs", "count_older_events"}
+    # the would-remove count works out each run's mark once (it ran a frames lookup per event: 19 s
+    # for 20000 events on real data)
+    count_plan = await _plan(engine, *seen["count_older_events"])
+    assert "CTE r" in count_plan, count_plan
     for table, (statement, parameters) in seen.items():
         plan = await _plan(engine, statement, parameters)
         print(f"--- {table}\n{plan}")  # the plans, with -s

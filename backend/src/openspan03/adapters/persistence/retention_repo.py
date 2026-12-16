@@ -345,7 +345,9 @@ class SqlRetentionRepository:
         # frame older than the cutoff, else the media time the cutoff falls on (about: a run that
         # had an outage is counted a little further than its mark will be)
         runs = (
-            "WITH r AS (SELECT r.id, r.stream_id, r.started_at, r.ended_at, "
+            # MATERIALIZED: each run's mark is worked out once, not again for every row counted
+            # (inlined, the frames lookup ran per event: 19 s for 20000 events on real data)
+            "WITH r AS MATERIALIZED (SELECT r.id, r.stream_id, r.started_at, r.ended_at, "
             "(r.ended_at IS NOT NULL AND r.ended_at < :before) AS whole, "
             "GREATEST(COALESCE(w.trimmed_to_ms, -1), COALESCE((SELECT f.t_media_ms FROM frames f "
             "WHERE f.run_id = r.id AND f.wall_time < :before ORDER BY f.t_media_ms DESC LIMIT 1), "
