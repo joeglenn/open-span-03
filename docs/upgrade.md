@@ -52,19 +52,35 @@ ever. Streams with the setting empty (the default) keep everything, as before.
 To keep what you have: before upgrading, clear the setting (or raise it) on each camera, in the
 camera form or with `PATCH /streams/{id}` `{"retention_days": null}`. To see first what would go:
 for 24 hours after the upgrade (`OPENSPAN03_RETENTION_GRACE_HOURS`, `0` for none) retention removes
-nothing at all (decisions included) and only counts: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
+nothing at all (decisions included; the 30-day scene-note rule runs as before) and only counts: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
 and the System page (and `storage.retention` of `GET /system/status`) shows the numbers and
 when removal starts. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it counting only, for as long as it is
-set: nothing is deleted, decisions included (older versions trimmed decisions; with this setting
-they stay too). On an install with
+set: nothing is deleted at all, decisions and old scene notes included (older versions trimmed
+decisions; with this setting they stay too). The table of the three counting modes is in
+[operations.md](operations.md#retention).
+
+**The grace happens once per database.** It starts the first time 1.2.0 runs against the database
+(the settings row `retention.live_since` records when) and ends 24 hours later; restarts do not
+start it again. The System page (and `storage.retention.grace_until` of `GET /system/status`) says
+when it ends. If a test build of 1.2.0 ever ran against this database, the grace may already be
+over: before upgrading, `select value from settings where key = 'retention.live_since'` must return
+no row (delete the row to get the 24 hours again). Going back with `alembic downgrade 0013` removes
+the row; restoring the backup taken before the upgrade does too (the row is not in it).
+
+**The old version keeps working until it is replaced.** `tools/deploy` takes its backup and runs the
+migration while the old version is still running, and the old version goes on trimming decisions under
+the existing setting until the new one replaces it. In a rehearsal with a stream keeping 7 days and
+maintenance every 30 s, 1.1.3 removed 10,000 of its old decisions while `tools/deploy` was building
+the new images, two seconds before the backup started; 1.2.0 removed none in its grace (its marks
+table stayed empty). On an install with
 months of history the backlog is removed in small batches over many passes (at most 20000 rows of
 each kind per stream every 5 minutes, shared by all of the stream's runs; a year of a 24/7 camera
 takes about two days), never in one go; the log and the System page show progress.
 
 After the upgrade, lowering a stream's setting (or setting one where it was empty) also waits: for
 24 hours (`OPENSPAN03_RETENTION_HOLD_HOURS`, a setting of its own; `0`: no wait and no undo window)
-removal keeps the previous setting and only counts what the new one would remove; setting it back
-cancels it. The app asks for a second step before such a save; an API client gets no dialog, only
+removal goes on at the previous setting (counted back from the stream's newest data too; nothing at
+all if it was empty) and only counts what the new one would remove; setting it back cancels it. The app asks for a second step before such a save; an API client gets no dialog, only
 this wait ([api.md](api.md#retention)). The MCP tools cannot change the setting.
 
 Migration `0014` adds one table, `run_trims` (where each run's kept history starts), two columns

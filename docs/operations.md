@@ -394,13 +394,15 @@ come from one planner (`services/retention_plan.py`), through one cutoff functio
 
 **A shortened setting waits (cooling-off).** When `retention_days` is lowered, or set where it was
 empty, removal keeps using the previous setting (none, if it kept everything) for
-`OPENSPAN03_RETENTION_HOLD_HOURS` (24 h): what the new one would remove is only counted and logged
+`OPENSPAN03_RETENTION_HOLD_HOURS` (24 h), in every term of the cutoff: N days back from now and N
+days back from the stream's newest data are both counted with the previous N, so a stopped camera
+loses nothing more during the wait. What the new one would remove is only counted and logged
 (`retention: stream S: would remove ...`). The stream holds `retention_hold_until` and
 `retention_held_days`, so a restart does not cut it short. Changing the setting back (to the old
 value or more) or clearing it before then cancels it; lowering it again starts it again, and raising
 it while still under the held value (7, then 14, while 30 is held) keeps the wait's end. With
-`OPENSPAN03_RETENTION_HOLD_HOURS=0` there is no wait and no undo window, and the confirmation then
-says "Removal starts within minutes". The camera
+`OPENSPAN03_RETENTION_HOLD_HOURS=0` there is no wait and no undo window, and the hint and the
+confirmation then say removal starts within minutes. The camera
 form and the Watch view ask for a second step before such a save, and show "Removal starts
 ⟨time⟩; change the setting back before then to keep it"; the disk-use panel shows it too. Raising
 or clearing a setting takes effect at once (it removes nothing).
@@ -442,17 +444,21 @@ or before its run's mark whose row is gone) for streams whose retention removes 
 row exists, or after the mark, is left alone. Every step deletes by condition, so the next pass
 simply carries on.
 
-**Counting only.** For 24 hours after this version first runs
-(`OPENSPAN03_RETENTION_GRACE_HOURS`) retention removes nothing at all, decisions included (for that
-one day older versions' decision trimming waits too): it only counts and logs (`would remove ...`).
-`OPENSPAN03_RETENTION_DRY_RUN=true` keeps it that way for as long as it is set: nothing is deleted,
-no decision, row or file, and no run's mark moves, so the Watch view hides nothing. During a clock
-pause the same holds. During a stream's waiting period (above) removal keeps the previous setting:
-what that setting already allowed (for a stream that had 30 days and is now set to 7, what is older
-than 30 days) goes as before and moves the marks that far; what only the new value would remove is
-counted, not removed, and moves no mark. `GET /system/status` shows
-it under `storage.retention` (`dry_run`, `dry_run_setting`, `grace_until`, `paused_until`,
-`would_remove`), and the System page says it. See [upgrade.md](upgrade.md).
+**Counting only.** Three things make retention count instead of remove. What each does:
+
+| | `OPENSPAN03_RETENTION_DRY_RUN=true` | The upgrade grace (the first 24 h of 1.2.0 on a database) | A stream's waiting period (a day after a shorter setting) |
+| --- | --- | --- | --- |
+| Decisions, events, heatmaps, frames, the stream's scene notes | nothing removed | nothing removed (decisions included) | removed only as far as the previous setting allows; nothing if it was empty |
+| Scene notes older than 30 days, once summarised, with their keyframes (the memory rule, every stream, as before 1.2.0) | kept | removed as before | removed as before |
+| The low-disk safety net | runs | runs | runs |
+| Where a run's kept history starts (the Watch view) | does not move | does not move | moves only as far as the previous setting removes |
+| Logged and on the System page | `would remove ...` | `would remove ...`, and when the grace ends | `would remove ...` for the new value, and when removal starts |
+| Ends | when the setting is removed | at `grace_until` (`OPENSPAN03_RETENTION_GRACE_HOURS`) | at `retention_hold_until` (`OPENSPAN03_RETENTION_HOLD_HOURS`); setting it back ends it at once |
+
+During a clock pause (above) nothing of retention is removed either, and the memory rule waits too.
+`GET /system/status` shows it under `storage.retention` (`dry_run`, `dry_run_setting`,
+`grace_until`, `paused_until`, `would_remove`), and the System page says it. The upgrade grace
+happens once per database: see [upgrade.md](upgrade.md).
 
 **Readers of a trimmed run.** The run's status (REST and WebSocket) and `GET /runs/{id}` give
 `kept_from_ms` and `kept_from` (where its kept history starts); the Watch view does not seek before

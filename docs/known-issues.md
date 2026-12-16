@@ -162,6 +162,14 @@ about it.
   run once (a long, read-only refresh on a large install).
 - **Removal counters count a file as removed when it was already gone** (the low-disk pass, or the
   repair of a crashed pass, got there first).
+- **A stream with a retention but no data at all** (a camera that never connected), or one waiting
+  after its setting went from empty to a number, keeps every decisions month: the other streams' old
+  decisions then go row by row, which is slower (not less safe).
+- **A disk-use walk in progress delays the app's exit** until it ends or Docker stops the process.
+- **Going back across migration 0014 by `alembic downgrade` is not tested end to end**; the
+  documented and tested way back is restoring the backup `tools/deploy` takes before the upgrade.
+- **The newest-data lookup probes every run of every stream** at each pass (two index probes per
+  run); measured at 1830 runs (55 ms), not at tens of thousands.
 
 ## Not run or not proven
 
