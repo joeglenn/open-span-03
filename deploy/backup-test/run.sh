@@ -31,7 +31,7 @@ expect() { local what="$1"; shift; if "$@"; then ok "$what"; else bad "$what"; f
 sql() { "${COMPOSE[@]}" exec -T db psql -U openspan03 -d openspan03 -tA -c "$1"; }
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
-tables=(users streams uploads asks runs decisions events frames localizations memory_notes api_tokens webhooks webhook_outbox settings camera_templates)
+tables=(users streams uploads asks runs decisions events frames localizations memory_notes api_tokens webhooks webhook_outbox settings camera_templates run_trims)
 counts() { for t in "${tables[@]}"; do echo "$t $(sql "select count(*) from $t")"; done; }
 filesums() { (cd "$DATA/app" && find frames uploads -type f | sort | xargs -r sha256sum); }
 
@@ -60,6 +60,10 @@ sql "insert into frames (id, run_id, t_media_ms, wall_time, path) select md5('pa
 # must come back with its asks.
 TEMPLATE_ASKS='[{"question": "Is the shed door open?", "spec": {"kind": "bool"}}]'
 sql "insert into camera_templates (id, name, name_key, description, asks, created_at, updated_at) values ('dddddddddddddddddddddddddddddddd', 'Back garden', 'back garden', 'The lawn and the shed.', '$TEMPLATE_ASKS'::jsonb, now(), now())" >/dev/null
+# Retention (migration 0014): a run's mark and a stream's cooling-off after its setting was
+# shortened; both must come back.
+sql "insert into run_trims (run_id, trimmed_to_ms, trimmed_to_at) values ('$RUN', 1000, now() - interval '3 days')" >/dev/null
+sql "update streams set retention_days = 2, retention_held_days = 30, retention_hold_until = timestamptz '2030-01-02 03:04:05+00' where id = (select stream_id from runs where id = '$RUN')" >/dev/null
 counts > "$WORK/counts.before"
 filesums > "$WORK/files.before"
 echo "backup-test: before: $(wc -l < "$WORK/files.before") frame/upload files, $(du -sh "$DATA/app" | cut -f1) app data, db $(sql "select pg_size_pretty(pg_database_size('openspan03'))")"
@@ -165,6 +169,8 @@ echo "backup-test: restore took ${RESTORE_S}s"
 python3 "$HERE/drive.py" check "$BASE" "$STATE" || failed=1
 counts > "$WORK/counts.after"
 expect "row counts match ($(tr '\n' ' ' < "$WORK/counts.after"))" diff "$WORK/counts.before" "$WORK/counts.after"
+expect "the run's retention mark came back" test "$(sql "select trimmed_to_ms from run_trims where run_id = '$RUN'")" = 1000
+expect "the stream's cooling-off came back" test "$(sql "select retention_days || '|' || retention_held_days || '|' || to_char(retention_hold_until at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') from streams where id = (select stream_id from runs where id = '$RUN')")" = '2|30|2030-01-02 03:04:05'
 expect "the user's template came back with its name, description and ask" test "$(sql "select name || '|' || description || '|' || (asks->0->>'question') from camera_templates where id = 'dddddddddddddddddddddddddddddddd'")" = 'Back garden|The lawn and the shed.|Is the shed door open?'
 filesums > "$WORK/files.after"
 SUM_A="$(awk '/000900000001.jpg/ {print $1}' "$WORK/files.before")"
@@ -223,7 +229,9 @@ fi
 counts > "$WORK/counts.old"
 # The archive is from before camera templates existed (revision 0011): the table is rebuilt empty.
 expect "the old archive has no camera templates table rows: the migrated table is empty" test "$(sql 'select count(*) from camera_templates')" = 0
-expect "row counts after the forced restore of the old archive match, camera templates aside" diff <(grep -v '^camera_templates ' "$WORK/counts.before") <(grep -v '^camera_templates ' "$WORK/counts.old")
+expect "the old archive has no retention marks: the migrated table is empty" test "$(sql 'select count(*) from run_trims')" = 0
+expect "the old archive's streams have no cooling-off" test "$(sql 'select count(*) from streams where retention_hold_until is not null or retention_held_days is not null')" = 0
+expect "row counts after the forced restore of the old archive match, camera templates and retention marks aside" diff <(grep -v -e '^camera_templates ' -e '^run_trims ' "$WORK/counts.before") <(grep -v -e '^camera_templates ' -e '^run_trims ' "$WORK/counts.old")
 
 # ---- an archive of release 1.0.3 (revision 0012, the revision just before camera templates), restored
 # over an install that has a template of its own: it is migrated 0012 -> 0013, the table is empty
@@ -242,6 +250,7 @@ sql "insert into camera_templates (id, name, name_key, description, asks, create
 grep -h 'migrating\|archive revision' "$WORK/old12.log" | sed 's/^/backup-test:   /'
 expect "the 0012 archive was migrated forward to head ($HEAD_REV)" test "$(sql 'select version_num from alembic_version')" = "$HEAD_REV"
 expect "the migrated install has the camera_templates table, empty" test "$(sql 'select count(*) from camera_templates')" = 0
+expect "the migrated install has the run_trims table, empty" test "$(sql 'select count(*) from run_trims')" = 0
 expect "the app serves after the 0012 restore" curl -fsS "$BASE/readyz" -o /dev/null
 python3 "$HERE/drive.py" check "$BASE" "$STATE" >/dev/null 2>&1 || true
 expect "login works after it" curl -fsS -o /dev/null -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' -d '{"password": "correct horse battery"}'
