@@ -1,6 +1,6 @@
 [project]
 name = "openspan03-perception"
-version = "1.1.1"
+version = "1.1.2"
 description = "Open-Span-03 perception service: text-conditioned heatmaps and image/text embeddings (TIPSv2). Unofficial: not affiliated with Respan, the maker of Span-03."
 license = "Apache-2.0"
 # Python 3.11 syntax on purpose: the service must run from an existing ROCm Python 3.11.
