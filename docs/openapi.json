@@ -5074,7 +5074,7 @@
           },
           "cooling_off_hours": {
             "default": 24.0,
-            "description": "How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).",
+            "description": "How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_HOLD_HOURS; 0: at once, no undo window).",
             "title": "Cooling Off Hours",
             "type": "number"
           },
@@ -5087,6 +5087,12 @@
             "description": "OPENSPAN03_RETENTION_DRY_RUN is on: removal only ever counts.",
             "title": "Dry Run Setting",
             "type": "boolean"
+          },
+          "failures": {
+            "default": 0,
+            "description": "Streams whose retention failed in a pass since the start (the others went on).",
+            "title": "Failures",
+            "type": "integer"
           },
           "grace_until": {
             "anyOf": [
@@ -5120,6 +5126,18 @@
               }
             ],
             "title": "Last At"
+          },
+          "last_failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest failure: stream and error.",
+            "title": "Last Failure"
           },
           "passes": {
             "title": "Passes",
@@ -8450,7 +8468,7 @@
     "description": "Open-Span-03 is an unofficial, independent open-source project. It is not affiliated with Respan, the maker of Span-03, and contains none of its code or models.",
     "summary": "Watch a video stream and answer plain-English questions about it continuously.",
     "title": "Open-Span-03",
-    "version": "1.1.3"
+    "version": "1.2.0"
   },
   "openapi": "3.1.0",
   "paths": {

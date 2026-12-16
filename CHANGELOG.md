@@ -3,6 +3,28 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0]
+
+### Upgrade notes (read first)
+
+**Read this before upgrading if any stream has "Keep history for (days)" set.** Such streams will, 24 hours after the upgrade, start losing the old events, pictures, boxes, heatmaps and frames they have kept until now (before, only their old decisions and the frames of ended runs went). For those 24 hours nothing at all is removed: the log says what would go (`retention: stream S: would remove ...`) and the System page shows it under disk use. To keep everything, clear or raise the setting on each such camera before upgrading, or set `OPENSPAN03_RETENTION_DRY_RUN=true`, which removes nothing at all, decisions included, and only reports. This release has a database migration (`0014`: one new table, two columns on `streams`, one index on `events`); `tools/deploy` takes its usual backup first. See [docs/upgrade.md](docs/upgrade.md#retention-now-covers-live-runs-120-read-this-first).
+
+### Added
+
+- "Keep history for N days" now also removes old events with their pictures, boxes and heatmaps, scene notes, and frames, also on streams that never stop. Always kept: the last N days (counted back from the stream's newest data, so a camera that was off keeps its last N days), events still going on, each question's latest change, and alerts nobody has acknowledged. Old history goes in small batches every few minutes, never in one go.
+- Before a shorter setting removes anything, the app asks for a second step that names the date before which history goes; after saving there is a one-day wait (`OPENSPAN03_RETENTION_HOLD_HOURS`), and setting it back in that day cancels it.
+- Disk use per stream on the System page: frames on disk, an estimate of the database share, growth per day over the last 24 hours, oldest data kept, the retention setting, and the totals with free disk. A camera that keeps everything says about how much it adds a day.
+- The setting is on the camera form and on the live page's stream settings.
+
+### Changed
+
+- With `OPENSPAN03_RETENTION_DRY_RUN=true` retention removes nothing at all, not even old decisions.
+- Every database connection uses UTC.
+
+### Fixed
+
+- The Watch view no longer offers moments of a run that retention has removed; it opens a link to such a moment where the kept history starts and says so.
+
 ## [1.1.3]
 
 ### Changed

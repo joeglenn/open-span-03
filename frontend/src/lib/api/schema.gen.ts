@@ -3467,7 +3467,7 @@ export interface components {
             backlog: boolean;
             /**
              * Cooling Off Hours
-             * @description How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_GRACE_HOURS; 0: at once).
+             * @description How long a shortened `retention_days` (or one set where it was empty) only counts before removal starts (OPENSPAN03_RETENTION_HOLD_HOURS; 0: at once, no undo window).
              * @default 24
              */
             cooling_off_hours: number;
@@ -3479,6 +3479,12 @@ export interface components {
              * @default false
              */
             dry_run_setting: boolean;
+            /**
+             * Failures
+             * @description Streams whose retention failed in a pass since the start (the others went on).
+             * @default 0
+             */
+            failures: number;
             /** Grace Until */
             grace_until?: string | null;
             /**
@@ -3488,6 +3494,11 @@ export interface components {
             last?: string[];
             /** Last At */
             last_at?: string | null;
+            /**
+             * Last Failure
+             * @description The newest failure: stream and error.
+             */
+            last_failure?: string | null;
             /** Passes */
             passes: number;
             /**

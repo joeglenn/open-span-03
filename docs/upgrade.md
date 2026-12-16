@@ -41,7 +41,7 @@ and tracks, upgraded to head, and read back through the app's repositories. A re
 later is upgraded through by the same test without an edit; give it a seed when it changes
 the shape of stored data.
 
-## Retention now covers live runs (next release): read this first
+## Retention now covers live runs (1.2.0): read this first
 
 **If any stream has "Keep history for (days)" (`retention_days`) set, this release starts removing
 its old events, heatmaps and boxes (localizations), kept event and note pictures, and (when the

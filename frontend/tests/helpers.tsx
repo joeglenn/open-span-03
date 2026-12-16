@@ -36,7 +36,7 @@ export function mockApi(route: Route) {
 
 export const ME = { id: "u1", username: "admin", via: "session" as const };
 export const STATUS = {
-  version: "1.1.3",
+  version: "1.2.0",
   endpoints: [
     { name: "fast" as const, configured: true, state: "ready" as const },
     { name: "deep" as const, configured: true, state: "unknown" as const },
