@@ -3481,7 +3481,7 @@ export interface components {
             dry_run_setting: boolean;
             /**
              * Failures
-             * @description Streams whose retention failed in a pass since the start (the others went on).
+             * @description Streams whose retention failed in the last pass (the others went on); 0 after a clean pass.
              * @default 0
              */
             failures: number;
@@ -3496,9 +3496,14 @@ export interface components {
             last_at?: string | null;
             /**
              * Last Failure
-             * @description The newest failure: stream and error.
+             * @description The newest failure since the start: stream and error (kept after it).
              */
             last_failure?: string | null;
+            /**
+             * Last Failure At
+             * @description When the newest failure happened.
+             */
+            last_failure_at?: string | null;
             /** Passes */
             passes: number;
             /**

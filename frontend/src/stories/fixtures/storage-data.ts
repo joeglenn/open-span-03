@@ -88,6 +88,7 @@ export const RETENTION_PASSES = {
   last: [],
   failures: 0,
   last_failure: null as string | null,
+  last_failure_at: null as string | null,
 };
 export const RETENTION_GRACE = {
   ...RETENTION_PASSES,
