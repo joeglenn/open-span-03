@@ -503,6 +503,25 @@ directory went from 1.63 GB to 1.09 GB; the database stayed at 908 MB (its free 
 new rows, [known-issues.md](known-issues.md#storage-and-retention)). Stream C's rows and the
 listing of its frame directory (names, sizes, times) had the same checksums before and after.
 
+A second check after the review fixes, on the same kind of data: five live cameras of four days
+(A keeps 3 days, B 1 day, C everything, D was just set to 1 day from "keep everything" and is in
+its cooling-off, F keeps 1 day and is cleared in the middle of the first pass) and a scheduled
+camera E with 365 ended one-hour runs (one a day) that keeps 7 days; 2 CPUs for PostgreSQL, 2 for
+the job. Catching up took 44 passes back to back (21 minutes); a pass sent at most 704 statements
+(384 deletes, 250 of them the decisions' 200-row batches) and took at most 58 s, of which about 18 s
+was the cooling-off count of D (since fixed: 0.1 s). A caught-up pass then took 0.4 to 0.9 s (29 to
+36 statements), however many old runs E has. Removed: A 10112 events, 30466 heatmap rows, 8355
+kept frames; B 29869, 89999, 24685; E 148725 events, 447966 heatmap rows, 122922 frame rows and
+447974 decisions of its old runs; F 20000 events and 1000 heatmap rows, then nothing (its setting
+was cleared mid-pass). C and D: rows and frame listing with the same checksums before and after. A's
+alert nobody acknowledged (four days old) stayed with its picture; the acknowledged one went. A
+query of another stream's newest decisions every 0.2 s answered in 1.4 ms (median), 12.7 ms at most.
+The frame directory went from 2.72 GB to 2.18 GB, the database from 1.82 GB to 1.74 GB after
+`VACUUM` (mostly the decisions' partitions). The disk-use figures, counted afresh: A about 199 MB
+of database and 406 MB of frames, B 67 MB and 136 MB, C 267 MB and 545 MB (1.2 s for the first
+count, 0.4 s for the next refresh). C's database figure was 208 MB before: its rows did not change,
+the column statistics did (`VACUUM ANALYZE`), which is the size of the "about".
+
 ## Storage and database limits
 
 ### Database limits
