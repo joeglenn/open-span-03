@@ -84,7 +84,13 @@ def test_run_ended_ignores_a_restart_for_changed_asks() -> None:
 @pytest.mark.parametrize("code", ["deep_endpoint_slow", "disk_full", "a_code_a_newer_server_adds"])
 def test_stream_block_passes_any_reason_code_and_its_sentence_through(code: str) -> None:
     """The client keeps no table of codes: a code it has never heard of arrives as the server sent it."""
-    status = {"state": "degraded", "reason_code": code, "detail": "A sentence.", "healthy": False, "notes": []}
+    status = {
+        "state": "degraded",
+        "reason_code": code,
+        "detail": "A sentence.",
+        "healthy": False,
+        "notes": [],
+    }
     block = shape.stream_block(status)
     assert block["reason_code"] == code
     assert block["detail"] == "A sentence."
