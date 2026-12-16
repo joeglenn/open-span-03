@@ -125,6 +125,22 @@ export function retentionCell(days: number | null | undefined, holdUntil?: strin
 /** One sentence about the retention passes (removals since start, or a dry period). */
 export function retentionPassLine(pass: RetentionPass | null | undefined): string | null {
   if (!pass) return null;
+  const line = passLine(pass);
+  const failed = failureLine(pass);
+  if (!failed) return line;
+  return line ? `${line} ${failed}` : failed;
+}
+
+/** The last pass's failures (in every mode: counting only, paused or removing). */
+export function failureLine(pass: RetentionPass): string | null {
+  if (pass.failures <= 0) return null;
+  const n = String(pass.failures);
+  const when = pass.last_failure_at ? ` (${formatDateTime(pass.last_failure_at)})` : "";
+  const what = pass.last_failure ? `: ${pass.last_failure}${when}` : "";
+  return `Retention failed for ${n} stream${pass.failures === 1 ? "" : "s"} in the last pass (the others went on)${what}. The log says more.`;
+}
+
+function passLine(pass: RetentionPass): string | null {
   if (pass.dry_run) {
     // The dry-run setting has no end; the grace period after the upgrade has one.
     const until = !pass.dry_run_setting && pass.grace_until ? ` until ${formatDateTime(pass.grace_until)}` : "";
@@ -135,11 +151,10 @@ export function retentionPassLine(pass: RetentionPass | null | undefined): strin
   if (pass.paused_until) {
     return `Retention is paused until ${formatDateTime(pass.paused_until)}: the clock jumped forward, and nothing is removed until it has run steadily for a day.`;
   }
-  const failed = pass.failures > 0 ? ` Retention failed for a stream ${String(pass.failures)} time${pass.failures === 1 ? "" : "s"} since the app started (the other streams went on); the log says why.` : "";
   const removed = Object.entries(pass.removed).filter(([, n]) => n > 0);
-  if (!removed.length) return pass.passes > 0 ? `Retention has had nothing to remove since the app started.${failed}` : null;
+  if (!removed.length) return pass.passes > 0 ? "Retention has had nothing to remove since the app started." : null;
   const backlog = pass.backlog ? " Older history is still being removed, a batch at a time." : "";
-  return `Removed by retention since the app started: ${removed.map(([k, n]) => `${String(n)} ${k}`).join(", ")}.${backlog}${failed}`;
+  return `Removed by retention since the app started: ${removed.map(([k, n]) => `${String(n)} ${k}`).join(", ")}.${backlog}`;
 }
 
 /** The note on the Watch view when the run's beginning was removed by retention. */

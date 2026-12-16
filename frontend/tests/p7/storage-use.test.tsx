@@ -97,10 +97,16 @@ describe("the confirmation and the cooling-off in words", () => {
     expect(retentionPassLine({ ...RETENTION_GRACE, dry_run_setting: true })).toMatch(/^Retention only reports for now: it would remove/);
     expect(retentionPassLine({ ...RETENTION_PASSES, paused_until: "2026-12-11T12:00:00Z" })).toMatch(/^Retention is paused until .+: the clock jumped forward/);
   });
-  it("a stream whose retention failed is said, without hiding what was removed", () => {
-    expect(retentionPassLine({ ...RETENTION_PASSES, failures: 2, last_failure: "stream s-yard: OperationalError" })).toMatch(
-      /^Removed by retention since the app started: .+\. Retention failed for a stream 2 times since the app started \(the other streams went on\); the log says why\.$/,
-    );
+  it("a stream whose retention failed in the last pass is said in every mode", () => {
+    const failed = { failures: 2, last_failure: "stream s-yard: OperationalError", last_failure_at: "2026-12-10T07:55:00Z" };
+    const sentence = /Retention failed for 2 streams in the last pass \(the others went on\): stream s-yard: OperationalError \(.+\)\. The log says more\.$/;
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...failed })).toMatch(/^Removed by retention since the app started: .+\. Retention failed/);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...failed })).toMatch(sentence);
+    expect(retentionPassLine({ ...RETENTION_GRACE, ...failed })).toMatch(/^Retention only reports for now until .+\. Nothing is removed yet\. Retention failed/);
+    expect(retentionPassLine({ ...RETENTION_GRACE, ...failed })).toMatch(sentence);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...failed, paused_until: "2026-12-11T12:00:00Z" })).toMatch(sentence);
+    // a clean pass since: the count is 0, nothing is said
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...failed, failures: 0 })).not.toMatch(/failed/);
   });
 });
 
