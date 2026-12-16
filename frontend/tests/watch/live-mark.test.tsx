@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { WatchApiContext } from "@/features/watch/api-context";
 import { createMockWatchApi } from "@/features/watch/api/mock/mockWatchApi";
 import type { RunSocketHandlers } from "@/features/watch/api/WatchApi";
-import type { StreamStatus } from "@/features/watch/api/types";
 import { WatchView } from "@/features/watch/WatchView";
 import { FAKE_STATUS } from "@/stories/fixtures/fakeApi";
 
@@ -19,10 +18,10 @@ describe("the live retention mark", () => {
     const api = createMockWatchApi({ latencyMs: 0, renderFrames: false });
     const [stream] = await api.listStreams();
     if (!stream) throw new Error("no stream");
-    let handlers: RunSocketHandlers | null = null;
+    const box: { handlers: RunSocketHandlers | null } = { handlers: null };
     const connect = api.connectRun.bind(api);
     api.connectRun = (runId, since, h) => {
-      handlers = h;
+      box.handlers = h;
       return connect(runId, since, h);
     };
     const loaded = await api.getStatus(stream.id);
@@ -39,10 +38,11 @@ describe("the live retention mark", () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
     });
-    if (!handlers) throw new Error("no socket");
+    const handlers = box.handlers;
+    if (handlers === null) throw new Error("no socket");
     const send = (mark: number, at: string) => {
       act(() => {
-        (handlers as RunSocketHandlers).onMessage({ type: "status", ...(loaded as StreamStatus), kept_from_ms: mark, kept_from: at });
+        handlers.onMessage({ type: "status", ...loaded, kept_from_ms: mark, kept_from: at });
       });
     };
     send(1_000, "2026-12-03T08:00:00Z");

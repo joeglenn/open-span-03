@@ -235,7 +235,7 @@ function WatchLoaded({
   // Retention removed this run's beginning: nothing before it can be shown, so the playhead stops there.
   // The live mark (WebSocket status messages of this run) moves every retention pass; marks only
   // move forward, so the later of the loaded one and the live one.
-  const socketStatus = store.status && store.status.run_id === status.run_id ? store.status : null;
+  const socketStatus = store.status?.run_id === status.run_id ? store.status : null;
   const liveKept = socketStatus?.kept_from_ms ?? null;
   const keptFromMs = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? liveKept : (status.kept_from_ms ?? null);
   const keptFrom = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? (socketStatus?.kept_from ?? null) : (status.kept_from ?? null);
