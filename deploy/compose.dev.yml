@@ -117,6 +117,9 @@ services:
       # generated truth clip, over the portable readout route (no model).
       OPENSPAN03_FAST_URL: http://e2e-fast:8000
       OPENSPAN03_READOUT_ROUTE: openai-logprobs
+      # The disk-use figures refresh every 15 s here (30 minutes by default), so the System page
+      # test sees a stream made during the run (e2e/retention.spec.ts).
+      OPENSPAN03_STORAGE_USAGE_INTERVAL_S: "15"
     depends_on:
       e2e-db:
         condition: service_healthy

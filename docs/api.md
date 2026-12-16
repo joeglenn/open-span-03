@@ -993,7 +993,7 @@ the disk is full); `full` (frames are being skipped: every running stream then c
 `disk_full`); `unknown` before the first reading. The frame retention passes (by age, and the
 emergency pass) are explained in [operations.md](operations.md#disk-space).
 `storage.usage` is the disk use per stream ([operations.md](operations.md#disk-use-per-stream)): worked out
-in the background a minute after the start and then every 30 minutes, so the figures are as of `as_of`
+in the background a minute after the start and then every 30 minutes (`OPENSPAN03_STORAGE_USAGE_INTERVAL_S`), so the figures are as of `as_of`
 (null before the first refresh); `database_bytes` per stream is an estimate (rows times the table's
 average row size); `per_day_bytes` is what the stream added over the last 24 hours (from an hour of
 history on, scaled to a day; null before); streams are listed largest first, at most 1000.

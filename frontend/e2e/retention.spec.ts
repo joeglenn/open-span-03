@@ -125,18 +125,25 @@ test("the Watch view's history setting: keeping everything is a note, not a mark
 });
 
 test("the System page lists the streams by disk use once the figures are worked out", async ({ page }) => {
-  test.skip(!TRUTH_CLIP, "needs the real API of ./x e2e or ./x e2e-stack");
+  test.skip(!TRUTH_CLIP || !streamId, "needs the real API of ./x e2e and the stream of the first test");
   test.setTimeout(180_000);
   await signIn(page);
-  // The figures are worked out in the background a minute after the start, then every 30 minutes:
-  // the streams of the smoke tests are in them, the one made above is not yet (it comes with the
-  // next refresh). The panel shows what the API holds.
+  // The figures are worked out in the background (a minute after the start, then every
+  // OPENSPAN03_STORAGE_USAGE_INTERVAL_S: 15 s on the ./x e2e stack, 30 minutes by default). A stream
+  // is in them from the first refresh after it was created, so wait for a refresh newer than the
+  // stream of the first test, whenever the stack started: the first refresh can come before any
+  // test has made a stream (seen in CI: figures of 14:33:13 with no stream, the first upload at
+  // 14:33:15, and the next refresh 30 minutes later).
+  const created = Date.parse((await api<{ created_at: string }>(page, `/streams/${encodeURIComponent(streamId)}`)).created_at);
   await expect
-    .poll(async () => (await api<{ storage: Storage }>(page, "/system/status")).storage.usage?.streams.length ?? 0, {
-      timeout: 120_000,
-      intervals: [2000, 5000],
-    })
-    .toBeGreaterThan(0);
+    .poll(
+      async () => {
+        const usage = (await api<{ storage: Storage }>(page, "/system/status")).storage.usage;
+        return usage !== null && Date.parse(usage.as_of) > created && usage.streams.some((s) => s.stream_id === streamId);
+      },
+      { timeout: 120_000, intervals: [2000, 5000] },
+    )
+    .toBe(true);
   const storage = (await api<{ storage: Storage }>(page, "/system/status")).storage;
   const first = storage.usage?.streams[0];
   console.log(`retention e2e: figures ${JSON.stringify({ as_of: storage.usage?.as_of, first })}`);

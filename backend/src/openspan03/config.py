@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     disk_pass_max_gb: float = Field(default=10.0, gt=0)
     disk_check_s: float = Field(default=30.0, gt=0)  # between looks at the disk
     disk_age_pass_s: float = Field(default=3600.0, gt=0)  # between passes of each stream's retention_days
+    # Between refreshes of the disk-use figures per stream (System page; the first one comes a
+    # minute after the start). A refresh walks the frame directory and counts new rows.
+    storage_usage_interval_s: float = Field(default=1800.0, ge=10)
     # Retention on live runs (docs/operations.md, "Retention"): for this many hours after this
     # version first runs, the new kinds of removal (events, localizations, kept frames and scene
     # notes of a stream's `retention_days`) only log what they would remove; 0: no grace.

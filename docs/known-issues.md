@@ -148,6 +148,10 @@ about it.
 - **The clock-jump check is loose with a long maintenance interval**: it allows three intervals
   plus an hour, so with `OPENSPAN03_MEMORY_MAINTENANCE_INTERVAL_S` set to hours a jump of a day can
   pass unseen; the newest-data rule still keeps N days of the stream's own data.
+- **A stream created after the last refresh of the disk-use figures is missing from the panel** until
+  the next refresh (up to 30 minutes, `OPENSPAN03_STORAGE_USAGE_INTERVAL_S`), and nothing says so; when
+  no stream existed at that refresh (a refresh a minute after a fresh start, before the first stream),
+  the panel says "No streams yet." although there are streams.
 - **A crash right after a retention pass loses that pass's subtraction from the disk-use
   figures**: the counts stay overstated for those runs (cosmetic).
 - **A resumed run is briefly treated as ended** in the database (until its first write after the

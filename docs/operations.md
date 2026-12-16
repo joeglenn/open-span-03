@@ -490,7 +490,9 @@ the table's measured average row size, from the table sizes PostgreSQL keeps), t
 over the last 24 hours of that stream (less for a stream younger than a day, from one hour on;
 `null` before), the oldest data kept and its retention; and the totals with the free space of the
 frame volume. The figures are worked out in the background one minute after the start and then
-every 30 minutes (`as_of`); a request never walks the frame directory or counts a table.
+every 30 minutes (`OPENSPAN03_STORAGE_USAGE_INTERVAL_S`; `as_of`); a request never walks the frame
+directory or counts a table. A stream created after a refresh is not in the figures until the next
+one ([known-issues.md](known-issues.md#storage-and-retention)).
 
 What a refresh costs: one walk of the frame directory (a stat per file, in a thread of its own so
 frame writes never wait for it), and per run an index count of the rows added since the last

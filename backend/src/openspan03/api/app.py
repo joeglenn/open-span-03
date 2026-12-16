@@ -495,7 +495,14 @@ def _start_storage(app: FastAPI, stack: contextlib.AsyncExitStack, disk: DiskFra
                 out[s.run_id] = head
         return out
 
-    usage = StorageUsage(retention_repo, state.work_store, state.clock, files=disk, heads=heads)
+    usage = StorageUsage(
+        retention_repo,
+        state.work_store,
+        state.clock,
+        files=disk,
+        heads=heads,
+        interval_s=settings.storage_usage_interval_s,
+    )
     state.storage_usage = usage
     _connect_usage(state)
     stack.push_async_callback(_cancel, asyncio.create_task(usage.run(), name="openspan03-storage-usage"))
