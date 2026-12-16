@@ -8,9 +8,9 @@ and, in a small separate section, the [demo clips](demos.md), which are somethin
 ready-made clip on the server).
 
 The built-in questions are **suggestions**. They are written to the wording that works with the fast
-model (one concrete, visible thing per question, nothing about who a person is), two of them were run once on a real clip
-(below), and **no accuracy is claimed for them**: none of the four sets
-was measured on footage from that kind of camera. Look at the answers on your own camera before you
+model (one concrete, visible thing per question, nothing about who a person is), each set was run once on real
+footage (below), and **no accuracy is claimed for them**: none of the four sets
+was measured on footage from that kind of camera, only tried on one or two clips. Look at the answers on your own camera before you
 rely on one.
 
 ![The Templates page: the heading, a line about what a template is, the Camera templates section and the first two built-in templates, Front door / entrance and Driveway / parking, each with its questions and the buttons Use this template, Add to a stream and Duplicate to edit](img/templates.webp)
@@ -33,18 +33,17 @@ unless you tick it** when you use the template.
 | Is a person at the door? | yes/no, 2 x/s | person | alert suggested: when yes, after 2 s, at most every 2 minutes |
 | How many people are in view? | count, 0 to 10 and more | person | |
 | Is a package on the ground near the door? | yes/no | package | |
-| Is the door open? | yes/no | none | |
 
 ### Driveway / parking
 
-*A camera over a driveway, a parking space or a small car park.*
+*A camera over a driveway, a parking space or a small car park.* These questions count every vehicle in the camera's view, including a street or car park in the background, so they suit a camera that sees only your own driveway.
 
 | Ask | Kind | Target | Notes |
 |---|---|---|---|
 | Is a car in the driveway? | yes/no | car | |
 | How many vehicles are in view? | count, 0 to 10 and more | vehicle | |
 | Is a person in view? | yes/no, 2 x/s | person | alert suggested: when yes, after 2 s, at most every 2 minutes |
-| Is a vehicle moving? | window ask: the last 4 s of frames, 0.5 x/s | vehicle | judged over several frames, not one; see "Not measured" |
+| Is a vehicle driving? | window ask: the last 4 s of frames, 0.5 x/s | vehicle | judged over several frames, not one; a parked vehicle is not driving; see "What was tried" |
 
 ### Yard / wildlife feeder
 
@@ -65,8 +64,6 @@ unless you tick it** when you use the template.
 |---|---|---|---|
 | How many people are in view? | count, 0 to 10 and more | person | |
 | Is anyone at the counter or desk? | yes/no | person | |
-| Are the lights on? | yes/no | none | |
-| Is the entrance door open? | yes/no | none | |
 
 The sets are in `backend/src/openspan03/services/camera_templates.py`; every spec goes through the
 domain `AskSpec`, so a built-in ask is exactly as runnable as one you typed.
@@ -82,7 +79,7 @@ label**, so no answer is called right or wrong here, and no accuracy is claimed.
 - **Front door, answers of the model.** *Is a person at the door?* answered no from 12 s to 60 s (0.99 up to 54 s,
   0.89 at 60 s), and yes from 66 s to the end (0.91, 0.74, 0.99, 0.96). *How many people are in view?*
   answered 0 from 6 s to 54 s and 1 from 60 s. *Is a package on the ground near the door?* answered no at every
-  sampled second. *Is the door open?* answered no at every sampled second except 6 s, where it gave no clear answer.
+  sampled second. *Is the door open?* (a 1.1.0 ask, removed since, see below) answered no at every sampled second except 6 s, where it gave no clear answer.
 - **Yard, answers of the model.** *Is an animal in view?* answered yes at 6 to 12 s and 18 to 30 s, no at 3, 15 and
   39 s, and gave no clear answer at 33 and 36 s. *Which animal is in view?* answered deer at 6, 9, 18, 21, 27, 30 and
   36 s, none at 3, 15 and 39 s, and gave no clear answer at 12 s (0.47), 24 s (0.33) and 33 s (0.51). *How many
@@ -96,9 +93,20 @@ label**, so no answer is called right or wrong here, and no accuracy is claimed.
   this trial (version 1.1.0) it stayed 0 to the end because of a fault in the app, fixed in 1.1.2
   ([benchmarks/template-trial.md](benchmarks/template-trial.md)).
 
-No ask was reworded because of this. What was **not** tried: there was no real footage of a driveway or a shop
-interior, so those two sets were not run at all; no alert was ticked, so none was seen to fire; the stack had the
-asks without checking them against labels, and one clip of each kind says little about any other camera.
+**The other two sets, and what changed.** The Driveway / parking and Shop or office interior sets were run once on two open
+surveillance clips each (MEVA, CC BY 4.0; a campus pad and road, and a lobby with a counter), and the answers were compared with a
+timeline written by eye before the runs: [benchmarks/template-trial-more.md](benchmarks/template-trial-more.md) has the clips, the
+timeline, the tables and the reading of each ask. In short: "Is a person in view?" and "Is anyone at the counter or desk?" agreed
+with the timeline at nearly every sample; the vehicle count counted every vehicle in the picture, including the full car park
+behind the pad (hence the sentence under Driveway / parking above); the people count agreed where it answered and abstained
+at times; the first "Is a vehicle moving?" said yes almost all the time, so it was replaced by "Is a vehicle driving?", which
+told a driving vehicle from a parked one on both clips (with more abstentions where only tiny far cars moved). **Removed because they did not work**:
+"Are the lights on?" (yes in an unlit room) and "Is the entrance door open?" (yes with the doors shut) from Shop or office interior, and
+"Is the door open?" from Front door / entrance. You can still write such asks yourself, but on these clips they did not work. The Shop set
+has two asks because the two replacements tried did not show they add anything. The page for the first trial shows the sets as they were in 1.1.0.
+
+What was **not** tried: no alert was ticked, so none was seen to fire; the answers were compared with a timeline made by eye (not a
+label set); one run of each set per clip, and a second run of the same set gives different readings; the clips are not a home driveway or a shop till.
 
 ## Using a template
 
@@ -185,8 +193,8 @@ templates and use one on a new link or an existing stream ([mcp.md](mcp.md)); th
 
 ## Not measured, not covered
 
-- No built-in set was measured on footage from its kind of camera, and two were never run on real
-  pictures (above). The window ask of the driveway set, "Is a vehicle moving?", has no measurement behind
-  it: the benchmark has no window asks.
+- No built-in set was measured on footage from its kind of camera: each was run once on one or two clips (above), and
+  nothing here is an accuracy. The window ask of the driveway set, "Is a vehicle driving?", was tried on two
+  clips only; the benchmark has no window asks.
 - No export or import of templates as a file.
 - No per-user templates, and no sharing between installs.

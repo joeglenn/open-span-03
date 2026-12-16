@@ -70,10 +70,11 @@ about it.
 
 ## Camera templates
 
-- **The built-in questions are suggestions, not measured.** Front door / entrance and Yard / wildlife feeder were run
-  once each on a demo clip, without labels ([benchmarks/template-trial.md](benchmarks/template-trial.md)); no accuracy
-  is claimed for any of the four sets. Driveway / parking and Shop or office interior were never run on real pictures:
-  there was no footage. The window ask of the driveway set ("Is a vehicle moving?") has no measurement behind it.
+- **The built-in questions are suggestions, not measured.** Each of the four sets was run once on real footage, two on demo
+  clips without labels ([benchmarks/template-trial.md](benchmarks/template-trial.md)) and two on open surveillance clips against a
+  timeline made by eye ([benchmarks/template-trial-more.md](benchmarks/template-trial-more.md)); no accuracy is claimed for any of
+  them. The Driveway questions count every vehicle in view, background included, and the window ask "Is a vehicle driving?" was
+  tried on two clips only.
 - **No export or import of templates.** A template lives in one install's database; there is no file
   to move it to another install (the backup carries it with everything else).
 - **The MCP tools list and use templates, but do not make, change or delete them.** `list_camera_templates` and

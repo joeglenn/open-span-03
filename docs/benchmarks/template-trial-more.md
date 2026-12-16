@@ -342,7 +342,7 @@ a few seconds (driveway-2: state 3, 4 at 24 s, 5 at 26 s, 6 at 62 s, 8 at 66 s; 
 reading "yes" at 42 s, state "on" at 44 s; shop-2 door: reading "yes" at 96 s, state "on" at 96 s). So the lag was seen once in four clips and
 only in the one ask whose readings fell to abstention and low-confidence zeros after a change.
 
-## Rewording proposals (not applied; the built-in templates are unchanged)
+## Rewording proposals (made when this page was first written; what was applied is in the next section)
 
 These are extra runs on the same clips, each ask alone on its own stream, with the template's own ask spec and only the probe
 (the question sent to the model) and the shown question changed. One run each. Logs:
@@ -359,6 +359,162 @@ difference from the template's run could be partly the lighter load; that was no
 So one rewording helps (the moving ask: say "driving" and say that a parked vehicle is not), and the two others do not. The door ask and the lights ask
 need something other than a different sentence; this trial does not show what.
 
+## What changed in the built-in templates after this trial
+
+The owner read the findings above and decided the following; the text of the templates changed to match, and the sets
+were run again as they are now (the logs are `data/template-trial-*-final.json`). The first trial's page
+([template-trial.md](template-trial.md)) and logs describe the sets **as they were in 1.1.0**, including the Front door
+question "Is the door open?", which has since been removed; they were left as they were.
+
+- **Driveway / parking:** "Is a vehicle moving?" became **"Is a vehicle driving?"**, with the probe sentence tried above ("Looking at
+  these frames from the last 4 s, is any vehicle driving, with its position changing from frame to frame? A parked vehicle is not
+  driving."). The question shown in the app and the sentence sent to the model are two separate fields, so the tested sentence is used
+  word for word. The template's description now says that these questions count every vehicle in view, including a street or car park in
+  the background, so they suit a camera that sees only your own driveway (the first part of this page shows why).
+- **Shop or office interior:** "Are the lights on?" and "Is the entrance door open?" were removed. Two asks are left (people count, anyone at
+  the counter or desk).
+- **Front door / entrance:** "Is the door open?" was removed (three asks left: person at the door, people count, package).
+- Users can still write such asks for their own templates or streams; they did not work in this trial (lights: "yes" in an unlit room at every reading;
+  door: "yes" with the doors shut, and many abstentions).
+- Template ids are unchanged. A stream made from a template holds its own copy of each ask, so streams made earlier keep the asks they have.
+
+### The final sets, run again on the same clips
+
+One run per clip, on 2026-12-16, the same method as above, the template applied with the final wording, so all four asks of the Driveway
+set ran together on the stream (the earlier "driving" run had the ask alone on its stream). The tables are the unedited output of
+`summarize.py` on the logs [driveway-1](data/template-trial-driveway-1-final.json), [driveway-2](data/template-trial-driveway-2-final.json),
+[shop-1](data/template-trial-shop-1-final.json), [shop-2](data/template-trial-shop-2-final.json).
+
+**Is a vehicle driving?**, the same samples and the same timeline as "Is a vehicle moving?" above:
+
+| Clip | First-version timeline: agreed / disagreed / abstained (not counted) | After the second look | The same ask run alone, first version / second look |
+|---|---|---|---|
+| driveway-1 | 11 / 2 / 0 (1) | 8 / 5 / 0 (1) | 11 / 2 / 0 (1) and 8 / 5 / 0 (1) |
+| driveway-2 | 7 / 1 / 3 | 8 / 0 / 3 | 11 / 0 / 0 and 8 / 3 / 0 |
+
+On driveway-1 the two runs give the same readings at the sampled seconds: "no" until 40 s, "yes" at 42 to 46 s (state on at 44 s) and at 88 to 106 s,
+"no" otherwise (13 "yes", 59 "no" and 1 abstention in all, one of the "yes" at 12 s); it says "no" at 40 and 50 s, while the van comes in and stops. On driveway-2 it said "yes" 4 to 26 s, "no" 32 to 52 s (the only vehicles
+are parked), "yes" 56 to 82 s, as before; with the other three asks on the stream it abstained more where only tiny far cars move (30 s, 100 s, 110 s: "no clear answer"
+at 12 of the 18 readings between 84 and 118 s, 15 of 58 in all) and said "yes" at 90 s. So the ask still separates a driving vehicle from a parked one on both clips, and it is kept;
+the one difference from the run alone is more abstentions, not more wrong answers.
+
+The other Driveway asks read as before: "Is a car in the driveway?" on driveway-1 "yes" at 150 of 150 readings; "How many vehicles are in view?" "11 or more"
+at every reading on driveway-1; "Is a person in view?" 13 / 1 / 0 and 11 / 0 / 0. On driveway-2 "Is a car in the driveway?" said "yes" at 86 and abstained at 34 of 120 readings (from 84 s on: 3 of the 8 counted samples) and
+"How many vehicles are in view?" was 4 / 6 / 1 on the first-version timeline (7 / 3 / 1 after the second look), against 4 / 5 / 2 and 7 / 2 / 2 in the first run:
+**the same set gives different readings from one run to the next**, and the counts above are of single runs.
+
+**Shop or office interior (two asks)**, final-set runs:
+
+| Clip | Ask | Agreed / disagreed / abstained | First run (four asks) |
+|---|---|---|---|
+| shop-1 | How many people are in view? | 6 / 0 / 5 | 10 / 0 / 1 |
+| shop-1 | Is anyone at the counter or desk? | 11 / 0 / 0 | 11 / 0 / 0 |
+| shop-2 | How many people are in view? | 22 / 2 / 1 (the two: "1" at 25 s and 115 s, while a person was outside the glass) | 16 / 0 / 9 (after the second look) |
+| shop-2 | Is anyone at the counter or desk? | 24 / 0 / 1 | 25 / 0 / 0 |
+
+### Replacement asks for the Shop set: tried, not added
+
+Two asks that a shop camera could use were run inside the Shop set on shop-1 and shop-2 (the set had four asks then; logs
+[shop-1](data/template-trial-shop-1-candidates.json), [shop-2](data/template-trial-shop-2-candidates.json)), and compared with the timeline above
+(shop-2: "yes" at 35 to 50 s while two people are inside, "no" otherwise; a person outside the glass or in the doorway at 20, 25, 95, 115 and 125 s is not counted):
+
+| Candidate | Probe sent to the model | shop-1 | shop-2 | Added? |
+|---|---|---|---|---|
+| Is anyone in the room? (yes/no, 2 x/s, alert suggested and off unless ticked) | "Is a person in this room?" | "yes" at 240 of 240 readings (right: 8 to 14 people) | "no" until 34 s, "yes" from 35 s to the end except short "no" stretches at 110 to 112 s, 116 to 120 s and at 129 s (and one abstention); **the room was empty from 55 to 90 s** (checked again on enlarged frames at 60, 75 and 85 s) and the answer stayed "yes" (0.83 to 0.92) and the state stayed on | No: it does not go back to "no" when the room empties |
+| Is someone waiting at the counter? (yes/no) | "Is a person standing at the counter, waiting?" | "yes" at 104 of 120 readings, 16 abstentions | "no" at 130 of 130 readings | No: it agrees with the timeline, but the timeline cannot tell "waiting" from "standing at the counter", the clips never show a person waiting at an otherwise empty counter, and it repeats "Is anyone at the counter or desk?"; it adds nothing that was shown to work |
+
+So the Shop set stays with two asks. "Is someone waiting at the counter?" is the one that could be added later if the owner wants it; it was not added because nothing here shows it answers a different question from the counter ask.
+
+### Raw observation for the settled-state work (final shop-2 run, count ask)
+
+Readings of the count ask: "2" from 33 s (the two people come in at about 35 s), "0" from 53 s (the room empty), "1" at 91 to 98 s (a person in the doorway), "0" at 98 to 113 s.
+The state: 0 until 46 s (13 s after the first "2"), then 2 until 94 s (**41 s after the readings had gone to 0**), then 1 until the end of the clip (129 s), while the readings
+were 0 at 98 to 113 s and 117 to 121 s. In the first run the state also lagged (above). In both runs the readings between the two people leaving and the end contained abstentions
+and low-confidence zeros.
+
+### The final-set tables
+
+#### driveway-1 (`summarize.py ... 10 140 10`)
+
+| t (s) | Is a car in the driveway? | How many vehicles are in view? | Is a person in view? | Is a vehicle driving? |
+|---|---|---|---|---|
+| 10 | yes (0.86), state on | 11_plus (0.99), state 11_plus | yes (0.58), state on | no (0.63), state off |
+| 20 | yes (0.82), state on | 11_plus (0.99), state 11_plus | yes (0.97), state on | no (0.90), state off |
+| 30 | yes (0.86), state on | 11_plus (0.99), state 11_plus | yes (0.98), state on | no (0.82), state off |
+| 40 | yes (0.86), state on | 11_plus (0.99), state 11_plus | yes (0.98), state on | no (0.83), state off |
+| 50 | yes (0.85), state on | 11_plus (0.99), state 11_plus | yes (0.98), state on | no (0.88), state off |
+| 60 | yes (0.91), state on | 11_plus (0.99), state 11_plus | yes (0.99), state on | no (0.97), state off |
+| 70 | yes (0.93), state on | 11_plus (0.99), state 11_plus | yes (0.99), state on | no (0.98), state off |
+| 80 | yes (0.92), state on | 11_plus (0.99), state 11_plus | yes (0.99), state on | no (0.98), state off |
+| 90 | yes (0.92), state on | 11_plus (0.99), state 11_plus | yes (0.99), state on | yes (0.94), state on |
+| 100 | yes (0.83), state on | 11_plus (0.99), state 11_plus | yes (0.99), state on | yes (0.96), state on |
+| 110 | yes (0.83), state on | 11_plus (0.98), state 11_plus | yes (0.98), state on | no (0.65), state off |
+| 120 | yes (0.80), state on | 11_plus (0.98), state 11_plus | yes (0.97), state on | no (0.96), state off |
+| 130 | yes (0.88), state on | 11_plus (0.98), state 11_plus | yes (0.99), state on | no (0.94), state off |
+| 140 | yes (0.92), state on | 11_plus (0.98), state 11_plus | yes (0.99), state on | no (0.97), state off |
+
+#### driveway-2 (`summarize.py ... 10 110 10`)
+
+| t (s) | Is a car in the driveway? | How many vehicles are in view? | Is a person in view? | Is a vehicle driving? |
+|---|---|---|---|---|
+| 10 | yes (0.81), state on | 3 (0.97), state 3 | yes (0.99), state on | yes (0.98), state on |
+| 20 | yes (0.88), state on | 3 (0.95), state 3 | yes (0.99), state on | yes (0.95), state on |
+| 30 | yes (0.85), state on | 4 (0.91), state 5 | yes (0.99), state on | no clear answer (0.41), state on |
+| 40 | yes (0.91), state on | 5 (0.65), state 5 | yes (0.99), state on | no (0.96), state off |
+| 50 | yes (0.92), state on | 5 (0.66), state 5 | yes (0.99), state on | no (0.96), state off |
+| 60 | yes (0.79), state on | 5 (0.90), state 5 | yes (0.97), state on | yes (0.97), state on |
+| 70 | yes (0.75), state on | 8 (0.82), state 8 | yes (0.98), state on | yes (0.95), state on |
+| 80 | yes (0.70), state on | no clear answer (0.54), state 8 | yes (0.98), state on | yes (0.88), state on |
+| 90 | no clear answer (0.48), state on | 8 (0.67), state 8 | yes (0.99), state on | yes (0.60), state on |
+| 100 | no clear answer (0.46), state on | 8 (0.62), state 8 | yes (0.99), state on | no clear answer (0.51), state on |
+| 110 | no clear answer (0.50), state on | 8 (0.57), state 8 | yes (0.99), state on | no clear answer (0.46), state on |
+
+#### shop-1 (`summarize.py ... 10 110 10`)
+
+| t (s) | How many people are in view? | Is anyone at the counter or desk? |
+|---|---|---|
+| 10 | 11_plus (0.90), state 11_plus | yes (0.94), state on |
+| 20 | 11_plus (0.90), state 11_plus | yes (0.94), state on |
+| 30 | 11_plus (0.69), state 11_plus | yes (0.88), state on |
+| 40 | no clear answer (0.49), state 9 | yes (0.95), state on |
+| 50 | 9 (0.73), state 8 | yes (0.91), state on |
+| 60 | 8 (0.79), state 8 | yes (0.93), state on |
+| 70 | no clear answer (0.38), state 9 | yes (0.93), state on |
+| 80 | 9 (0.61), state 9 | yes (0.88), state on |
+| 90 | no clear answer (0.46), state 9 | yes (0.93), state on |
+| 100 | no clear answer (0.45), state 10 | yes (0.94), state on |
+| 110 | no clear answer (0.54), state 9 | yes (0.91), state on |
+
+#### shop-2 (`summarize.py ... 5 125 5`)
+
+| t (s) | How many people are in view? | Is anyone at the counter or desk? |
+|---|---|---|
+| 5 | 0 (1.00), state 0 | no (0.83), state off |
+| 10 | 0 (1.00), state 0 | no (0.89), state off |
+| 15 | 0 (1.00), state 0 | no (0.86), state off |
+| 20 | 0 (0.97), state 0 | no clear answer (0.60), state off |
+| 25 | 1 (0.63), state 0 | no (0.96), state off |
+| 30 | 0 (1.00), state 0 | no (0.99), state off |
+| 35 | 2 (0.67), state 0 | no (0.94), state off |
+| 40 | 2 (0.97), state 0 | no (0.92), state off |
+| 45 | 2 (0.99), state 0 | no (0.94), state off |
+| 50 | 2 (0.99), state 2 | no (0.96), state off |
+| 55 | 0 (0.99), state 2 | no (0.98), state off |
+| 60 | 0 (0.64), state 2 | no (0.97), state off |
+| 65 | no clear answer (0.54), state 2 | no (0.97), state off |
+| 70 | 0 (0.78), state 2 | no (0.97), state off |
+| 75 | 0 (0.66), state 2 | no (0.98), state off |
+| 80 | 0 (0.69), state 2 | no (0.97), state off |
+| 85 | 0 (0.85), state 2 | no (0.97), state off |
+| 90 | 0 (0.70), state 2 | no (0.97), state off |
+| 95 | 1 (0.94), state 1 | no (0.96), state off |
+| 100 | 0 (0.94), state 1 | no (0.98), state off |
+| 105 | 0 (0.94), state 1 | no (0.97), state off |
+| 110 | 0 (0.84), state 1 | no (0.97), state off |
+| 115 | 1 (0.90), state 1 | no (0.96), state off |
+| 120 | 0 (0.79), state 1 | no (0.97), state off |
+| 125 | 1 (0.96), state 1 | no (0.96), state off |
+
 ## Not tried, not shown
 
 - One run per clip, four clips of one data set, all with staged actors and a camera angle that is higher than a door camera: no figure here says
@@ -366,4 +522,4 @@ need something other than a different sentence; this trial does not show what.
 - No alert was ticked (the Driveway set suggests one for a person in view), so none was seen to fire.
 - The timeline is mine, by eye, from 5 s frames, with the changes above made after seeing the answers.
 - The cadence of each ask is the template's; answers and states were read at fixed seconds, not at every reading (the logs have every reading).
-- The wording of the questions was not changed in the templates.
+- The final sets (above) were run once each as well; the person alert of the Driveway and Front door sets was not ticked.
