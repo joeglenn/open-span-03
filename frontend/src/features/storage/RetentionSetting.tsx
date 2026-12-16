@@ -11,7 +11,7 @@ import {
   keepsLine,
   parseRetention,
   removalNotice,
-  RETENTION_HINT,
+  retentionHint,
   RETENTION_LABEL,
   shortens,
   type RemovalNotice,
@@ -147,7 +147,7 @@ export function RetentionSetting({
           }}
         />
       ) : null}
-      <p className="text-xs text-muted">{RETENTION_HINT}</p>
+      <p className="text-xs text-muted">{retentionHint(coolingOffHours)}</p>
       {note ? (
         <p className="text-xs text-text" data-testid="retention-note" aria-live="polite">
           {note}

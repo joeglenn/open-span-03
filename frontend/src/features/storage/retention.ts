@@ -14,8 +14,22 @@ export type StreamStorage = StorageUsage["streams"][number];
 export type RetentionPass = NonNullable<NonNullable<SystemStatus["storage"]>["retention"]>;
 
 export const RETENTION_LABEL = "Keep history for (days)";
-export const RETENTION_HINT =
-  "Readings, events with their pictures, boxes and heatmaps, frames and scene notes older than this are removed by the regular upkeep, also while the stream runs. Always kept: unacknowledged alerts and each question's latest change. After a shorter value is saved, removal starts a day later. Empty: keep everything.";
+/**
+ * The hint under the setting. What a shorter value does depends on this install's wait
+ * (OPENSPAN03_RETENTION_HOLD_HOURS, from the system status): never promise a wait it does not have.
+ */
+export function retentionHint(coolingOffHours: number | undefined): string {
+  const head =
+    "Readings, events with their pictures, boxes and heatmaps, frames and scene notes older than this are removed by the regular upkeep, also while the stream runs. Always kept: unacknowledged alerts and each question's latest change.";
+  let shorter: string;
+  if (coolingOffHours === undefined) shorter = " A shorter value asks you to confirm first.";
+  else if (coolingOffHours <= 0) shorter = " A shorter value asks you to confirm first; removal then starts within minutes.";
+  else {
+    const wait = coolingOffHours === 24 ? "a day" : `${String(coolingOffHours)} hour${coolingOffHours === 1 ? "" : "s"}`;
+    shorter = ` After a shorter value is saved, removal at the new value waits ${wait}; meanwhile it goes on at the previous value.`;
+  }
+  return `${head}${shorter} Empty: keep everything.`;
+}
 export const MAX_RETENTION_DAYS = 36500;
 
 /** The figures of one stream, when the last refresh has them. */

@@ -30,7 +30,7 @@ import {
   keepsLine,
   parseRetention,
   removalNotice,
-  RETENTION_HINT,
+  retentionHint,
   RETENTION_LABEL,
   shortens,
   type RemovalNotice,
@@ -320,7 +320,7 @@ export function MonitorForm({
         <ScheduleEditor value={schedule} onChange={setSchedule} errors={scheduleErrors} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label={RETENTION_LABEL} error={errors.retention} hint={RETENTION_HINT}>
+          <Field label={RETENTION_LABEL} error={errors.retention} hint={retentionHint(coolingOffHours)}>
             {(control) => (
               <Input
                 {...control}

@@ -178,11 +178,19 @@ describe("the retention setting on the Watch view", () => {
     }
   });
 
-  it("the hint says what is always kept and that removal after a shortening starts a day later", () => {
-    render(<RetentionSetting value={null} onSave={() => Promise.resolve()} />);
+  it("the hint says what is always kept, and what a shorter value does on this install", () => {
+    const { rerender } = render(<RetentionSetting value={null} coolingOffHours={24} onSave={() => Promise.resolve()} />);
     const setting = screen.getByTestId("retention-setting");
     expect(setting).toHaveTextContent("Always kept: unacknowledged alerts and each question's latest change.");
-    expect(setting).toHaveTextContent("After a shorter value is saved, removal starts a day later.");
+    expect(setting).toHaveTextContent("After a shorter value is saved, removal at the new value waits a day; meanwhile it goes on at the previous value.");
+    rerender(<RetentionSetting value={null} coolingOffHours={6} onSave={() => Promise.resolve()} />);
+    expect(setting).toHaveTextContent("removal at the new value waits 6 hours;");
+    rerender(<RetentionSetting value={null} coolingOffHours={0} onSave={() => Promise.resolve()} />);
+    expect(setting).toHaveTextContent("A shorter value asks you to confirm first; removal then starts within minutes.");
+    expect(setting).not.toHaveTextContent("a day");
+    rerender(<RetentionSetting value={null} onSave={() => Promise.resolve()} />); // status not loaded
+    expect(setting).toHaveTextContent("A shorter value asks you to confirm first. Empty: keep everything.");
+    expect(setting).not.toHaveTextContent("waits");
   });
 
   it("follows the stream when its value changes elsewhere, and keeps showing the wait after a raise", () => {
