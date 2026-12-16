@@ -39,7 +39,13 @@ from openspan03.domain.models import (
     Stream,
     new_id,
 )
-from openspan03.domain.retention import GRACE_SETTING_KEY, NEWEST_KEPT, TrimRun, retention_cutoff
+from openspan03.domain.retention import (
+    GRACE_SETTING_KEY,
+    NEWEST_KEPT,
+    UNACKED_SINCE_KEY,
+    TrimRun,
+    retention_cutoff,
+)
 from openspan03.ports.memory import MemoryRepository
 from openspan03.ports.repositories import Store
 from openspan03.ports.retention import RetentionRepository
@@ -1253,3 +1259,286 @@ class RetentionPartitionDropContract:
         await self._set(env, s, 1)
         assert await env.memory.drop_decision_partition(name, now=now) is True
         assert await self._may_rows(env, r) == 0
+
+
+class RetentionUnackedAlertsContract:
+    """Unacknowledged alerts are kept `unacked_extra_days` (30) past the stream's effective cutoff,
+    with their event row and picture, then removed like the rest; acknowledged ones follow N. Every
+    term uses the effective days (the planner's cutoff moved back by the extra days), the statements
+    check it against the stream's row, and streams that keep everything keep every alert.
+
+    One live run of 100 days (a decision and a kept frame row every 6 hours up to an hour before
+    `NOW`), alerts at chosen ages, each with its own picture (a file on disk) and a heatmap row at
+    its moment."""
+
+    # own names: the test classes inherit several contracts, and another one has NOW and START
+    ALERT_NOW = datetime(2026, 9, 10, tzinfo=UTC)
+    ALERT_START = ALERT_NOW - 100 * DAY
+
+    async def _stream(
+        self,
+        env: RetentionEnv,
+        name: str,
+        days: int | None,
+        alerts: list[tuple[str, float, bool]],
+        *,
+        held: int | None = None,
+        hold_until: datetime | None = None,
+        open_change_at: float | None = None,
+    ) -> tuple[Stream, Run, dict[str, Event]]:
+        """`alerts`: (label, age in days, acknowledged). `open_change_at`: an age in days at which a
+        standing change starts that has not ended (still going on), with an unacknowledged alert
+        (label "open") on the same picture."""
+        await env.ensure_partitions(datetime(2026, 5, 1, tzinfo=UTC), 6)
+        s = stream(name=name, retention_days=days, created_at=self.ALERT_START).model_copy(
+            update={"retention_held_days": held, "retention_hold_until": hold_until}
+        )
+        door = ask(s.id)
+        r = run(s.id, started_at=self.ALERT_START)
+        steps = int((self.ALERT_NOW - HOUR - self.ALERT_START) / (6 * HOUR))
+        disk = DiskFrameStore(env.root, clock=SetClock(self.ALERT_START))
+        out: dict[str, Event] = {}
+        async with env.store.unit_of_work() as u:
+            await u.streams.add(s)
+            await u.asks.add(door)
+            await u.runs.add(r)
+            await u.decisions.add_many(
+                [
+                    decision(r.id, door.id, i * 6 * 3_600_000, wall_time=self.ALERT_START + i * 6 * HOUR)
+                    for i in range(steps + 1)
+                ]
+            )
+            for i in range(steps + 1):
+                t = i * 6 * 3_600_000
+                await u.frames.put(
+                    FrameRecord(
+                        id=new_id(),
+                        run_id=r.id,
+                        t_media_ms=t,
+                        wall_time=self.ALERT_START + i * 6 * HOUR,
+                        path=f"{r.id}/{t:012d}.jpg",
+                    )
+                )
+            marks = [(label, age, acked) for label, age, acked in alerts]
+            if open_change_at is not None:
+                marks.append(("open", open_change_at, False))
+            for label, age, acked in marks:
+                at = self.ALERT_NOW - timedelta(days=age)
+                t = int((at - self.ALERT_START) / timedelta(milliseconds=1)) + 1000  # beside the 6-hour rows
+                wall = self.ALERT_START + timedelta(milliseconds=t)
+                key = await disk.put(r.id, t, b"alert-" + label.encode())
+                await disk.pin(key)
+                frame = FrameRecord(id=new_id(), run_id=r.id, t_media_ms=t, wall_time=wall, path=key)
+                await u.frames.put(frame)
+                await u.localizations.add(
+                    Localization(
+                        id=new_id(), run_id=r.id, ask_id=door.id, t_media_ms=t, w=1, h=1, grid=b"\x00"
+                    )
+                )
+                alert = Event(
+                    id=new_id(),
+                    run_id=r.id,
+                    ask_id=door.id,
+                    kind=EventKind.ALERT,
+                    to_state="on",
+                    start_ms=t,
+                    frame_id=frame.id,
+                    acknowledged=acked,
+                )
+                await u.events.put(alert)
+                out[label] = alert
+                if label == "open":
+                    change = Event(
+                        id=new_id(),
+                        run_id=r.id,
+                        ask_id=door.id,
+                        kind=EventKind.STATE_CHANGE,
+                        from_state="off",
+                        to_state="on",
+                        start_ms=t,
+                        frame_id=frame.id,
+                    )
+                    await u.events.put(change)
+                    out["open change"] = change
+            await u.commit()
+        return s, r, out
+
+    async def _left(
+        self, env: RetentionEnv, r: Run, events: dict[str, Event]
+    ) -> dict[str, tuple[bool, bool, bool]]:
+        """Per label: (event row, picture row, picture file)."""
+        async with env.store.unit_of_work() as u:
+            ids = {e.id for e in await u.events.list_for_run(r.id)}
+            frames = {f.id: f for f in await u.frames.list_for_run(r.id)}
+        files = {f"{p.parent.parent.name}/{p.name}" for p in env.root.rglob("*.jpg")}
+        out: dict[str, tuple[bool, bool, bool]] = {}
+        frame_keys = {}
+        for e in events.values():
+            frame_keys[e.frame_id] = f"{r.id}/{e.start_ms:012d}.jpg"
+        for label, e in events.items():
+            key = frame_keys[e.frame_id]
+            out[label] = (e.id in ids, e.frame_id in frames, key in files)
+        return out
+
+    async def _locs_at(self, env: RetentionEnv, r: Run, t: int) -> int:
+        async with env.store.unit_of_work() as u:
+            return len(await u.localizations.list_for_run(r.id, ask_id=None, start_ms=t, end_ms=t + 1))
+
+    async def test_kept_30_more_days_then_removed_with_the_picture(self, env: RetentionEnv) -> None:
+        _, r, ev = await self._stream(
+            env,
+            "keeps 7",
+            7,
+            [("n+29", 7 + 29, False), ("n+31", 7 + 31, False), ("acked n+1", 7 + 1, True)],
+            open_change_at=7 + 32,
+        )
+        _, fr, fev = await self._stream(
+            env, "keeps everything", None, [("old", 90, False), ("acked", 60, True)]
+        )
+        untouched = await self._left(env, fr, fev)
+        forever_files = sorted(p.name for p in (env.root / fr.id).rglob("*.jpg"))
+        job = job_for(env, SetClock(self.ALERT_NOW))
+        await caught_up(job)
+        left = await self._left(env, r, ev)
+        assert left["n+29"] == (True, True, True)  # kept: the alert, its picture row and file
+        assert left["n+31"] == (False, False, False)  # gone with its picture
+        assert left["acked n+1"] == (False, False, False)  # acknowledged: follows N
+        assert left["open change"] == (True, True, True)  # still going on: kept, with its picture
+        assert left["open"][0] is False  # its old alert went (the picture stays: the change uses it)
+        # heatmaps and boxes follow N, alert or not (they are not part of an alert)
+        assert await self._locs_at(env, r, ev["n+29"].start_ms) == 0
+        assert await self._left(env, fr, fev) == untouched
+        assert sorted(p.name for p in (env.root / fr.id).rglob("*.jpg")) == forever_files
+        assert job.retention_stats.unacked_extra_days == 30
+
+    async def test_a_waiting_period_keeps_the_held_setting_for_alerts_too(self, env: RetentionEnv) -> None:
+        """30 lowered to 7, the wait not over: the held 30 governs, so unacknowledged alerts stay
+        until 60 days; empty -> 7 waiting: no alert goes at all."""
+        until = self.ALERT_NOW + 12 * HOUR
+        _, r, ev = await self._stream(
+            env,
+            "30 lowered to 7",
+            7,
+            [("59", 59, False), ("61", 61, False), ("acked 29", 29, True), ("acked 31", 31, True)],
+            held=30,
+            hold_until=until,
+        )
+        _, er, eev = await self._stream(
+            env, "empty set to 7", 7, [("61", 61, False), ("acked 31", 31, True)], hold_until=until
+        )
+        job = job_for(env, SetClock(self.ALERT_NOW))
+        await caught_up(job)
+        left = await self._left(env, r, ev)
+        assert left["59"] == (True, True, True)
+        assert left["61"] == (False, False, False)
+        assert left["acked 29"] == (True, True, True)
+        assert left["acked 31"] == (False, False, False)
+        assert await self._left(env, er, eev) == dict.fromkeys(eev, (True, True, True))
+
+    async def test_no_extra_days(self, env: RetentionEnv) -> None:
+        _, r, ev = await self._stream(env, "keeps 7", 7, [("8", 8, False), ("6", 6, False)])
+        job = job_for(env, SetClock(self.ALERT_NOW), unacked_extra_days=0)
+        await caught_up(job)
+        left = await self._left(env, r, ev)
+        assert left["8"] == (False, False, False)
+        assert left["6"] == (True, True, True)  # inside the window
+
+    async def test_the_dry_run_setting_removes_no_alert(self, env: RetentionEnv) -> None:
+        _, r, ev = await self._stream(env, "dry", 7, [("n+31", 38, False), ("acked", 8, True)])
+        job = job_for(env, SetClock(self.ALERT_NOW), dry_run=True)
+        await caught_up(job)
+        assert await self._left(env, r, ev) == dict.fromkeys(ev, (True, True, True))
+        assert await env.retention.run_trims([r.id]) == {}  # no mark moved
+        assert job.retention_stats.would_remove.get("events", 0) >= 2  # both counted
+
+    async def test_the_one_time_grace_of_the_rule_removes_no_alert(self, env: RetentionEnv) -> None:
+        """An install that ran 1.2.0: its upgrade grace is long over, this rule is new on it. For a
+        day unacknowledged alerts are only counted; everything else is removed as before; the day is
+        stored, so a restart does not start it again."""
+        _, r, ev = await self._stream(env, "grace", 7, [("n+31", 38, False), ("acked", 8, True)])
+        async with env.store.unit_of_work() as u:
+            await u.settings.set(GRACE_SETTING_KEY, (self.ALERT_NOW - 10 * DAY).isoformat())
+            await u.commit()
+        clock = SetClock(self.ALERT_NOW)
+        job = job_for(env, clock, grace_hours=24.0)
+        await caught_up(job)
+        left = await self._left(env, r, ev)
+        assert left["n+31"] == (True, True, True)  # kept for now
+        assert left["acked"] == (False, False, False)  # retention itself goes on
+        stats = job.retention_stats
+        assert not stats.dry_run
+        assert stats.unacked_grace_until == self.ALERT_NOW + DAY
+        assert stats.unacked_would_remove == 1
+        async with env.store.unit_of_work() as u:
+            assert await u.settings.get(UNACKED_SINCE_KEY) == self.ALERT_NOW.isoformat()
+        clock.set(self.ALERT_NOW + DAY + HOUR)  # the grace is over; a new process reads the stored day
+        job = job_for(env, clock, grace_hours=24.0)
+        await caught_up(job)
+        assert (await self._left(env, r, ev))["n+31"] == (False, False, False)
+        assert job.retention_stats.unacked_grace_until is None
+        assert job.retention_stats.unacked_would_remove == 0
+
+    async def test_the_statements_check_the_alert_cutoff_themselves(self, env: RetentionEnv) -> None:
+        """A statement called with an alert cutoff for a stream that keeps everything removes nothing;
+        one whose alert cutoff plus the extra days is later than the stream allows removes no
+        unacknowledged alert either."""
+        fs, fr, fev = await self._stream(env, "keeps everything", None, [("old", 90, False)])
+        far, later = self.ALERT_NOW + 100 * DAY, self.ALERT_NOW + 1000 * DAY
+        whole = TrimRun(fr.id, True, None)
+        n = await env.retention.trim_events(
+            fs.id, whole, before=far, now=later, limit=10_000, alerts_before=far, alert_extra_days=0
+        )
+        assert n.count == 0
+        assert (await self._left(env, fr, fev))["old"] == (True, True, True)
+
+        s, r, ev = await self._stream(env, "keeps 7", 7, [("38", 38, False)])
+        before = self.ALERT_NOW - 7 * DAY
+        await env.retention.advance_trims_from_frames(s.id, before=before, now=self.ALERT_NOW)
+        [tr] = await env.retention.trim_runs(s.id, before=before, alerts_before=self.ALERT_NOW - 20 * DAY)
+        refused = await env.retention.trim_events(
+            s.id,
+            tr,
+            before=before,
+            now=self.ALERT_NOW,
+            limit=10_000,
+            alerts_before=self.ALERT_NOW - 20 * DAY,
+            alert_extra_days=30,
+        )
+        assert refused.count == 0  # 20 + 30 days is later than the 7-day setting allows: no alert goes
+        assert (await self._left(env, r, ev))["38"] == (True, True, True)
+        allowed = await env.retention.trim_events(
+            s.id,
+            tr,
+            before=before,
+            now=self.ALERT_NOW,
+            limit=10_000,
+            alerts_before=self.ALERT_NOW - 37 * DAY,
+            alert_extra_days=30,
+        )
+        assert allowed.count == 1
+        assert (await self._left(env, r, ev))["38"][0] is False
+
+    async def test_an_alert_without_a_picture_on_an_ended_run(self, env: RetentionEnv) -> None:
+        """Its age comes from the run's end: removed once the run ended more than N + 30 days ago."""
+        await env.ensure_partitions(datetime(2026, 5, 1, tzinfo=UTC), 6)
+        s, _, _ = await self._stream(env, "keeps 7", 7, [])
+        ids = {}
+        async with env.store.unit_of_work() as u:
+            for label, ended_days in (("ended 40", 40), ("ended 35", 35)):
+                end = self.ALERT_NOW - ended_days * DAY
+                r = run(s.id, started_at=end - HOUR, ended_at=end)
+                await u.runs.add(r)
+                e = Event(
+                    id=new_id(), run_id=r.id, ask_id=None, kind=EventKind.ALERT, to_state="on", start_ms=0
+                )
+                await u.events.put(e)
+                ids[label] = (r.id, e.id)
+            await u.commit()
+        await caught_up(job_for(env, SetClock(self.ALERT_NOW)))
+        async with env.store.unit_of_work() as u:
+            gone = [
+                label
+                for label, (rid, eid) in ids.items()
+                if eid not in {e.id for e in await u.events.list_for_run(rid)}
+            ]
+        assert gone == ["ended 40"]

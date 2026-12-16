@@ -29,6 +29,7 @@ export function StreamSettings({
   handle,
   usage,
   coolingOffHours,
+  unackedExtraDays,
 }: {
   stream: Stream;
   highDetail: HighDetail | undefined | "loading";
@@ -41,6 +42,8 @@ export function StreamSettings({
   onItems?: (items: SettingsItem[]) => void;
   /** How long a shortened retention only counts on this install (system status). */
   coolingOffHours?: number | undefined;
+  /** Days unacknowledged alerts are kept past the setting (system status `unacked_extra_days`). */
+  unackedExtraDays?: number | undefined;
   /** `reveal()` scrolls these settings into view and moves focus to their heading. */
   handle?: Ref<StreamSettingsHandle>;
   /** The stream's disk use (system status), for the "keeping everything" note. */
@@ -152,6 +155,7 @@ export function StreamSettings({
         usage={usage}
         holdUntil={stream.retention_hold_until}
         coolingOffHours={coolingOffHours}
+        unackedExtraDays={unackedExtraDays}
         onSave={async (days) => {
           try {
             await api.updateStream(stream.id, { retention_days: days });

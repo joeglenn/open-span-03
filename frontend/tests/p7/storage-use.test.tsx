@@ -78,9 +78,11 @@ describe("the confirmation and the cooling-off in words", () => {
     expect(shortens(7, 7)).toBe(false);
   });
   it("names the date, what goes, what stays and when it starts", () => {
-    const n = removalNotice(1, new Date("2026-12-10T12:00:00Z"), 24);
+    const n = removalNotice(1, new Date("2026-12-10T12:00:00Z"), 24, 30);
     expect(n.title).toBe("Remove older history?");
-    expect(n.lines[0]).toMatch(/^This stream's history from before .+ will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\.$/);
+    expect(n.lines[0]).toMatch(/^This stream's history from before .+ will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Each question's latest change is kept; unacknowledged alerts are kept 30 more days, then removed too\.$/);
+    expect(removalNotice(1, new Date(), 24, 45).lines[0]).toMatch(/unacknowledged alerts are kept 45 more days, then removed too\.$/);
+    expect(removalNotice(1, new Date(), 24, 0).lines[0]).toMatch(/Each question's latest change is kept; unacknowledged alerts go with the rest\.$/);
     expect(n.lines[1]).toMatch(/^This cannot be undone\. Removal starts .+; change the setting back before then to keep it\. After that, history older than 1 day keeps being removed as it ages\.$/);
     expect(removalNotice(3, new Date(), 0).lines[1]).toMatch(/Removal starts within minutes\./);
     expect(n.confirm).toBe("Remove older history");
@@ -123,6 +125,14 @@ describe("the confirmation and the cooling-off in words", () => {
       expect(line).not.toMatch(/stream|the others went on|Retention failed/);
     }
     expect(retentionPassLine({ ...RETENTION_PASSES, ...plan, plan_failure: null })).not.toMatch(/did not run/);
+  });
+  it("the first day of the time limit on unacknowledged alerts: kept until then, with the count", () => {
+    const grace = { unacked_extra_days: 30, unacked_grace_until: "2099-12-11T06:00:00Z", unacked_would_remove: 4 };
+    const line = retentionPassLine({ ...RETENTION_PASSES, ...grace }) ?? "";
+    expect(line).toMatch(/Unacknowledged alerts older than their stream's setting plus 30 days are new to removal: they are kept until .+: 4 would be removed now\. Acknowledging one does not keep it; a longer setting does\./);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...grace, unacked_would_remove: 0 })).not.toMatch(/would be removed now/);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...grace, unacked_grace_until: "2020-01-01T00:00:00Z" })).not.toMatch(/Unacknowledged/);
+    expect(retentionPassLine({ ...RETENTION_PASSES, ...grace, unacked_grace_until: null })).not.toMatch(/Unacknowledged/);
   });
   it("a failed hourly frame pass is said, and gone after a clean one", () => {
     const age = { passes: 3, runs: 0, frames_deleted: 0, bytes_freed: 0, last_at: null, last_failure: "RuntimeError: boom", last_failure_at: "2026-12-10T07:00:00Z" };
@@ -208,7 +218,7 @@ describe("Monitors: the retention setting covers all of the history", () => {
     await user.type(within(form).getByLabelText("Keep history for (days)"), "14");
     await user.click(within(form).getByRole("button", { name: /^Save/ }));
     const confirm = await within(form).findByRole("alertdialog", { name: "Remove older history?" });
-    expect(confirm).toHaveTextContent(/history from before .* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\./);
+    expect(confirm).toHaveTextContent(/history from before .* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Each question's latest change is kept; unacknowledged alerts are kept 30 more days, then removed too\./);
     expect(confirm).toHaveTextContent(/This cannot be undone\. Removal starts .*; change the setting back before then to keep it\./);
     expect(sent).toEqual([]);
     await user.click(within(confirm).getByRole("button", { name: "Remove older history" }));

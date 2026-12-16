@@ -14,13 +14,23 @@ export type StreamStorage = StorageUsage["streams"][number];
 export type RetentionPass = NonNullable<NonNullable<SystemStatus["storage"]>["retention"]>;
 
 export const RETENTION_LABEL = "Keep history for (days)";
+
+/**
+ * What happens to unacknowledged alerts, from this install's setting (OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS,
+ * `unacked_extra_days` in the system status): kept that many days past the stream's setting, then removed.
+ */
+export function unackedRule(extraDays: number | undefined): string {
+  if (extraDays === undefined) return "unacknowledged alerts are kept longer, then removed too";
+  if (extraDays <= 0) return "unacknowledged alerts go with the rest";
+  return `unacknowledged alerts are kept ${String(extraDays)} more day${extraDays === 1 ? "" : "s"}, then removed too`;
+}
+
 /**
  * The hint under the setting. What a shorter value does depends on this install's wait
  * (OPENSPAN03_RETENTION_HOLD_HOURS, from the system status): never promise a wait it does not have.
  */
-export function retentionHint(coolingOffHours: number | undefined): string {
-  const head =
-    "Readings, events with their pictures, boxes and heatmaps, frames and scene notes older than this are removed by the regular upkeep, also while the stream runs. Always kept: unacknowledged alerts and each question's latest change.";
+export function retentionHint(coolingOffHours: number | undefined, unackedExtraDays?: number): string {
+  const head = `Readings, events with their pictures, boxes and heatmaps, frames and scene notes older than this are removed by the regular upkeep, also while the stream runs. Each question's latest change is always kept; ${unackedRule(unackedExtraDays)}.`;
   let shorter: string;
   if (coolingOffHours === undefined) shorter = " A shorter value asks you to confirm first.";
   else if (coolingOffHours <= 0) shorter = " A shorter value asks you to confirm first; removal then starts within minutes.";
@@ -86,7 +96,7 @@ export type RemovalNotice = { title: string; lines: [string, string]; confirm: s
  * camera form. It names the date before which the stream's history goes, what goes and what stays,
  * that it cannot be undone, and when it starts (after the server's cooling-off).
  */
-export function removalNotice(days: number, now: Date, coolingOffHours: number | undefined): RemovalNotice {
+export function removalNotice(days: number, now: Date, coolingOffHours: number | undefined, unackedExtraDays?: number): RemovalNotice {
   const hour = 3_600_000;
   const before = new Date(now.getTime() - days * 24 * hour);
   // Only promise an undo window the install has (its status loaded and the wait not switched off).
@@ -97,7 +107,7 @@ export function removalNotice(days: number, now: Date, coolingOffHours: number |
   return {
     title: "Remove older history?",
     lines: [
-      `This stream's history from before ${formatDateTime(before.toISOString())} will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Unacknowledged alerts and each question's latest change are kept.`,
+      `This stream's history from before ${formatDateTime(before.toISOString())} will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Each question's latest change is kept; ${unackedRule(unackedExtraDays)}.`,
       `This cannot be undone. ${starts} After that, history older than ${String(days)} day${days === 1 ? "" : "s"} keeps being removed as it ages.`,
     ],
     confirm: "Remove older history",
@@ -144,9 +154,28 @@ export type AgePass = NonNullable<NonNullable<SystemStatus["storage"]>["age"]>;
  * (removing, counting only, paused): no stream's retention ran then.
  */
 export function retentionPassLine(pass: RetentionPass | null | undefined, age?: AgePass | null): string | null {
-  const parts = [pass ? planFailureLine(pass) : null, pass ? passLine(pass) : null, pass ? failureLine(pass) : null, age ? ageFailureLine(age) : null];
+  const parts = [
+    pass ? planFailureLine(pass) : null,
+    pass ? passLine(pass) : null,
+    pass ? unackedGraceLine(pass) : null,
+    pass ? failureLine(pass) : null,
+    age ? ageFailureLine(age) : null,
+  ];
   const out = parts.filter((p): p is string => p !== null);
   return out.length ? out.join(" ") : null;
+}
+
+/**
+ * The first day of the time limit on unacknowledged alerts on this database (1.2.1): such alerts past
+ * the limit are only counted until `unacked_grace_until`.
+ */
+export function unackedGraceLine(pass: RetentionPass, now: Date = new Date()): string | null {
+  const until = pass.unacked_grace_until;
+  if (!until || new Date(until).getTime() <= now.getTime()) return null;
+  const extra = pass.unacked_extra_days;
+  const n = pass.unacked_would_remove;
+  const would = n > 0 ? `: ${String(n)} would be removed now` : "";
+  return `Unacknowledged alerts older than their stream's setting plus ${String(extra)} day${extra === 1 ? "" : "s"} are new to removal: they are kept until ${formatDateTime(until)}${would}. Acknowledging one does not keep it; a longer setting does.`;
 }
 
 /** The last finished pass could not plan: nothing of retention ran, for any stream. */

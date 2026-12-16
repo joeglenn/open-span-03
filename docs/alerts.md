@@ -46,6 +46,26 @@ per run:
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
 
+### How long an alert is kept
+
+An alert is an `events` row like a state change, and goes with its stream's history setting
+(`retention_days`, [operations.md](operations.md#retention)):
+
+- **A stream that keeps everything** (the setting empty, the default) keeps every alert, with its
+  picture.
+- **An acknowledged alert** goes once it is older than the stream's N days, like any event.
+- **An alert nobody has acknowledged is kept 30 more days** (N + 30,
+  `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`; 0: no extra time), with its event row and picture,
+  then removed like the rest. N is the setting retention works with at that moment (during a
+  stream's waiting period after a shorter setting, the previous one). Acknowledging an alert does
+  **not** keep it: it then follows N. To keep alerts longer, raise the stream's setting or
+  `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`; to keep everything while you look, set
+  `OPENSPAN03_RETENTION_DRY_RUN=true`.
+- Its age is proven before it goes: its run ended more than N + 30 days ago, or a kept picture of
+  the run at or after the alert is that old (its own picture, normally). An alert without a picture
+  on a run that is still going stays until that run ends.
+- The webhook deliveries in the outbox are not part of this: they are a delivery log, not alerts.
+
 ### The deep model and an alert
 
 In a live run the fast model's change is shown at once as pending and the deep model
@@ -199,7 +219,8 @@ the outbox and without retries. It returns a `DeliveryResult` (`ok`, `status`, `
   /dead-letters/{id}/requeue` or `POST /webhooks/{id}/requeue-failed` put them back to
   pending with attempts from 0.
 - Acknowledging an alert (`POST /events/{id}/ack`) only marks it seen; it changes
-  nothing for webhooks.
+  nothing for webhooks. On a stream with a history setting an acknowledged alert goes after N
+  days, an unacknowledged one after N + 30 (above).
 
 ## Tests
 

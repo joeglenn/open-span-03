@@ -23,7 +23,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from openspan03.adapters.persistence.memory_repo import UPSERT_MARK
-from openspan03.adapters.persistence.retention_sql import STREAM_ALLOWS
+from openspan03.adapters.persistence.retention_sql import STREAM_ALLOWS, STREAM_ALLOWS_ALERTS
 from openspan03.domain.retention import RunTrim, TrimBatch, TrimRun
 from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.retention import CountedTable, RunInfo, TableSize
@@ -43,38 +43,63 @@ def _past(older: str) -> str:
     return f"((r.ended_at IS NOT NULL AND r.ended_at < :before) OR (w.trimmed_to_at < :before AND {older}))"
 
 
-# An event of run `r` (alias `x`) that retention may remove at all, whatever its age (the rule of
-# domain.retention.event_is_kept, in SQL): not an alert nobody acknowledged, and not the newest
-# standing change of its ask and state. "Newer" is a later standing change of the same ask and
-# state in the same run, or in a run of the stream that started later. Each is one backward probe
-# of ix_events_standing (ORDER BY ... DESC LIMIT 1 in the index's own order), never a sort or a
-# scan of the stream's events.
+# An alert of run `r` (alias `x`) provably older than `:alerts_before` (domain.retention.alert_cutoff):
+# its run ended before it, or the first kept frame of the run at or after the alert's media time is
+# older than it (media time and wall time grow together within a run, so the alert is older still).
+# One index probe of frames (run_id, t_media_ms). An alert without such a frame on a run that has
+# not ended stays (its age cannot be proven).
+_ALERT_OLD = (
+    "((r.ended_at IS NOT NULL AND r.ended_at < CAST(:alerts_before AS timestamptz)) "
+    "OR (SELECT g.wall_time FROM frames g WHERE g.run_id = x.run_id "
+    "AND g.t_media_ms >= COALESCE(x.end_ms, x.start_ms) ORDER BY g.t_media_ms LIMIT 1) "
+    "< CAST(:alerts_before AS timestamptz))"
+)
+
+# An event of run `r` (alias `x`) that retention may remove at all (the rule of
+# domain.retention.event_is_kept, in SQL): not an alert nobody acknowledged unless it is past the
+# alert cutoff (`:alerts_before`, null: never), and not the newest standing change of its ask and
+# state. "Newer" is a later standing change of the same ask and state in the same run, or in a run of
+# the stream that started later. Each is one backward probe of ix_events_standing (ORDER BY ... DESC
+# LIMIT 1 in the index's own order), never a sort or a scan of the stream's events.
 _NEWEST_IN_RUN = (
     "(SELECT y.start_ms, y.id FROM events y WHERE y.run_id = {run} AND y.ask_id = x.ask_id "
     "AND y.to_state = x.to_state AND y.kind = 'state_change' AND y.confirmed IS NOT FALSE "
     "ORDER BY y.start_ms DESC, y.id DESC LIMIT 1)"
 )
-_EVENT_REMOVABLE = (
-    "NOT (x.kind = 'alert' AND NOT x.acknowledged) "  # noqa: S608  # constant SQL text
-    "AND (x.kind <> 'state_change' OR x.ask_id IS NULL OR x.to_state IS NULL OR x.confirmed IS FALSE "
-    f"OR (x.start_ms, x.id) < {_NEWEST_IN_RUN.format(run='x.run_id')} "
-    "OR EXISTS (SELECT 1 FROM runs r2 WHERE r2.stream_id = r.stream_id "
-    "AND (r2.started_at, r2.id) > (r.started_at, r.id) "
-    f"AND (SELECT n.id FROM {_NEWEST_IN_RUN.format(run='r2.id')} n) IS NOT NULL OFFSET 0))"
-)
+
+
+def _event_removable(*, guarded: bool) -> str:
+    """`guarded`: a deleting statement, which checks the alert cutoff against the stream's own row
+    too (STREAM_ALLOWS_ALERTS); a count or a probe may leave that out."""
+    alert_past = (
+        "CAST(:alerts_before AS timestamptz) IS NOT NULL AND "
+        + (f"{STREAM_ALLOWS_ALERTS} AND " if guarded else "")
+        + _ALERT_OLD
+    )
+    return (
+        f"NOT (x.kind = 'alert' AND NOT x.acknowledged AND NOT COALESCE(({alert_past}), false)) "  # noqa: S608  # constant SQL text
+        "AND (x.kind <> 'state_change' OR x.ask_id IS NULL OR x.to_state IS NULL OR x.confirmed IS FALSE "
+        f"OR (x.start_ms, x.id) < {_NEWEST_IN_RUN.format(run='x.run_id')} "
+        "OR EXISTS (SELECT 1 FROM runs r2 WHERE r2.stream_id = r.stream_id "
+        "AND (r2.started_at, r2.id) > (r.started_at, r.id) "
+        f"AND (SELECT n.id FROM {_NEWEST_IN_RUN.format(run='r2.id')} n) IS NOT NULL OFFSET 0))"
+    )
 
 
 # Rows of run `r` (mark `w`) retention may remove now, up to the media time `{upto}` (the run's
 # mark as the pass read it; no bound for a run that ended before the cutoff). The same text
 # selects a batch (trim_events, trim_localizations) and tells whether a run has anything left
 # (trim_runs), so a run is visited exactly while a batch would find something.
-_EVENTS_PAST = (
-    _past("COALESCE(x.end_ms, x.start_ms) <= w.trimmed_to_ms")
-    # a standing change that has not ended is still going on (in a run that did not end)
-    + " AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
-    "AND NOT (r.ended_at IS NOT NULL AND r.ended_at < :before)) "
-    f"AND {_EVENT_REMOVABLE} AND x.start_ms <= {{upto}}"
-)
+def _events_past(*, guarded: bool) -> str:
+    return (
+        _past("COALESCE(x.end_ms, x.start_ms) <= w.trimmed_to_ms")
+        # a standing change that has not ended is still going on (in a run that did not end)
+        + " AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
+        "AND NOT (r.ended_at IS NOT NULL AND r.ended_at < :before)) "
+        f"AND {_event_removable(guarded=guarded)} AND x.start_ms <= {{upto}}"
+    )
+
+
 _LOCS_PAST = _past("x.t_media_ms <= w.trimmed_to_ms") + " AND x.t_media_ms <= {upto}"
 # A run's bound in trim_runs: the same as _upto, in SQL.
 _RUN_UPTO = "CASE WHEN r.ended_at IS NOT NULL AND r.ended_at < :before THEN :nobound ELSE w.trimmed_to_ms END"
@@ -207,7 +232,9 @@ class SqlRetentionRepository:
         async with self._tx() as conn:
             return int(await conn.scalar(text(sql), {"s": stream_id, "before": before, "now": now}) or 0)
 
-    async def trim_runs(self, stream_id: str, *, before: datetime) -> list[TrimRun]:
+    async def trim_runs(
+        self, stream_id: str, *, before: datetime, alerts_before: datetime | None = None
+    ) -> list[TrimRun]:
         async with self._tx() as conn:
             rows = await conn.execute(
                 text(
@@ -218,7 +245,7 @@ class SqlRetentionRepository:
                     # the first removable event in the run index's order, and the oldest heatmap row
                     # (both a forward probe of the run index, stopping at the first hit)
                     "(SELECT x.id FROM events x WHERE x.run_id = r.id AND "
-                    f"{_EVENTS_PAST.format(upto=_RUN_UPTO)} ORDER BY x.start_ms LIMIT 1) "
+                    f"{_events_past(guarded=False).format(upto=_RUN_UPTO)} ORDER BY x.start_ms LIMIT 1) "
                     "IS NOT NULL AS has_events, "
                     "COALESCE((SELECT x.t_media_ms FROM localizations x WHERE x.run_id = r.id "
                     f"ORDER BY x.t_media_ms LIMIT 1) <= {_RUN_UPTO}, false) AS has_localizations "
@@ -227,7 +254,7 @@ class SqlRetentionRepository:
                     "OR w.trimmed_to_at < :before)) q "
                     "WHERE q.has_events OR q.has_localizations ORDER BY q.started_at, q.id"
                 ),
-                {"s": stream_id, "before": before, "nobound": _NO_BOUND},
+                {"s": stream_id, "before": before, "nobound": _NO_BOUND, "alerts_before": alerts_before},
             )
             return [
                 TrimRun(r.id, bool(r.whole), r.trimmed_to_ms, bool(r.has_events), bool(r.has_localizations))
@@ -273,6 +300,8 @@ class SqlRetentionRepository:
         now: datetime,
         limit: int,
         dry_run: bool = False,
+        alerts_before: datetime | None = None,
+        alert_extra_days: int = 0,
     ) -> TrimBatch:
         if limit <= 0:
             return TrimBatch(0)
@@ -280,7 +309,7 @@ class SqlRetentionRepository:
             "SELECT x.id FROM events x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
             "LEFT JOIN run_trims w ON w.run_id = r.id "
             f"WHERE x.run_id = :r AND r.stream_id = :s AND {STREAM_ALLOWS} "
-            f"AND {_EVENTS_PAST.format(upto=':upto')} "
+            f"AND {_events_past(guarded=True).format(upto=':upto')} "
             "ORDER BY x.start_ms, x.id LIMIT :limit"
         )
         sql = _finish(doomed, "DELETE FROM events e USING doomed d WHERE e.id = d.id", dry_run=dry_run)
@@ -291,6 +320,8 @@ class SqlRetentionRepository:
             "now": now,
             "limit": limit,
             "upto": _upto(run),
+            "alerts_before": alerts_before,
+            "alert_extra_days": max(int(alert_extra_days), 0),
         }
         return TrimBatch(await self._batch(sql, params, dry_run=dry_run))
 
@@ -342,8 +373,16 @@ class SqlRetentionRepository:
             rows = (await conn.execute(text(sql), params)).all()
         return TrimBatch(len(rows), sorted((r.run_id, r.path) for r in rows))
 
-    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
-        params = {"s": stream_id, "before": before, "cap": cap, "nobound": _NO_BOUND}
+    async def count_older(
+        self, stream_id: str, *, before: datetime, cap: int, alerts_before: datetime | None = None
+    ) -> dict[str, int]:
+        params = {
+            "s": stream_id,
+            "before": before,
+            "cap": cap,
+            "nobound": _NO_BOUND,
+            "alerts_before": alerts_before,
+        }
         # each run of the stream with its mark: the stored one, or where it would be: the newest kept
         # frame older than the cutoff, else the media time the cutoff falls on (about: a run that
         # had an outage is counted a little further than its mark will be)
@@ -362,7 +401,7 @@ class SqlRetentionRepository:
             "SELECT count(*) FROM (SELECT 1 FROM r JOIN events x ON x.run_id = r.id "  # noqa: S608  # constant SQL
             f"WHERE x.start_ms <= {upto} AND (r.whole OR COALESCE(x.end_ms, x.start_ms) <= r.mark) "
             "AND NOT (x.kind = 'state_change' AND x.end_ms IS NULL AND x.confirmed IS NOT FALSE "
-            f"AND NOT r.whole) AND {_EVENT_REMOVABLE} LIMIT :cap) c"
+            f"AND NOT r.whole) AND {_event_removable(guarded=False)} LIMIT :cap) c"
         )
         localizations = (
             "SELECT count(*) FROM (SELECT 1 FROM r JOIN localizations x "  # noqa: S608  # constant SQL
@@ -382,6 +421,17 @@ class SqlRetentionRepository:
         async with self._tx() as conn:
             out["frames"] = int(await conn.scalar(text(frames), params | {"limit": cap}) or 0)
         return out
+
+    async def count_unacked_alerts(self, stream_id: str, *, before: datetime, cap: int) -> int:
+        sql = (
+            "SELECT count(*) FROM (SELECT 1 FROM events x JOIN runs r ON r.id = x.run_id "  # noqa: S608  # constant SQL, values bound
+            "WHERE r.stream_id = :s AND x.kind = 'alert' AND NOT x.acknowledged "
+            f"AND {_ALERT_OLD} LIMIT :cap) c"
+        )
+        async with self._tx() as conn:
+            return int(
+                await conn.scalar(text(sql), {"s": stream_id, "alerts_before": before, "cap": cap}) or 0
+            )
 
     async def newest_data(self) -> dict[str, datetime]:
         async with self._tx() as conn:

@@ -57,6 +57,7 @@ export function MonitorForm({
   frameSize,
   usage,
   coolingOffHours,
+  unackedExtraDays,
 }: {
   open: boolean;
   onClose: () => void;
@@ -73,6 +74,8 @@ export function MonitorForm({
   usage?: StreamStorage | undefined;
   /** How long a shortened retention only counts on this install (system status). */
   coolingOffHours?: number | undefined;
+  /** Days unacknowledged alerts are kept past the setting (system status `unacked_extra_days`). */
+  unackedExtraDays?: number | undefined;
 }) {
   const id = useId();
   const editing = monitor !== null;
@@ -158,7 +161,7 @@ export function MonitorForm({
     const retentionChanged = !monitor || retentionDays !== (monitor.retention_days ?? null);
     if (monitor && retentionChanged && !confirmed && shortens(monitor.retention_days, retentionDays) && retentionDays !== null) {
       setBusy(false);
-      setConfirm(removalNotice(retentionDays, new Date(), coolingOffHours));
+      setConfirm(removalNotice(retentionDays, new Date(), coolingOffHours, unackedExtraDays));
       return;
     }
     setConfirm(null);
@@ -320,7 +323,7 @@ export function MonitorForm({
         <ScheduleEditor value={schedule} onChange={setSchedule} errors={scheduleErrors} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label={RETENTION_LABEL} error={errors.retention} hint={retentionHint(coolingOffHours)}>
+          <Field label={RETENTION_LABEL} error={errors.retention} hint={retentionHint(coolingOffHours, unackedExtraDays)}>
             {(control) => (
               <Input
                 {...control}

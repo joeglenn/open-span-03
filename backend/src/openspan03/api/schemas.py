@@ -311,6 +311,22 @@ class RetentionPassOut(BaseModel):
         description="Removal is paused until this time: the clock jumped forward "
         "(docs/operations.md, Retention).",
     )
+    unacked_extra_days: int = Field(
+        default=30,
+        description="An alert nobody has acknowledged is kept this many days past its stream's retention "
+        "(with its event and picture), then removed like the rest (OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS; "
+        "0: no extra time). Streams that keep everything keep every alert.",
+    )
+    unacked_grace_until: AwareDatetime | None = Field(
+        default=None,
+        description="Until this time unacknowledged alerts past that limit are only counted, not removed: "
+        "the first day of this rule on the database (OPENSPAN03_RETENTION_GRACE_HOURS, once); null after.",
+    )
+    unacked_would_remove: int = Field(
+        default=0,
+        description="The last pass: unacknowledged alerts that would have been removed but for "
+        "`unacked_grace_until`.",
+    )
     grace_until: AwareDatetime | None = None
     failures: int = Field(
         default=0,

@@ -299,6 +299,7 @@ export function MonitorsPage() {
           frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
           usage={form.monitor && system.state === "ready" ? usageOf(system.data, form.monitor.stream_id) : undefined}
           coolingOffHours={system.state === "ready" ? system.data.storage?.retention?.cooling_off_hours : undefined}
+          unackedExtraDays={system.state === "ready" ? system.data.storage?.retention?.unacked_extra_days : undefined}
           onClose={closeForm}
           onSaved={() => {
             closeForm();

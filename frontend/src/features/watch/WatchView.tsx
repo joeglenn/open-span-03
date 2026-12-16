@@ -929,6 +929,7 @@ function WatchLoaded({
               handle={settingsHandle}
               usage={system.state === "ready" ? usageOf(system.data, stream.id) : undefined}
               coolingOffHours={system.state === "ready" ? system.data.storage?.retention?.cooling_off_hours : undefined}
+              unackedExtraDays={system.state === "ready" ? system.data.storage?.retention?.unacked_extra_days : undefined}
               onChanged={() => {
                 onStreamChanged?.();
               }}

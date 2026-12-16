@@ -17,6 +17,7 @@ from tests.contract.suites.retention import (
     RetentionPartitionDropContract,
     RetentionReadersContract,
     RetentionSafetyContract,
+    RetentionUnackedAlertsContract,
     RetentionWaitStoppedContract,
 )
 
@@ -28,6 +29,7 @@ class TestFakeRetention(
     RetentionSafetyContract,
     RetentionWaitStoppedContract,
     RetentionPartitionDropContract,
+    RetentionUnackedAlertsContract,
 ):
     @pytest.fixture(params=["fake"])
     def env(self, tmp_path: Path) -> RetentionEnv:

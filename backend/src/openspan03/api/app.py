@@ -533,6 +533,7 @@ def _retention_planner(app: FastAPI) -> RetentionPlanner:
             grace_hours=settings.retention_grace_hours,
             dry_run=settings.retention_dry_run,
             slack_s=3 * settings.memory_maintenance_interval_s + 3600.0,
+            unacked_extra_days=settings.retention_unacked_extra_days,
         )
         state.retention_planner = planner
     return planner
@@ -612,6 +613,7 @@ def _start_memory(
             interval_s=settings.memory_maintenance_interval_s,
             grace_hours=settings.retention_grace_hours,
             dry_run=settings.retention_dry_run,
+            unacked_extra_days=settings.retention_unacked_extra_days,
         ),
         retention=_retention_repo(state.work_store),
         planner=_retention_planner(app),

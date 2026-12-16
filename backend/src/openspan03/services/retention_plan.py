@@ -17,6 +17,12 @@ For every stream with a `retention_days`:
   during the install's grace period after the upgrade and with OPENSPAN03_RETENTION_DRY_RUN both
   are None: nothing at all is removed (decisions included, which older versions removed already;
   for the one day of the grace period they wait too), so no run's mark moves; it is only counted.
+- `alerts`: the cutoff for alerts nobody has acknowledged (they are kept `unacked_extra_days`, 30,
+  past the stream's cutoff, then go like everything else): `trim` moved back by the extra days, so
+  every rule above applies to it as well (domain.retention.alert_cutoff). None while `trim` is None,
+  and during the one-time grace of this rule: for `grace_hours` after it first ran on the database
+  (`UNACKED_SINCE_KEY`; installs that ran 1.2.0 were told unacknowledged alerts are kept) such
+  alerts are only counted (`alerts_would`).
 
 Clock jumps. Each plan compares how far the wall clock moved since the previous plan in this
 process with the monotonic clock. When the wall clock moved more than `slack` further (it jumped
@@ -40,6 +46,9 @@ from openspan03.domain.retention import (
     GRACE_SETTING_KEY,
     LAST_PASS_SETTING,
     NEWEST_KEPT,
+    UNACKED_EXTRA_DAYS,
+    UNACKED_SINCE_KEY,
+    alert_cutoff,
     clamp_days,
     effective_days,
     hold_active,
@@ -60,6 +69,8 @@ class StreamPlan:
     trim: datetime | None  # events, heatmaps, kept frames, scene notes: the cutoff used now
     hold_until: datetime | None = None  # the stream's cooling-off, while it lasts
     held_days: int | None = None
+    alerts: datetime | None = None  # unacknowledged alerts older than this go now (None: none)
+    alerts_would: datetime | None = None  # during this rule's one-time grace: only counted
 
     @property
     def counting(self) -> bool:
@@ -77,6 +88,8 @@ class RetentionPlan:
     install_dry: bool = False  # the grace period after the upgrade, or the dry-run setting
     grace_until: datetime | None = None
     clock_hold_until: datetime | None = None  # removal paused after a clock jump
+    unacked_extra_days: int = UNACKED_EXTRA_DAYS  # unacknowledged alerts: kept this long past the cutoff
+    unacked_grace_until: datetime | None = None  # until then they are only counted (once per database)
 
     def of(self, stream_id: str) -> StreamPlan | None:
         return next((s for s in self.streams if s.stream_id == stream_id), None)
@@ -92,6 +105,7 @@ class RetentionPlanner:
         grace_hours: float = 24.0,
         dry_run: bool = False,
         slack_s: float = 3 * 300.0 + 3600.0,
+        unacked_extra_days: int = UNACKED_EXTRA_DAYS,
     ) -> None:
         self._store = store
         self._repo = repo
@@ -99,7 +113,11 @@ class RetentionPlanner:
         self.grace_hours = grace_hours  # after the upgrade, and the cooling-off after a shortened setting
         self.dry_run = dry_run
         self.slack_s = slack_s
+        if unacked_extra_days < 0:
+            raise ValueError("unacked_extra_days must not be negative")
+        self.unacked_extra_days = unacked_extra_days
         self._since: datetime | None = None
+        self._unacked_since: datetime | None = None
         self._last: tuple[datetime, float] | None = None  # (wall, monotonic) of the previous plan
         self.last: RetentionPlan | None = None
 
@@ -107,11 +125,15 @@ class RetentionPlanner:
         now = self._clock.now()
         hold = await self._clock_hold(now, self._clock.monotonic())
         since = await self._grace_since(now)
-        out = RetentionPlan(now=now, clock_hold_until=hold)
+        unacked_since = await self._first_run(now)
+        out = RetentionPlan(now=now, clock_hold_until=hold, unacked_extra_days=self.unacked_extra_days)
         out.install_dry = self.dry_run or in_grace(since, self.grace_hours, now)
         out.grace_until = (
             since + timedelta(hours=self.grace_hours) if since and self.grace_hours > 0 else None
         )
+        unacked_waits = in_grace(unacked_since, self.grace_hours, now)
+        if unacked_waits:
+            out.unacked_grace_until = unacked_since + timedelta(hours=self.grace_hours)
         async with self._store.unit_of_work() as uow:
             streams = await uow.streams.list_all()
         newest = await self._repo.newest_data()
@@ -143,6 +165,9 @@ class RetentionPlanner:
                 remove = None
             held = hold_active(s.retention_hold_until, now)
             trim = None if out.install_dry else remove
+            # unacknowledged alerts: the same cutoff, the extra days further back (never a cutoff
+            # of its own from the clock), and only counted during this rule's one-time grace
+            alerts = alert_cutoff(trim, self.unacked_extra_days)
             out.streams.append(
                 StreamPlan(
                     s.id,
@@ -152,6 +177,8 @@ class RetentionPlanner:
                     trim,
                     hold_until=s.retention_hold_until if held else None,
                     held_days=s.retention_held_days if held else None,
+                    alerts=None if unacked_waits else alerts,
+                    alerts_would=alerts if unacked_waits else None,
                     waits=held or out.install_dry or hold is not None,
                 )
             )
@@ -202,6 +229,21 @@ class RetentionPlanner:
                 await uow.settings.set(GRACE_SETTING_KEY, now.isoformat())
                 await uow.commit()
         return self._since
+
+    async def _first_run(self, now: datetime) -> datetime:
+        """When the time limit on unacknowledged alerts first ran on this database: read from (or,
+        the first time, written to) the settings table, so its one-time grace is not started again
+        by a restart. An unreadable value starts it again (the safe direction)."""
+        if self._unacked_since is not None:
+            return self._unacked_since
+        async with self._store.unit_of_work() as uow:
+            since = _parse(await uow.settings.get(UNACKED_SINCE_KEY))
+            if since is None:
+                since = now
+                await uow.settings.set(UNACKED_SINCE_KEY, now.isoformat())
+                await uow.commit()
+        self._unacked_since = since
+        return since
 
     async def _remember(self, plan: RetentionPlan) -> None:
         """The pass's time and the cutoff used per stream, for the system status and the log."""

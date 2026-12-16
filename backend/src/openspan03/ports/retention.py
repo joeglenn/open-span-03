@@ -52,9 +52,12 @@ class RetentionRepository(Protocol):
         this also gives a mark to runs whose old decisions went before the mark existed."""
         ...
 
-    async def trim_runs(self, stream_id: str, *, before: datetime) -> list[TrimRun]:
+    async def trim_runs(
+        self, stream_id: str, *, before: datetime, alerts_before: datetime | None = None
+    ) -> list[TrimRun]:
         """The stream's runs with history older than `before`: ended before it (all of it), or
-        with a mark whose wall time is older than it."""
+        with a mark whose wall time is older than it (with `alerts_before`: counting the
+        unacknowledged alerts older than that as removable, as trim_events does)."""
         ...
 
     async def run_trims(self, run_ids: Sequence[str]) -> dict[str, RunTrim]: ...
@@ -78,12 +81,18 @@ class RetentionRepository(Protocol):
         now: datetime,
         limit: int,
         dry_run: bool = False,
+        alerts_before: datetime | None = None,
+        alert_extra_days: int = 0,
     ) -> TrimBatch:
         """Events of `run` (a run of this stream) that ended at or before its mark (all of a
         `whole` run), oldest first. Never removed (domain.retention.event_is_kept): a standing
-        change that has not ended (it is still going on), the newest standing change of each ask
-        and state (the state readers read it: a latch, an ask's last state), and an alert nobody
-        has acknowledged."""
+        change that has not ended (it is still going on) and the newest standing change of each ask
+        and state (the state readers read it: a latch, an ask's last state). An alert nobody has
+        acknowledged is removed only when `alerts_before` is given (domain.retention.alert_cutoff),
+        the alert is provably older than it (its run ended before it, or a kept frame of the run at
+        or after the alert's media time is older than it: media time and wall time grow together),
+        and the stream's own row allows `alerts_before` plus `alert_extra_days` at `now`
+        (retention_sql.STREAM_ALLOWS_ALERTS); otherwise it stays."""
         ...
 
     async def trim_localizations(
@@ -104,11 +113,19 @@ class RetentionRepository(Protocol):
         no note points to any more; `files` are their store keys, to remove after the rows."""
         ...
 
-    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
+    async def count_older(
+        self, stream_id: str, *, before: datetime, cap: int, alerts_before: datetime | None = None
+    ) -> dict[str, int]:
         """What retention would remove of the stream with the cutoff `before`, per kind
         (decisions, events, localizations, frames), each counted up to `cap`; nothing is written.
         A run without a mark is counted up to the newest kept frame older than `before` (where
-        its mark would be). Kept frames whose event would go in the same pass are not counted."""
+        its mark would be). Kept frames whose event would go in the same pass are not counted.
+        Unacknowledged alerts count among the events only when older than `alerts_before`."""
+        ...
+
+    async def count_unacked_alerts(self, stream_id: str, *, before: datetime, cap: int) -> int:
+        """Alerts of the stream nobody has acknowledged that are provably older than `before` (by
+        the rule of trim_events), up to `cap`; nothing is written."""
         ...
 
     async def newest_data(self) -> dict[str, datetime]:

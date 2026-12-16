@@ -134,15 +134,16 @@ about it.
   statement is older than this release and unchanged by it.
 - **A "would remove" count does not include kept frames** whose event would go in the same pass:
   while events are only counted, their pictures are still in use.
-- **Unacknowledged alerts are kept past the retention, with their pictures**, until someone
-  acknowledges them; on a camera that raises alerts nobody reads, they keep growing. They count in
-  its disk use.
 - **A switched-off monitor keeps its last N days of data** (N days counted back from its newest
   data, not from today) until new data arrives; so its "oldest data kept" can be much older than N
   days. Older than that goes, all of it but what retention always keeps (open events, the newest
-  standing change of each ask and state, unacknowledged alerts).
-- **An unacknowledged alert older than N days cannot be watched in the Watch view**: its picture is
-  on the Events page, but a link to its moment opens where the run's kept history starts.
+  standing change of each ask and state, unacknowledged alerts for 30 more days).
+- **An unacknowledged alert older than N days cannot be watched in the Watch view** (it is kept up
+  to N + 30 days): its picture is on the Events page, but a link to its moment opens where the run's
+  kept history starts.
+- **An unacknowledged alert without a picture on a run that is still going is kept until that run
+  ends**: its age cannot be proven from the run's kept frames (media time and wall time are only
+  tied together by them), so it is not removed at N + 30 days.
 - **The costs at real size were measured on synthetic rows only** (see the retention measurement in
   [operations.md](operations.md#retention)); a real install's mix of asks and events may differ.
 - **The clock-jump check is loose with a long maintenance interval**: it allows three intervals

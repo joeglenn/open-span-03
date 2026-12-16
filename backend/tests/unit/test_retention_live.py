@@ -347,9 +347,11 @@ async def test_a_stream_without_retention_is_never_passed_to_a_statement() -> No
             super().__init__(store)
             self.streams: set[str] = set()
 
-        async def trim_runs(self, stream_id: str, *, before: datetime) -> list[TrimRun]:
+        async def trim_runs(
+            self, stream_id: str, *, before: datetime, alerts_before: datetime | None = None
+        ) -> list[TrimRun]:
             self.streams.add(stream_id)
-            return await super().trim_runs(stream_id, before=before)
+            return await super().trim_runs(stream_id, before=before, alerts_before=alerts_before)
 
         async def trim_frames(
             self, stream_id: str, *, before: datetime, now: datetime, limit: int, dry_run: bool = False

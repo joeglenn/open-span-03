@@ -3524,6 +3524,23 @@ export interface components {
                 [key: string]: number;
             };
             /**
+             * Unacked Extra Days
+             * @description An alert nobody has acknowledged is kept this many days past its stream's retention (with its event and picture), then removed like the rest (OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS; 0: no extra time). Streams that keep everything keep every alert.
+             * @default 30
+             */
+            unacked_extra_days: number;
+            /**
+             * Unacked Grace Until
+             * @description Until this time unacknowledged alerts past that limit are only counted, not removed: the first day of this rule on the database (OPENSPAN03_RETENTION_GRACE_HOURS, once); null after.
+             */
+            unacked_grace_until?: string | null;
+            /**
+             * Unacked Would Remove
+             * @description The last pass: unacknowledged alerts that would have been removed but for `unacked_grace_until`.
+             * @default 0
+             */
+            unacked_would_remove: number;
+            /**
              * Would Remove
              * @description The last dry pass: rows per kind it would remove.
              */

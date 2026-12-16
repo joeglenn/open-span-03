@@ -442,3 +442,66 @@ async def test_a_jump_while_the_app_was_off_keeps_n_days_back_from_the_newest_da
     await _job(store, clock).run_once()
     oldest = _oldest(store, "decisions")
     assert oldest == NOW - HOUR - 7 * DAY  # 7 days back from the newest decision (NOW - 1 h)
+
+
+# --- unacknowledged alerts: kept 30 more days, every term from the cutoff in use ---------------
+
+
+@pytest.mark.parametrize(
+    ("days", "hold", "extra", "planner_cfg", "back"),
+    [
+        (7, None, 30, {}, 30),  # the stream's cutoff in use, 30 days further back
+        (7, (30, NOW + DAY), 30, {}, 30),  # a waiting period: from the held 30 days
+        (7, None, 0, {}, 0),  # no extra time
+        (7, (None, NOW + DAY), 30, {}, None),  # empty -> 7 waiting: nothing goes
+        (None, None, 30, {}, None),  # keeps everything
+        (7, None, 30, {"dry_run": True}, None),  # the dry-run setting
+    ],
+    ids=["plain", "held-30", "extra-0", "empty-to-7", "keeps-everything", "dry-run"],
+)
+async def test_the_alert_cutoff_is_the_cutoff_in_use_moved_back(
+    days: int | None,
+    hold: tuple[int | None, datetime] | None,
+    extra: int,
+    planner_cfg: dict[str, Any],
+    back: int | None,
+) -> None:
+    clock = JumpClock(NOW)
+    store, s, _ = await _world(clock, retention_days=days, hold=hold, days=3)
+    repo = InMemoryRetentionRepository(store)
+    plan = await RetentionPlanner(
+        store, repo, clock, grace_hours=0.0, unacked_extra_days=extra, **planner_cfg
+    ).plan()
+    sp = plan.of(s.id)
+    assert sp is not None
+    if back is None:
+        assert sp.alerts is None
+    else:
+        assert sp.trim is not None
+        assert sp.alerts == sp.trim - back * DAY
+    assert sp.alerts_would is None
+    assert plan.unacked_extra_days == extra
+
+
+async def test_a_clock_pause_and_the_upgrade_grace_stop_the_alert_cutoff_too() -> None:
+    clock = JumpClock(NOW)
+    store, s, _ = await _world(clock, retention_days=7, days=3)
+    repo = InMemoryRetentionRepository(store)
+    planner = RetentionPlanner(store, repo, clock, grace_hours=24.0)
+    plan = await planner.plan()  # the first run of this version: the upgrade grace
+    sp = plan.of(s.id)
+    assert sp is not None
+    assert (sp.trim, sp.alerts, sp.alerts_would) == (None, None, None)
+    clock.advance(25 * 3600)
+    plan = await planner.plan()
+    sp = plan.of(s.id)
+    assert sp is not None
+    assert sp.trim is not None
+    assert sp.alerts == sp.trim - 30 * DAY  # both graces were the same day: both are over
+    assert plan.unacked_grace_until is None
+    clock.jump(3 * 86400)  # the clock jumps forward: removal pauses, the alert cutoff with it
+    plan = await planner.plan()
+    sp = plan.of(s.id)
+    assert sp is not None
+    assert plan.clock_hold_until is not None
+    assert (sp.trim, sp.alerts) == (None, None)

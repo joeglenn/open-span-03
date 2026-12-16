@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     retention_hold_hours: float = Field(default=24.0, ge=0)
     # Retention removes nothing at all (decisions included); it only logs what it would remove.
     retention_dry_run: bool = False
+    # An alert nobody has acknowledged is kept this many days past its stream's retention (with its
+    # event and picture), then removed like the rest; 0: no extra time. Streams that keep
+    # everything keep every alert.
+    retention_unacked_extra_days: int = Field(default=30, ge=0, le=36500)
     # Evidence thresholds of memory search: a hit is evidence when this share of the
     # query's words is in the note, or a vector is within this cosine distance.
     memory_min_text_coverage: float = Field(default=0.5, ge=0, le=1)

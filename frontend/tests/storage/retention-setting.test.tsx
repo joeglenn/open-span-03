@@ -98,7 +98,7 @@ describe("the retention setting on the Watch view", () => {
     const user = userEvent.setup();
     const onSave = vi.fn(() => Promise.resolve());
     const now = () => new Date("2026-12-10T12:00:00Z");
-    render(<RetentionSetting value={30} onSave={onSave} now={now} coolingOffHours={24} />);
+    render(<RetentionSetting value={30} onSave={onSave} now={now} coolingOffHours={24} unackedExtraDays={30} />);
     const field = screen.getByLabelText("Keep history for (days)");
     await user.clear(field);
     await user.type(field, "2{Enter}");
@@ -107,7 +107,7 @@ describe("the retention setting on the Watch view", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); // its own button, not Save
     const text = confirm.textContent;
-    expect(text).toMatch(/This stream's history from before .*8.* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Unacknowledged alerts and each question's latest change are kept\./);
+    expect(text).toMatch(/This stream's history from before .*8.* will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes\. Each question's latest change is kept; unacknowledged alerts are kept 30 more days, then removed too\./);
     expect(text).toMatch(/This cannot be undone\. Removal starts .*11.*; change the setting back before then to keep it\./);
     // Escape goes back to the field, nothing saved
     await user.keyboard("{Escape}");
@@ -179,9 +179,17 @@ describe("the retention setting on the Watch view", () => {
   });
 
   it("the hint says what is always kept, and what a shorter value does on this install", () => {
-    const { rerender } = render(<RetentionSetting value={null} coolingOffHours={24} onSave={() => Promise.resolve()} />);
+    const { rerender } = render(<RetentionSetting value={null} coolingOffHours={24} unackedExtraDays={30} onSave={() => Promise.resolve()} />);
     const setting = screen.getByTestId("retention-setting");
-    expect(setting).toHaveTextContent("Always kept: unacknowledged alerts and each question's latest change.");
+    expect(setting).toHaveTextContent("Each question's latest change is always kept; unacknowledged alerts are kept 30 more days, then removed too.");
+    // the extra days come from the install's setting, not from the page
+    rerender(<RetentionSetting value={null} coolingOffHours={24} unackedExtraDays={1} onSave={() => Promise.resolve()} />);
+    expect(setting).toHaveTextContent("unacknowledged alerts are kept 1 more day, then removed too.");
+    rerender(<RetentionSetting value={null} coolingOffHours={24} unackedExtraDays={0} onSave={() => Promise.resolve()} />);
+    expect(setting).toHaveTextContent("Each question's latest change is always kept; unacknowledged alerts go with the rest.");
+    rerender(<RetentionSetting value={null} coolingOffHours={24} onSave={() => Promise.resolve()} />);
+    expect(setting).toHaveTextContent("unacknowledged alerts are kept longer, then removed too.");
+    expect(setting).not.toHaveTextContent("30 more days");
     expect(setting).toHaveTextContent("After a shorter value is saved, removal at the new value waits a day; meanwhile it goes on at the previous value.");
     rerender(<RetentionSetting value={null} coolingOffHours={6} onSave={() => Promise.resolve()} />);
     expect(setting).toHaveTextContent("removal at the new value waits 6 hours;");

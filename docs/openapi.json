@@ -5189,6 +5189,31 @@
             "title": "Removed",
             "type": "object"
           },
+          "unacked_extra_days": {
+            "default": 30,
+            "description": "An alert nobody has acknowledged is kept this many days past its stream's retention (with its event and picture), then removed like the rest (OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS; 0: no extra time). Streams that keep everything keep every alert.",
+            "title": "Unacked Extra Days",
+            "type": "integer"
+          },
+          "unacked_grace_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until this time unacknowledged alerts past that limit are only counted, not removed: the first day of this rule on the database (OPENSPAN03_RETENTION_GRACE_HOURS, once); null after.",
+            "title": "Unacked Grace Until"
+          },
+          "unacked_would_remove": {
+            "default": 0,
+            "description": "The last pass: unacknowledged alerts that would have been removed but for `unacked_grace_until`.",
+            "title": "Unacked Would Remove",
+            "type": "integer"
+          },
           "would_remove": {
             "additionalProperties": {
               "type": "integer"

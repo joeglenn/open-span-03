@@ -17,6 +17,7 @@ from openspan03.domain.retention import (
     TrimBatch,
     TrimRun,
     allows,
+    allows_alerts,
     event_is_kept,
     is_standing,
 )
@@ -77,7 +78,9 @@ class InMemoryRetentionRepository:
                 moved += 1
         return moved
 
-    async def trim_runs(self, stream_id: str, *, before: datetime) -> list[TrimRun]:
+    async def trim_runs(
+        self, stream_id: str, *, before: datetime, alerts_before: datetime | None = None
+    ) -> list[TrimRun]:
         out = []
         for run in sorted(self._runs(stream_id).values(), key=lambda r: (r.started_at, r.id)):
             mark: RunTrim | None = self._t["run_trims"].get(run.id)
@@ -89,7 +92,13 @@ class InMemoryRetentionRepository:
                 probe = before + timedelta(days=MAX_RETENTION_DAYS)
                 ev = (
                     await self.trim_events(
-                        stream_id, candidate, before=before, now=probe, limit=1, dry_run=True
+                        stream_id,
+                        candidate,
+                        before=before,
+                        now=probe,
+                        limit=1,
+                        dry_run=True,
+                        alerts_before=alerts_before,
                     )
                 ).count
                 locs = (
@@ -130,6 +139,20 @@ class InMemoryRetentionRepository:
                 best[slot] = (key, e.id)
         return {v[1] for v in best.values()}
 
+    def _alert_old(self, run: Run, event: Event, alerts_before: datetime | None) -> bool:
+        """The same rule as retention_repo._ALERT_OLD: the run ended before the alert cutoff, or the
+        first kept frame of the run at or after the alert's media time is older than it."""
+        if alerts_before is None:
+            return False
+        if run.ended_at is not None and run.ended_at < alerts_before:
+            return True
+        at = event.end_ms if event.end_ms is not None else event.start_ms
+        after = [f for f in self._t["frames"].values() if f.run_id == run.id and f.t_media_ms >= at]
+        if not after:
+            return False
+        first: FrameRecord = min(after, key=lambda f: (f.t_media_ms, f.id))
+        return first.wall_time < alerts_before
+
     def _take(self, table: str, keys: list[Any], *, dry_run: bool) -> int:
         if not dry_run:
             for key in keys:
@@ -145,16 +168,25 @@ class InMemoryRetentionRepository:
         now: datetime,
         limit: int,
         dry_run: bool = False,
+        alerts_before: datetime | None = None,
+        alert_extra_days: int = 0,
     ) -> TrimBatch:
         row = self._runs(stream_id).get(run.run_id)
         if row is None or limit <= 0 or not self._allows(stream_id, before, now):
             return TrimBatch(0)
+        stream = self._t["streams"].get(stream_id)
+        if alerts_before is not None and (
+            stream is None or not allows_alerts(stream, alerts_before, max(alert_extra_days, 0), now)
+        ):
+            alerts_before = None  # the stream's row refuses the alert cutoff: such alerts stay
         newest = self._newest_standing(stream_id)
         mark: RunTrim | None = self._t["run_trims"].get(row.id)
         whole = row.ended_at is not None and row.ended_at < before
         doomed: list[Event] = []
         for e in self._t["events"].values():
-            if e.run_id != row.id or event_is_kept(e, e.id not in newest):
+            if e.run_id != row.id or event_is_kept(
+                e, e.id not in newest, alert_past=self._alert_old(row, e, alerts_before)
+            ):
                 continue
             older = (
                 mark is not None and (e.end_ms if e.end_ms is not None else e.start_ms) <= mark.trimmed_to_ms
@@ -217,7 +249,9 @@ class InMemoryRetentionRepository:
         count = self._take("frames", [f.id for f in doomed], dry_run=dry_run)
         return TrimBatch(count, [] if dry_run else sorted((f.run_id, f.path) for f in doomed))
 
-    async def count_older(self, stream_id: str, *, before: datetime, cap: int) -> dict[str, int]:
+    async def count_older(
+        self, stream_id: str, *, before: datetime, cap: int, alerts_before: datetime | None = None
+    ) -> dict[str, int]:
         runs = self._runs(stream_id)
         out = {
             "decisions": sum(
@@ -241,7 +275,9 @@ class InMemoryRetentionRepository:
             )
             mark = max(stored.trimmed_to_ms if stored else -1, estimate)
             for e in self._t["events"].values():
-                if e.run_id != run.id or event_is_kept(e, e.id not in newest):
+                if e.run_id != run.id or event_is_kept(
+                    e, e.id not in newest, alert_past=self._alert_old(run, e, alerts_before)
+                ):
                     continue
                 end = e.end_ms if e.end_ms is not None else e.start_ms
                 open_ = e.kind is EventKind.STATE_CHANGE and e.end_ms is None and e.confirmed is not False
@@ -255,6 +291,18 @@ class InMemoryRetentionRepository:
         out["events"], out["localizations"] = events, locs
         out["frames"] = self._frames(stream_id, before=before, limit=cap, dry_run=True).count
         return {k: min(v, cap) for k, v in out.items()}
+
+    async def count_unacked_alerts(self, stream_id: str, *, before: datetime, cap: int) -> int:
+        runs = self._runs(stream_id)
+        n = sum(
+            1
+            for e in self._t["events"].values()
+            if e.kind is EventKind.ALERT
+            and not e.acknowledged
+            and e.run_id in runs
+            and self._alert_old(runs[e.run_id], e, before)
+        )
+        return min(n, cap)
 
     async def newest_data(self) -> dict[str, datetime]:
         streams = {r.id: r.stream_id for r in self._t["runs"].values()}

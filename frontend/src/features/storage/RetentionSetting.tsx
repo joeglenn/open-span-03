@@ -30,6 +30,7 @@ export function RetentionSetting({
   usage,
   holdUntil,
   coolingOffHours,
+  unackedExtraDays,
   onSave,
   now = () => new Date(),
 }: {
@@ -40,6 +41,8 @@ export function RetentionSetting({
   holdUntil?: string | null | undefined;
   /** How long a shortened setting only counts on this install (system status; undefined: not known). */
   coolingOffHours?: number | undefined;
+  /** Days unacknowledged alerts are kept past the setting (system status `unacked_extra_days`). */
+  unackedExtraDays?: number | undefined;
   /** Saves the new value; throws with a sentence to show when the server refuses it. */
   onSave: (days: number | null) => Promise<void>;
   now?: () => Date;
@@ -100,7 +103,7 @@ export function RetentionSetting({
     }
     if (!changed) return;
     if (parsed.value !== null && shortens(saved, parsed.value)) {
-      setConfirm(removalNotice(parsed.value, now(), coolingOffHours));
+      setConfirm(removalNotice(parsed.value, now(), coolingOffHours, unackedExtraDays));
       return;
     }
     void save(parsed.value);
@@ -147,7 +150,7 @@ export function RetentionSetting({
           }}
         />
       ) : null}
-      <p className="text-xs text-muted">{retentionHint(coolingOffHours)}</p>
+      <p className="text-xs text-muted">{retentionHint(coolingOffHours, unackedExtraDays)}</p>
       {note ? (
         <p className="text-xs text-text" data-testid="retention-note" aria-live="polite">
           {note}

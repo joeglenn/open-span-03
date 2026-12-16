@@ -33,6 +33,10 @@ MAX_RETENTION_DAYS = 36500  # the API's ceiling; a larger value in a row is read
 GRACE_SETTING_KEY = "retention.live_since"  # when this version first ran (settings table)
 CLOCK_HOLD_KEY = "retention.clock_hold_until"  # retention paused after the clock jumped (settings)
 LAST_PASS_SETTING = "retention.last_pass"  # noqa: S105  # a settings key, not a secret; the last pass's time and cutoff per stream (settings)
+# When the time limit on unacknowledged alerts first ran on this database (settings): for the
+# grace hours after it such alerts are only counted (installs that ran 1.2.0 were told they are kept).
+UNACKED_SINCE_KEY = "retention.unacked_since"
+UNACKED_EXTRA_DAYS = 30  # unacknowledged alerts are kept this many days past the stream's cutoff
 NEWEST_KEPT = timedelta(hours=24)  # never less than this, counted back from now, whatever the setting
 
 
@@ -95,6 +99,23 @@ def allows(stream: Stream, before: datetime, now: datetime) -> bool:
     adapters/persistence/retention_sql.STREAM_ALLOWS): its setting allows the cutoff `before` now."""
     cut = removal_cutoff(stream.retention_days, stream.retention_held_days, stream.retention_hold_until, now)
     return cut is not None and before <= cut
+
+
+def alert_cutoff(cutoff: datetime | None, extra_days: int) -> datetime | None:
+    """Unacknowledged alerts older than this go, with their pictures: the stream's own removal cutoff
+    (every rule that bounds it applies: the waiting period, the grace, the dry run, a clock pause, the
+    newest data, the 24-hour floor) moved back by `extra_days`. None: they stay (so do they when the
+    stream keeps everything)."""
+    if cutoff is None:
+        return None
+    return cutoff - timedelta(days=min(max(int(extra_days), 0), MAX_RETENTION_DAYS))
+
+
+def allows_alerts(stream: Stream, alerts_before: datetime, extra_days: int, now: datetime) -> bool:
+    """The check each statement that may remove an unacknowledged alert makes against the stream's
+    row (SQL: retention_sql.STREAM_ALLOWS_ALERTS): its setting allows `alerts_before` moved forward
+    by the extra days, so such an alert never goes sooner than N + extra days, N the effective days."""
+    return allows(stream, alerts_before + timedelta(days=extra_days), now)
 
 
 def shortens(before: int | None, after: int | None) -> bool:
@@ -182,15 +203,16 @@ def is_standing(event: Event) -> bool:
     )
 
 
-def event_is_kept(event: Event, newer_same_state: bool) -> bool:
-    """Events retention never removes, whatever their age (besides one still going on in a live
-    run): an alert nobody has acknowledged, with its picture; and the newest standing change of
-    each ask and state (`newer_same_state`: a later standing change of the same ask and state
-    exists in the stream, in the order runs started, then media time). Keeping the newest of each
-    state, not only the newest of the ask, keeps a latched ask's last ON even after a later OFF:
-    the state readers read "any ON" for a latch and "the last" for the others, over the stream's
-    recent runs, and both read the same after trimming."""
-    if event.kind is EventKind.ALERT and not event.acknowledged:
+def event_is_kept(event: Event, newer_same_state: bool, *, alert_past: bool = False) -> bool:
+    """Events retention does not remove at the stream's cutoff (besides one still going on in a live
+    run): an alert nobody has acknowledged, with its picture, until it is past the alert cutoff
+    (`alert_past`: older than `alert_cutoff`, N + 30 days by default); and, whatever their age, the
+    newest standing change of each ask and state (`newer_same_state`: a later standing change of the
+    same ask and state exists in the stream, in the order runs started, then media time). Keeping the
+    newest of each state, not only the newest of the ask, keeps a latched ask's last ON even after a
+    later OFF: the state readers read "any ON" for a latch and "the last" for the others, over the
+    stream's recent runs, and both read the same after trimming."""
+    if event.kind is EventKind.ALERT and not event.acknowledged and not alert_past:
         return True
     return is_standing(event) and not newer_same_state
 

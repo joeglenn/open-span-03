@@ -367,11 +367,38 @@ removed, **also while its run is still live** (a camera that runs 24/7 never end
 | Kind | Removed when older than N days | Never removed |
 |---|---|---|
 | decisions (the answers per beat) | yes, per row; whole monthly partitions when every stream lets go of them | anything younger than N days |
-| events (changes, alerts) with their pictures | yes, when the event *ended* more than N days ago | an event still going on (no end); the newest standing change of each ask and state (it holds the ask's current state, and a latch); **every alert nobody has acknowledged**, with its picture; anything younger than N days |
+| events (changes, alerts) with their pictures | yes, when the event *ended* more than N days ago; **an alert nobody has acknowledged 30 days later** (N + 30, below) | an event still going on (no end); the newest standing change of each ask and state (it holds the ask's current state, and a latch); an unacknowledged alert younger than N + 30 days, with its picture; anything younger than N days |
 | localizations (boxes and heatmaps) | yes | anything younger than N days |
 | kept frames (the pictures of events and notes; rows and files) | yes, once nothing that stays points to them | a frame an event or a note that stays points to |
 | scene notes | after `note_days` (30) once rolled up, as before; earlier when N is smaller; by when the note *ended* | the rollups (kept forever) |
 | the frame ring (last 10 minutes) | by its own bounds | |
+
+**Unacknowledged alerts are kept 30 more days, then removed.** An alert nobody has acknowledged
+stays, with its event row and its picture, until it is 30 days older than the stream's cutoff
+(`OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`, 30; 0: no extra time), then goes like the rest; an
+acknowledged alert follows N. The alert cutoff is the stream's cutoff in use moved back by the
+extra days, never a cutoff of its own: N is the setting removal works with (the previous one during
+a waiting period, so 30 lowered to 7 keeps such alerts until 60 days; nothing during a wait after
+empty -> N), and the newest-data rule, the 24-hour floor, the grace, the dry-run setting and a
+clock pause apply to it as to everything else. A stream that keeps everything keeps every alert. Each
+statement that may remove such an alert checks in itself that the stream's row allows the alert
+cutoff plus the extra days. The alert's age must be proven: its run ended before the alert cutoff,
+or the run's first kept picture at or after the alert (normally its own) is older than it; an alert
+without a picture on a run that is still going stays until the run ends. Its picture goes with it,
+unless an event that stays (a change still going on) uses the same picture. Heatmaps and boxes are
+not part of an alert: they follow N. Acknowledging an alert does not keep it; to keep alerts longer,
+raise the stream's setting or `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`, or set
+`OPENSPAN03_RETENTION_DRY_RUN=true`. While unacknowledged alerts exist they count in the stream's
+disk use.
+
+**The first time this rule runs on a database (1.2.1) it only counts**, for
+`OPENSPAN03_RETENTION_GRACE_HOURS` (24 h): 1.2.0 said unacknowledged alerts were kept. The settings
+row `retention.unacked_since` records when it started (once per database; a restart does not start
+it again, `alembic downgrade 0013` removes the row). Meanwhile the rest of retention runs as before,
+the log says `retention: stream S: would remove N unacknowledged alerts older than T (kept until U:
+the first day of this rule on this database)`, and the System page (`storage.retention.unacked_grace_until`,
+`unacked_would_remove`) says until when and how many. On a database that 1.2.0 never ran on, this
+day is the same as the upgrade grace below.
 
 **N days are counted back from the stream's own newest data, not only from the clock.** The cutoff
 is never later than the newest data the stream has (over all of its runs) minus N days, nor later
@@ -459,6 +486,7 @@ simply carries on.
 | | `OPENSPAN03_RETENTION_DRY_RUN=true` | The upgrade grace (the first 24 h of 1.2.0 on a database) | A stream's waiting period (a day after a shorter setting) |
 | --- | --- | --- | --- |
 | Decisions, events, heatmaps, frames, the stream's scene notes | nothing removed | nothing removed (decisions included) | removed only as far as the previous setting allows; nothing if it was empty |
+| Unacknowledged alerts (N + 30 days) | nothing removed (counted with the events) | nothing removed | removed only past the previous setting plus 30 days; nothing if it was empty |
 | Scene notes older than 30 days, once summarised, with their keyframes (the memory rule, every stream, as before 1.2.0) | kept | removed as before | removed as before |
 | The low-disk safety net | runs | runs | runs |
 | Where a run's kept history starts (the Watch view) | does not move | does not move | moves only as far as the previous setting removes |

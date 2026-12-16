@@ -67,9 +67,16 @@ async def test_downgrade_base_then_upgrade_head(migrated: Config, engine: AsyncE
 
 async def test_downgrade_of_0014_forgets_the_upgrade_grace(migrated: Config, engine: AsyncEngine) -> None:
     """A later upgrade must get its 24-hour grace again: the downgrade removes the key that
-    records when 1.2.0 first ran (and the clock pause and last pass); other settings stay."""
+    records when 1.2.0 first ran (and the clock pause and last pass, and when the time limit on
+    unacknowledged alerts of 1.2.1 first ran); other settings stay."""
+    ours = (
+        "retention.live_since",
+        "retention.clock_hold_until",
+        "retention.last_pass",
+        "retention.unacked_since",
+    )
     async with engine.begin() as conn:
-        for key in ("retention.live_since", "retention.clock_hold_until", "retention.last_pass", "keep.me"):
+        for key in (*ours, "keep.me"):
             await conn.execute(
                 text("INSERT INTO settings (key, value) VALUES (:k, CAST(:v AS jsonb))"),
                 {"k": key, "v": '"2026-12-16T00:00:00+00:00"'},
@@ -78,7 +85,7 @@ async def test_downgrade_of_0014_forgets_the_upgrade_grace(migrated: Config, eng
     async with engine.connect() as conn:
         keys = set((await conn.execute(text("SELECT key FROM settings"))).scalars())
     assert "keep.me" in keys
-    assert not keys & {"retention.live_since", "retention.clock_hold_until", "retention.last_pass"}
+    assert not keys & set(ours)
     await asyncio.to_thread(command.upgrade, migrated, "head")
     async with engine.begin() as conn:
         await conn.execute(text("DELETE FROM settings WHERE key = 'keep.me'"))

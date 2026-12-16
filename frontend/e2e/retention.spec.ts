@@ -99,7 +99,7 @@ test("the Watch view's history setting: keeping everything is a note, not a mark
   const confirm = setting.getByRole("alertdialog", { name: "Remove older history?" });
   await expect(confirm).toBeVisible();
   await expect(confirm).toBeFocused();
-  await expect(confirm).toContainText("will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Unacknowledged alerts and each question's latest change are kept.");
+  await expect(confirm).toContainText("will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Each question's latest change is kept; unacknowledged alerts are kept 30 more days, then removed too.");
   await expect(confirm).toContainText(/This cannot be undone\. Removal starts .+; change the setting back before then to keep it\./);
   expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBeNull();
   await shot(page, "real-retention-confirm-1440", "stream-settings");
@@ -227,7 +227,7 @@ for (const [width, label] of [[1440, "desktop"], [390, "phone"]] as const) {
     await form.getByRole("button", { name: /^Save/ }).click();
     const confirm = form.getByRole("alertdialog", { name: "Remove older history?" });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("Unacknowledged alerts and each question's latest change are kept.");
+    await expect(confirm).toContainText("Each question's latest change is kept; unacknowledged alerts are kept 30 more days, then removed too.");
     await a11y(page);
     if (width < 600) await noSideways(page, "the second step in the camera form");
     await shot(page, `real-retention-monitor-confirm-${String(width)}`, "monitor-form");

@@ -18,8 +18,9 @@ Each pass, at `now = clock.now()`:
    moves the run's mark (domain.retention) in the same transaction.
 4. The rest of a stream's history older than its retention, also on a run that is still live
    (`_trim_streams`, with a RetentionRepository): scene notes (when the stream keeps fewer days
-   than `note_days`), events (never one still going on, the newest standing one of an ask and
-   state, or an alert nobody acknowledged: domain.retention.event_is_kept), localizations,
+   than `note_days`), events (never one still going on or the newest standing one of an ask and
+   state; an alert nobody acknowledged only once it is `unacked_extra_days` (30) older than the
+   cutoff: domain.retention.event_is_kept, alert_cutoff), localizations,
    then kept-frame rows nothing points to any more, and last their files.
    Rows go before files: a pass cut short between the two leaves files without a row, which
    the frame retention's age pass removes (services.frame_retention); never a row without its
@@ -65,6 +66,7 @@ from openspan03.domain.retention import (
     StreamTrimReport,
     TrimBatch,
     TrimRun,
+    alert_cutoff,
     clamp_days,
     note_cutoff,
 )
@@ -102,6 +104,7 @@ class MaintenanceConfig:
     frames_mark_every: int = 12  # passes between marks taken from kept frames (the first pass too)
     grace_hours: float = 24.0  # after this version first ran, step 4 only reports (0: none)
     dry_run: bool = False  # step 4 always only reports
+    unacked_extra_days: int = 30  # unacknowledged alerts: kept this many days past the cutoff
 
     def __post_init__(self) -> None:
         if self.batch < 1 or self.max_batches < 1:
@@ -110,8 +113,8 @@ class MaintenanceConfig:
             raise ValueError("interval_s must be positive")
         if self.trim_batch < 1 or self.trim_max_batches < 1 or self.frames_mark_every < 1:
             raise ValueError("trim_batch, trim_max_batches and frames_mark_every must be >= 1")
-        if self.trim_pause_s < 0 or self.grace_hours < 0:
-            raise ValueError("trim_pause_s and grace_hours must not be negative")
+        if self.trim_pause_s < 0 or self.grace_hours < 0 or self.unacked_extra_days < 0:
+            raise ValueError("trim_pause_s, grace_hours and unacked_extra_days must not be negative")
 
 
 @dataclass(slots=True)
@@ -138,6 +141,9 @@ class RetentionStats:
     grace_until: datetime | None = None
     paused_until: datetime | None = None  # removal paused after a clock jump (services.retention_plan)
     backlog: bool = False  # the last pass stopped at its limits: more is waiting
+    unacked_extra_days: int = 30  # unacknowledged alerts are kept this many days past the cutoff
+    unacked_grace_until: datetime | None = None  # until then such alerts are only counted (once)
+    unacked_would_remove: int = 0  # the last pass: unacknowledged alerts that grace keeps for now
     last_at: datetime | None = None
     last: list[str] = field(default_factory=list)  # one sentence per stream of the last pass
     # What failed in the last COMPLETED pass (published when the pass ends, so a pass under way
@@ -171,6 +177,7 @@ class MemoryMaintenance:
                 grace_hours=self.config.grace_hours,
                 dry_run=self.config.dry_run,
                 slack_s=3 * self.config.interval_s + 3600.0,
+                unacked_extra_days=self.config.unacked_extra_days,
             )
         self._planner = planner
         self._trimming: set[str] = set()  # streams step 4 removed from in the last pass
@@ -440,6 +447,9 @@ class MemoryMaintenance:
         stats.dry_run = plan.install_dry
         stats.grace_until = plan.grace_until
         stats.paused_until = plan.clock_hold_until
+        stats.unacked_extra_days = plan.unacked_extra_days
+        stats.unacked_grace_until = plan.unacked_grace_until
+        stats.unacked_would_remove = 0
         stats.last, stats.backlog = [], False
         stats.would_remove = {}
         cfg = self.config
@@ -449,7 +459,9 @@ class MemoryMaintenance:
             if sp.target is None:
                 continue  # keeps everything: nothing of this stream is ever touched here
             try:
-                await self._plan_stream(now, report, repo, sp, notes=notes, cap=cap, trimming=trimming)
+                await self._plan_stream(
+                    now, report, repo, sp, notes=notes, cap=cap, trimming=trimming, plan=plan
+                )
             except Exception as err:  # one stream's failure does not stop the others
                 self._failed(f"stream {sp.stream_id}", err, report)
         self._trimming = trimming
@@ -466,16 +478,37 @@ class MemoryMaintenance:
         notes: bool,
         cap: int,
         trimming: set[str],
+        plan: RetentionPlan,
     ) -> None:
         cfg = self.config
+        extra = plan.unacked_extra_days
         if sp.trim is not None:  # the one cutoff every statement below gets
             trimming.add(sp.stream_id)
             trim = StreamTrimReport(sp.stream_id, sp.trim, False)
-            await self._trim_stream(now, trim, repo, days=sp.days, notes=notes)
+            await self._trim_stream(now, trim, repo, days=sp.days, notes=notes, alerts=sp.alerts, extra=extra)
             self._record(report, trim)
+        if sp.alerts_would is not None:  # this rule's one-time grace: unacknowledged alerts only counted
+            n = await repo.count_unacked_alerts(sp.stream_id, before=sp.alerts_would, cap=cap)
+            self.retention_stats.unacked_would_remove += n
+            if n:
+                until = (
+                    plan.unacked_grace_until.isoformat(timespec="seconds")
+                    if plan.unacked_grace_until
+                    else "?"
+                )
+                _log.info(
+                    "retention: stream %s: would remove %d unacknowledged alerts older than %s "
+                    "(kept until %s: the first day of this rule on this database)",
+                    sp.stream_id,
+                    n,
+                    sp.alerts_would.isoformat(timespec="seconds"),
+                    until,
+                )
         if sp.counting and sp.target is not None:  # removal waits: say what the setting would remove
             would = StreamTrimReport(sp.stream_id, sp.target, True)
-            counts = await repo.count_older(sp.stream_id, before=sp.target, cap=cap)
+            counts = await repo.count_older(
+                sp.stream_id, before=sp.target, cap=cap, alerts_before=alert_cutoff(sp.target, extra)
+            )
             if sp.remove is not None and sp.remove >= sp.target:
                 counts.pop("decisions", None)  # decisions go now (old behaviour)
             for kind, n in counts.items():
@@ -519,6 +552,8 @@ class MemoryMaintenance:
         *,
         days: int | None,
         notes: bool,
+        alerts: datetime | None = None,
+        extra: int = 0,
     ) -> None:
         cfg, stream_id, cutoff, dry = self.config, trim.stream_id, trim.cutoff, trim.dry_run
         # Marks from the kept frames: every few passes, and on the first pass that removes from this
@@ -542,8 +577,8 @@ class MemoryMaintenance:
                 trim.more = True
         # Only the runs with something left to remove (trim_runs checks that in one statement): a
         # run retention has emptied is not visited again, however old the install.
-        runs = await repo.trim_runs(stream_id, before=cutoff)
-        target = _Target(repo, stream_id, cutoff, now, dry)
+        runs = await repo.trim_runs(stream_id, before=cutoff, alerts_before=alerts)
+        target = _Target(repo, stream_id, cutoff, now, dry, alerts, extra)
         # One budget per kind for the whole stream in this pass, shared by its runs.
         budgets = {
             kind: _Budget(cfg.trim_max_batches, cfg.trim_batch * cfg.trim_max_batches) for kind in _RUN_KINDS
@@ -644,10 +679,19 @@ class _Target:
     before: datetime
     now: datetime
     dry: bool
+    alerts_before: datetime | None = None  # unacknowledged alerts older than this go too
+    alert_extra_days: int = 0
 
     async def events(self, run: TrimRun, limit: int) -> TrimBatch:
         return await self.repo.trim_events(
-            self.stream_id, run, before=self.before, now=self.now, limit=limit, dry_run=self.dry
+            self.stream_id,
+            run,
+            before=self.before,
+            now=self.now,
+            limit=limit,
+            dry_run=self.dry,
+            alerts_before=self.alerts_before,
+            alert_extra_days=self.alert_extra_days,
         )
 
     async def localizations(self, run: TrimRun, limit: int) -> TrimBatch:

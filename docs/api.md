@@ -680,9 +680,11 @@ so events are never dropped; a client that falls further behind is closed with 4
 `retention_days` on `PATCH /streams/{id}` and `PATCH /streams/{id}/monitor` (absent: unchanged;
 `null`: keep everything; 1 to 36500) is how many days of history the stream keeps: decisions,
 events with their pictures, boxes and heatmaps, kept frames and scene notes older than that are
-removed, also while the run is live ([operations.md](operations.md#retention)). Unacknowledged
-alerts, events still going on and the newest standing change of each ask and state are kept, and
-never less than N days counted back from the stream's own newest data.
+removed, also while the run is live ([operations.md](operations.md#retention)). Events still going
+on and the newest standing change of each ask and state are kept, and never less than N days counted
+back from the stream's own newest data. Unacknowledged alerts are kept 30 more days (with their
+event and picture; `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`, in the status as
+`storage.retention.unacked_extra_days`), then removed; an acknowledged alert follows N.
 
 The API has no confirmation dialog (the app asks for a second step; an API client does not get
 one; the MCP tools cannot change the setting). Instead a save that would remove existing history (a smaller number, or a number where it
@@ -785,7 +787,8 @@ start plus the event's media time: wall clock for live runs), keyset paged. `sin
   "at": "2026-12-09T08:01:21Z"}], "next_cursor": "WyIyMDI2..."}
 ```
 
-`POST /events/{id}/ack`: marks it seen; returns the event. An acknowledgement is permanent: the
+`POST /events/{id}/ack`: marks it seen; returns the event. On a stream with a history setting an
+acknowledged alert goes after N days, an unacknowledged one after N + 30 ([Retention](#retention)). An acknowledgement is permanent: the
 run rewrites a state-change event when it sets the end time or the confirmation, and neither
 that nor a replayed write clears `acknowledged` (both stores keep it; contract test).
 
@@ -1008,6 +1011,9 @@ pass could not work out its cutoffs at all: then no stream's retention ran and r
 nothing (`failures` does not count it); null when the plan ran. `last_failure` names the newest failure
 since the start and `last_failure_at` says when. `storage.age.last_failure` (with `last_failure_at`)
 is the error of the hourly frame age pass when its last pass failed (null after a clean one).
+`unacked_extra_days` is how many days unacknowledged alerts are kept past a stream's setting;
+`unacked_grace_until` is set during the first day of that rule on the database (such alerts are
+then only counted: `unacked_would_remove` in the last pass), null after.
 `dry_run_setting` is true when that is the dry-run setting (it has no end);
 `paused_until` is set while removal pauses after the clock jumped forward; `cooling_off_hours` is how
 long a lowered setting only counts (`OPENSPAN03_RETENTION_HOLD_HOURS`, [Retention](#retention)); `backlog` is true while passes stop at
