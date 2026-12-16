@@ -99,7 +99,7 @@ test("the Watch view's history setting: keeping everything is a note, not a mark
   const confirm = setting.getByRole("alertdialog", { name: "Remove older history?" });
   await expect(confirm).toBeVisible();
   await expect(confirm).toBeFocused();
-  await expect(confirm).toContainText("will be removed: readings, events with their pictures, boxes and heatmaps, and frames. Unacknowledged alerts are kept.");
+  await expect(confirm).toContainText("will be removed: readings, events with their pictures, boxes and heatmaps, frames and scene notes. Unacknowledged alerts and each question's latest change are kept.");
   await expect(confirm).toContainText(/This cannot be undone\. Removal starts .+; change the setting back before then to keep it\./);
   expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(streamId)}`)).retention_days).toBeNull();
   await shot(page, "real-retention-confirm-1440", "stream-settings");
@@ -220,7 +220,7 @@ for (const [width, label] of [[1440, "desktop"], [390, "phone"]] as const) {
     await form.getByRole("button", { name: /^Save/ }).click();
     const confirm = form.getByRole("alertdialog", { name: "Remove older history?" });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("Unacknowledged alerts are kept.");
+    await expect(confirm).toContainText("Unacknowledged alerts and each question's latest change are kept.");
     await a11y(page);
     if (width < 600) await noSideways(page, "the second step in the camera form");
     await shot(page, `real-retention-monitor-confirm-${String(width)}`, "monitor-form");
@@ -230,3 +230,59 @@ for (const [width, label] of [[1440, "desktop"], [390, "phone"]] as const) {
     expect((await api<{ retention_days: number | null }>(page, `/streams/${encodeURIComponent(created.id)}`)).retention_days).toBe(14);
   });
 }
+
+/*
+ * An earlier run of a trimmed stream (the first review's B1), on the real backend: two real runs of an
+ * uploaded file. Retention cannot age real data by days inside a test, so the two marks are put on
+ * the real answers of GET /runs/{earlier} and GET /streams/{id}/status (the current run): the view
+ * must take the earlier run's own mark, never the current run's.
+ */
+test("an earlier run takes its own retention mark, not the current run's", async ({ page }) => {
+  test.skip(!TRUTH_CLIP, "needs E2E_TRUTH_CLIP");
+  test.setTimeout(300_000);
+  await signIn(page);
+  const id = await uploadAndWatch(page, TRUTH_CLIP ?? "", `${PREFIX}earlier run`);
+  const done = async () => {
+    await expect
+      .poll(async () => (await api<{ state: string }>(page, `/streams/${encodeURIComponent(id)}/status`)).state, { timeout: 120_000, intervals: [1000] })
+      .toMatch(/stopped|failed/);
+  };
+  await done();
+  await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/stop`);
+  expect((await page.request.post(`/api/v1/streams/${encodeURIComponent(id)}/start`)).status()).toBe(200);
+  await done();
+  const runs = await api<{ id: string; started_at: string }[]>(page, `/streams/${encodeURIComponent(id)}/runs`);
+  expect(runs.length).toBeGreaterThanOrEqual(2);
+  const sorted = [...runs].sort((a, b) => a.started_at.localeCompare(b.started_at));
+  const earlier = sorted[0];
+  const current = sorted.at(-1);
+  if (!earlier || !current) throw new Error("no runs");
+  // the current run: trimmed far in (past the end of the earlier run); the earlier run: its own mark
+  await page.route(`**/api/v1/streams/${encodeURIComponent(id)}/status`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, kept_from_ms: 500_000_000, kept_from: "2026-12-03T08:00:00Z" } });
+  });
+  const marks: Record<string, { kept_from_ms: number | null; kept_from: string | null }> = {
+    [earlier.id]: { kept_from_ms: 1_000, kept_from: "2026-11-21T08:00:00Z" },
+  };
+  await page.route(`**/api/v1/runs/${encodeURIComponent(earlier.id)}`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...body, ...marks[earlier.id] } });
+  });
+  await page.goto(`/live/${encodeURIComponent(id)}?run=${encodeURIComponent(earlier.id)}&t=2000`);
+  await expect(page.getByTestId("historic-note")).toBeVisible({ timeout: 30_000 });
+  const note = page.getByTestId("trimmed-note");
+  await expect(note).toContainText("History before");
+  await expect(note).toContainText("Nov 21");
+  await expect(note).not.toContainText("Dec 3");
+  // the earlier run is playable where it was opened (not clamped past its end by the current mark)
+  await expect(page.getByTestId("timecode")).toContainText("0:02");
+  // without a mark of its own: no note at all, whatever the current run's mark
+  marks[earlier.id] = { kept_from_ms: null, kept_from: null };
+  await page.reload();
+  await expect(page.getByTestId("historic-note")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("trimmed-note")).toHaveCount(0);
+  await a11y(page);
+});
