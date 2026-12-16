@@ -52,11 +52,11 @@ ever. Streams with the setting empty (the default) keep everything, as before.
 To keep what you have: before upgrading, clear the setting (or raise it) on each camera, in the
 camera form or with `PATCH /streams/{id}` `{"retention_days": null}`. To see first what would go:
 for 24 hours after the upgrade (`OPENSPAN03_RETENTION_GRACE_HOURS`, `0` for none) retention removes
-nothing at all (decisions included; the 30-day scene-note rule runs as before) and only counts: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
+nothing (decisions included; the 30-day scene-note rule and the low-disk safety net run as before) and only counts: the log says `retention: stream S: would remove ...` at INFO every 5 minutes,
 and the System page (and `storage.retention` of `GET /system/status`) shows the numbers and
 when removal starts. `OPENSPAN03_RETENTION_DRY_RUN=true` keeps it counting only, for as long as it is
-set: nothing is deleted at all, decisions and old scene notes included (older versions trimmed
-decisions; with this setting they stay too). The table of the three counting modes is in
+set: retention and the scene-note rule delete nothing, decisions and old scene notes included (older
+versions trimmed decisions; with this setting they stay too); the low-disk safety net still runs. The table of the three counting modes is in
 [operations.md](operations.md#retention).
 
 **The grace happens once per database.** It starts the first time 1.2.0 runs against the database

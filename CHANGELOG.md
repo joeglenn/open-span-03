@@ -9,7 +9,7 @@ All notable changes to this project are listed here, newest first. The format fo
 
 An install where no stream has "Keep history for (days)" set loses nothing it did not lose before: nothing changes for it.
 
-**Read this before upgrading if any stream has "Keep history for (days)" set.** Such streams will, 24 hours after the upgrade, start losing the old events, pictures, boxes, heatmaps and frames they have kept until now (before, only their old decisions and the frames of ended runs went). For those 24 hours nothing at all is removed: the log says what would go (`retention: stream S: would remove ...`) and the System page shows it under disk use. To keep everything, clear or raise the setting on each such camera before upgrading, or set `OPENSPAN03_RETENTION_DRY_RUN=true`, which removes nothing at all, decisions and old scene notes included, and only reports. The 24 hours happen once per database, from the first time 1.2.0 runs against it ([docs/upgrade.md](docs/upgrade.md#retention-now-covers-live-runs-120-read-this-first) says how to check). What each counting mode does:
+**Read this before upgrading if any stream has "Keep history for (days)" set.** Such streams will, 24 hours after the upgrade, start losing the old events, pictures, boxes, heatmaps and frames they have kept until now (before, only their old decisions and the frames of ended runs went). For those 24 hours retention removes nothing (decisions included), while the 30-day scene-note rule and the low-disk safety net run as before: the log says what would go (`retention: stream S: would remove ...`) and the System page shows it under disk use. To keep everything, clear or raise the setting on each such camera before upgrading, or set `OPENSPAN03_RETENTION_DRY_RUN=true`: then retention and the scene-note rule delete nothing, decisions and old scene notes included, and only report, while the low-disk safety net still runs. The 24 hours happen once per database, from the first time 1.2.0 runs against it ([docs/upgrade.md](docs/upgrade.md#retention-now-covers-live-runs-120-read-this-first) says how to check). What each counting mode does:
 
 | | `OPENSPAN03_RETENTION_DRY_RUN=true` | The upgrade grace (the first 24 h of 1.2.0 on a database) | A stream's waiting period (a day after a shorter setting) |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ This release has a database migration (`0014`: one new table, two columns on `st
 
 ### Changed
 
-- With `OPENSPAN03_RETENTION_DRY_RUN=true` nothing at all is deleted, not even old decisions or scene notes older than 30 days.
+- With `OPENSPAN03_RETENTION_DRY_RUN=true` retention and the scene-note rule delete nothing, not even old decisions or scene notes older than 30 days; the low-disk safety net still runs.
 - Every database connection uses UTC.
 
 ### Fixed

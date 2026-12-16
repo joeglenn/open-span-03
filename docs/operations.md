@@ -409,7 +409,8 @@ or clearing a setting takes effect at once (it removes nothing).
 
 **A clock that jumps.** If the wall clock moved more than three maintenance intervals plus an hour
 further than the time that really passed between two passes (bad NTP, a restored VM, a reset
-real-time clock), removal pauses: nothing is removed for 24 hours of steady clock, a WARNING is
+real-time clock), removal pauses: retention removes nothing (and the scene-note rule waits) for 24
+hours of steady clock, while the low-disk safety net still runs; a WARNING is
 logged (`the clock moved ... further than the time that passed`), and `storage.retention.paused_until`
 says until when. The pause is stored (settings), so a restart does not lift it; across a restart
 the newest-data rule above still holds. After the pause, a clock that is still wrong is taken as

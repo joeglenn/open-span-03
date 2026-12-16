@@ -689,7 +689,7 @@ one; the MCP tools cannot change the setting). Instead a save that would remove 
 was `null`) starts a **cooling-off**: the stream (and its monitor) then carry
 `retention_hold_until` (when removal by the new setting starts; `OPENSPAN03_RETENTION_HOLD_HOURS`,
 24 h, after the save; with `0` there is no wait) and `retention_held_days` (the setting removal keeps using until then; `null`:
-nothing is removed). Until `retention_hold_until` removal uses `retention_held_days` in every term
+retention removes nothing of the stream). Until `retention_hold_until` removal uses `retention_held_days` in every term
 (also counted back from the stream's newest data), and the new setting is only counted and logged.
 Changing the value back to `retention_held_days` or more, or to `null`, before then cancels it
 (both fields go back to `null`); a smaller value than the current one starts it again; a larger one
@@ -999,7 +999,7 @@ average row size); `per_day_bytes` is what the stream added over the last 24 hou
 history on, scaled to a day; null before); streams are listed largest first, at most 1000.
 `storage.retention` is what retention ([operations.md](operations.md#retention)) did since the app
 started: while `dry_run` is true (until `grace_until` after an upgrade, or with
-`OPENSPAN03_RETENTION_DRY_RUN`) it removes nothing, decisions included, and only counts what it would
+`OPENSPAN03_RETENTION_DRY_RUN`) retention removes nothing, decisions included, and only counts what it would
 remove (`would_remove`); `failures` counts the streams whose retention failed in the last pass (the
 other streams went on; 0 after a clean pass), `last_failure` names the newest failure since the start
 and `last_failure_at` says when; `dry_run_setting` is true when that is the dry-run setting (it has no end);

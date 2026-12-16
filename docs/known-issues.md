@@ -170,6 +170,18 @@ about it.
   documented and tested way back is restoring the backup `tools/deploy` takes before the upgrade.
 - **The newest-data lookup probes every run of every stream** at each pass (two index probes per
   run); measured at 1830 runs (55 ms), not at tens of thousands.
+- **A stream that fails every pass is not shown as failing while a pass runs**: the count starts
+  again at 0 at the start of each pass. A month partition drop that fails is not counted at all.
+- **A failed retention plan is shown as one stream failing** ("1 stream … the others went on"),
+  although no retention ran for any stream in that pass.
+- **A month partition drop holds its streams' rows while it waits for the decisions table**: a
+  change of those streams' retention setting waits as long as the drop does.
+- **The downgrade of 0014 leaves the disk-use row-count cache** (`storage.row_counts`): after a
+  downgrade and a later upgrade the disk-use figures start from old counts until runs are counted again.
+- **Errors of the hourly frame age pass are only logged**: they are not counted on the System page.
+- **The newest-data cap is checked in the app, not in the database**: the statements check the
+  stream's setting and its wait themselves, but not "N days back from the newest data".
+- **If the retention plan fails, the scene-note rule runs without the clock-jump pause.**
 
 ## Not run or not proven
 
