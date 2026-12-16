@@ -41,6 +41,26 @@ and tracks, upgraded to head, and read back through the app's repositories. A re
 later is upgraded through by the same test without an edit; give it a seed when it changes
 the shape of stored data.
 
+## Unacknowledged alerts now go after N + 30 days (1.2.1): read this first
+
+1.2.0 kept every alert nobody had acknowledged, with its event and picture, for ever. 1.2.1 keeps
+such an alert 30 days past its stream's "Keep history for (days)" setting (`OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`),
+then removes it with its picture. Only streams with that setting and unacknowledged alerts older than
+N + 30 days are affected; streams that keep everything keep every alert.
+
+**The first day only counts, once per database.** The first time 1.2.1 runs against the database
+(the settings row `retention.unacked_since` records when) such alerts are only counted for
+`OPENSPAN03_RETENTION_GRACE_HOURS` (24 h): the log says `would remove N unacknowledged alerts older
+than ...`, the System page says how many and until when (`storage.retention.unacked_grace_until`,
+`unacked_would_remove`). Restarts do not start it again; `alembic downgrade 0013` removes the row.
+To see the alerts: the Events page filtered to "Not acknowledged", or
+`GET /events?stream_id=<id>&kind=alert&acknowledged=false&until=<now minus N + 30 days>`.
+
+**Acknowledging does not keep an alert**: an acknowledged one follows N days. To keep them, raise the
+stream's setting or `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS` before upgrading, or set
+`OPENSPAN03_RETENTION_DRY_RUN=true`. The rules are in [operations.md](operations.md#retention).
+1.2.1 has no migration; going back to 1.2.0 keeps what 1.2.1 has removed removed.
+
 ## Retention now covers live runs (1.2.0): read this first
 
 **If any stream has "Keep history for (days)" (`retention_days`) set, this release starts removing

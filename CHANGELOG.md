@@ -3,6 +3,30 @@
 All notable changes to this project are listed here, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.1]
+
+### Upgrade notes (read first)
+
+**Unacknowledged alerts are no longer kept for ever.** 1.2.0 kept every alert nobody had acknowledged, with its event and its picture, however old. From this release such an alert is kept 30 days longer than its stream's "Keep history for (days)" setting (N + 30 days), and then removed with its picture like the rest of the stream's old history.
+
+Who is affected: only streams that have "Keep history for (days)" set **and** have unacknowledged alerts older than that number of days plus 30. Streams with the setting empty (the default) keep every alert, as before. Nothing else that retention keeps changes: an event still going on and each question's latest change stay.
+
+For the first 24 hours after 1.2.1 first runs against a database (`OPENSPAN03_RETENTION_GRACE_HOURS`, once per database) these alerts are only counted, not removed: the log says `retention: stream S: would remove N unacknowledged alerts older than ...`, and the System page (and `storage.retention.unacked_would_remove` and `unacked_grace_until` of `GET /system/status`) says how many and until when. To see which ones would go, before or after upgrading: the Events page filtered to "Not acknowledged" and the stream, or `GET /events?stream_id=<id>&kind=alert&acknowledged=false&until=<now minus N + 30 days>`.
+
+**Acknowledging an alert does not keep it**: an acknowledged alert follows the stream's N days and goes sooner. To keep these alerts, raise the stream's setting, or raise `OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS` (the days past the setting, 30 by default), or set `OPENSPAN03_RETENTION_DRY_RUN=true` (retention then removes nothing for as long as it is set).
+
+This release has no database migration ([docs/upgrade.md](docs/upgrade.md#unacknowledged-alerts-now-go-after-n--30-days-121-read-this-first)).
+
+### Changed
+
+- An alert nobody has acknowledged is kept 30 days past its stream's retention, with its event and picture, then removed like the rest (`OPENSPAN03_RETENTION_UNACKED_EXTRA_DAYS`; 0: no extra time). The 30 days are counted from the cutoff retention works with, so the waiting period after a shorter setting, the newest-data rule, the dry-run setting and a clock pause apply to it too. The hint under the setting and the confirmation before a shorter one say so.
+- How often the disk-use figures refresh is a setting, `OPENSPAN03_STORAGE_USAGE_INTERVAL_S` (30 minutes, as before).
+
+### Fixed
+
+- The System page shows retention failures truthfully: a failure is counted for the whole pass and shown until a pass runs clean (before, a stream that failed every pass showed no failure while the next pass ran), a month partition drop that fails is counted (it was only logged), and a failed hourly frame pass is shown.
+- A failed retention plan is said as such: "Retention did not run on the last pass: ...; nothing was removed by retention", not "Retention failed for 1 stream ... (the others went on)".
+
 ## [1.2.0]
 
 ### Upgrade notes (read first)
