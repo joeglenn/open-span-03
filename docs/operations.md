@@ -531,6 +531,17 @@ kept frames; B 29869, 89999, 24685; E 148725 events, 447966 heatmap rows, 122922
 was cleared mid-pass). C and D: rows and frame listing with the same checksums before and after. A's
 alert nobody acknowledged (four days old) stayed with its picture; the acknowledged one went. A
 query of another stream's newest decisions every 0.2 s answered in 1.4 ms (median), 12.7 ms at most.
+
+Pass length at a larger size (synthetic rows only, no frame files): five streams, each with 365
+ended one-hour runs (one a day) and a live run of two days, at the soak's rates: 2.58 million
+decisions, 2.58 million heatmap rows, 857,000 events and 708,000 kept frame rows in 1830 runs. Four
+streams keep 7 days, one keeps everything, so decisions went row by row. The backlog (5.3 million
+rows) took 46 passes and 33 minutes back to back; a pass while catching up took up to 111 s (the
+first ones, with 20000 rows of each kind per stream), falling to 10 to 30 s once only decisions were
+left. A caught-up pass then took 0.26 to 0.28 s (27 to 31 statements); its longest statement was a
+decisions batch that found nothing (about 50 ms, four per pass), then the newest-data lookup over
+all 1830 runs (55 ms, index probes only). The hourly frame age pass took 0.09 s and a disk-use
+refresh 2.9 s the first time, 0.16 s after.
 The frame directory went from 2.72 GB to 2.18 GB, the database from 1.82 GB to 1.74 GB after
 `VACUUM` (mostly the decisions' partitions). The disk-use figures, counted afresh: A about 199 MB
 of database and 406 MB of frames, B 67 MB and 136 MB, C 267 MB and 545 MB (1.2 s for the first
