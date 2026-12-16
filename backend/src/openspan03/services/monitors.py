@@ -393,7 +393,11 @@ class MonitorService:
                 fresh = await uow.streams.get(stream.id)
                 asks: list[Ask] = await uow.asks.list_for_stream(stream.id)
                 runs: list[Run] = await uow.runs.list_for_stream(stream.id)
-            if fresh is None or not MonitorConfig.of(fresh).enabled:
+            if fresh is None:  # deleted meanwhile: leave nothing of it behind
+                self.forget(stream.id)
+                self.locks.pop(stream.id, None)
+                return
+            if not MonitorConfig.of(fresh).enabled:
                 return
             if not any(a.enabled and a.spec is not None for a in asks):
                 st.last_error = "no enabled asks"

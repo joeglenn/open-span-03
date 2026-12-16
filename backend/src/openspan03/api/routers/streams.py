@@ -271,6 +271,16 @@ def stream_out(
     )
 
 
+def forget_watch_lock(request: Request, stream_id: str, lock: asyncio.Lock) -> None:
+    """The stream was deleted: its lock leaves the table (the monitors share it). A request that
+    already holds or awaits this lock object finds the stream gone and answers 404; one that comes
+    later makes a fresh lock that is dropped again by the same rule, so the table never keeps a
+    deleted stream's entry for long."""
+    locks: dict[str, asyncio.Lock] | None = getattr(request.app.state, "watch_locks", None)
+    if locks is not None and locks.get(stream_id) is lock:
+        del locks[stream_id]
+
+
 def watch_lock(request: Request, stream_id: str) -> asyncio.Lock:
     """Serialises the engine changes of one stream (start, stop, ask changes)."""
     locks: dict[str, asyncio.Lock] | None = getattr(request.app.state, "watch_locks", None)
@@ -633,7 +643,8 @@ async def delete_stream(
     links: Links,
 ) -> None:
     """Delete the stream with its asks, runs, decisions, events, frames and uploaded file."""
-    async with watch_lock(request, stream_id):  # no ask change may resume it meanwhile
+    lock = watch_lock(request, stream_id)
+    async with lock:  # no ask change or start may resume it meanwhile
         if is_running(streams, stream_id):
             raise StreamRunning("stop the stream before deleting it")
         async with store.unit_of_work() as uow:
@@ -642,6 +653,10 @@ async def delete_stream(
             runs = await uow.runs.list_for_stream(stream_id)
             await uow.streams.delete(stream_id)
             await uow.commit()
+        streams.forget(stream_id)  # its finished runtime, drop count and metric series
+        if (monitors := getattr(request.app.state, "monitors", None)) is not None:
+            monitors.forget(stream_id)
+    forget_watch_lock(request, stream_id, lock)
     links.forget(stream_id)
     for run in runs:
         await frames.delete_run(run.id)
@@ -807,6 +822,8 @@ async def start_stream(
     ):
         raise SourceError("the uploaded file is missing", reason="not_found")
     async with watch_lock(request, stream_id):
+        async with store.unit_of_work() as uow:
+            await load_stream(uow, stream_id)  # deleted while this request waited for the lock: 404
         if is_running(streams, stream_id):
             raise StreamRunning("the stream is already running")
         waiting = (

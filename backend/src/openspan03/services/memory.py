@@ -355,6 +355,7 @@ class NoteWriter:
                 await task
         self._tasks.clear()
         self._subs.clear()
+        self._events.clear()  # events still waiting for a note die with the writer
 
     async def drain(self) -> None:
         """Wait until the queue is empty and nothing is being written (tests, shutdown)."""
@@ -404,8 +405,12 @@ class NoteWriter:
         if not isinstance(message, RunEvent):
             return
         event = message.event
+        # Kept only until the trigger that carries its id fires (`_enqueue` takes it out). An event
+        # the trigger does not take (its onset is inside the last event note's frame) never gets a
+        # note of its own: forgetting it here keeps the dict as small as the notes still to come.
         self._events[event.id] = event
-        self._trigger.on_event(event.start_ms, event.id)
+        if not self._trigger.on_event(event.start_ms, event.id):
+            del self._events[event.id]
 
     def _refresh_questions(self) -> None:
         if self._questions_task is not None and not self._questions_task.done():

@@ -153,6 +153,12 @@ docker compose -f deploy/compose.yaml -p openspan03 --env-file "$OPENSPAN03_ENV_
 | `/api/v1/auth/status` | none | `{"setup_required": true}` until the admin exists |
 | `/ws/ping` | session or token | diagnostic WebSocket: answers each message with `pong` (closed with 4401 without credentials) |
 
+Metric labels do not pile up over the life of an install. The labels that come from your own data are `stream`
+(`openspan03_effective_hz`, `openspan03_dropped_beats`, `openspan03_source_reconnects`) and, for
+`openspan03_queue_depth`, `persist:<run id>`. A stream's series are removed when the stream is deleted, and a run's
+`persist:` series when the run ends (so a stream that is stopped but kept still shows its series until it is deleted).
+Every other label is a fixed short list: the stage, the endpoint name and its state, the queue name `inference:<endpoint>`.
+
 ## Backup and restore
 
 [backup.md](backup.md) has the whole procedure: `tools/openspan03-backup backup`, `verify` and

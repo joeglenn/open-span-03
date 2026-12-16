@@ -416,6 +416,20 @@ class StreamManager:
     def runtime(self, stream_id: str) -> StreamRuntime | None:
         return self._runtimes.get(stream_id)
 
+    def forget(self, stream_id: str) -> bool:
+        """The stream was deleted: drop its finished runtime (frame windows, queues, aggregators),
+        its drop count and its metric series. False, and nothing dropped, while its run is still
+        going (a stopping run is not done). No `await`, so no other task runs in between: a
+        request that comes after finds no runtime, never a half-removed one."""
+        runtime = self._runtimes.get(stream_id)
+        if runtime is not None and not runtime.done:
+            return False
+        self._runtimes.pop(stream_id, None)
+        self._scheduler.forget_stream(stream_id)
+        if self._metrics is not None:
+            self._metrics.forget_stream(stream_id)
+        return True
+
     def status(self, stream_id: str) -> StreamStatus | None:
         runtime = self._runtimes.get(stream_id)
         return runtime.status() if runtime is not None else None

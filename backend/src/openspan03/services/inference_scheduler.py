@@ -359,6 +359,10 @@ class InferenceScheduler:
             if not self._closed:
                 self._pump(job.endpoint)
 
+    def forget_stream(self, stream: str) -> None:
+        """A deleted stream's drop count is not needed again (its id is never reused)."""
+        self.dropped.pop(stream, None)
+
     def _export_depth(self, endpoint: str) -> None:
         if self._metrics is not None:
             self._metrics.queue_depth.labels(queue=f"inference:{endpoint}").set(self.pending(endpoint))

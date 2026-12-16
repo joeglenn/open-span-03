@@ -6,6 +6,7 @@ Metrics live on a registry passed in, so tests and several app instances do not 
 
 from __future__ import annotations
 
+import contextlib
 from enum import IntEnum, StrEnum
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
@@ -69,6 +70,18 @@ class Metrics:
         self.source_reconnects = Counter(
             "openspan03_source_reconnects", "Reconnects of a video source.", ["stream"], registry=r
         )
+
+    def forget_stream(self, stream_id: str) -> None:
+        """Drop the series that carry this stream's id (it was deleted): a series per stream ever
+        created would make /metrics longer for the life of the install."""
+        for metric in (self.effective_hz, self.dropped_beats, self.source_reconnects):
+            with contextlib.suppress(KeyError):  # never written: nothing to drop
+                metric.remove(stream_id)
+
+    def forget_queue(self, queue: str) -> None:
+        """Drop one `queue_depth` series (the persistence queue of a run that ended)."""
+        with contextlib.suppress(KeyError):
+            self.queue_depth.remove(queue)
 
     def set_endpoint_state(self, endpoint: str, state: EndpointState) -> None:
         for candidate in EndpointState:

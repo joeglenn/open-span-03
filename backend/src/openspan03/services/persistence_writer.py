@@ -92,6 +92,7 @@ class PersistenceWriter:
         self._first_pending_at: float | None = None
         self._task: asyncio.Task[None] | None = None
         self._closing = False
+        self._series_dropped = False  # the run's queue gauge was removed at close
         self._down: str | None = None
         self._inflight = 0  # decisions at the front of the buffer being written now
         self.stats = WriterStats()
@@ -157,8 +158,7 @@ class PersistenceWriter:
     def _touch(self) -> None:
         if self._first_pending_at is None:
             self._first_pending_at = asyncio.get_running_loop().time()
-        if self._metrics is not None:
-            self._metrics.queue_depth.labels(queue=f"persist:{self._run.id}").set(len(self._decisions))
+        self._export_depth()
         self._changed.notify_all()
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -186,6 +186,18 @@ class PersistenceWriter:
         self.stats.lost_rows += len(self._decisions)
         if self._decisions:
             _log.warning("run %s: %d decisions not stored at shutdown", self._run.id, len(self._decisions))
+        self._forget_queue_series()
+
+    def _export_depth(self) -> None:
+        if self._metrics is not None and not self._series_dropped:
+            self._metrics.queue_depth.labels(queue=f"persist:{self._run.id}").set(len(self._decisions))
+
+    def _forget_queue_series(self) -> None:
+        """A run's queue gauge goes with the run: one series per run ever started would not stop
+        growing (a late write after the close does not bring it back)."""
+        self._series_dropped = True
+        if self._metrics is not None:
+            self._metrics.forget_queue(f"persist:{self._run.id}")
 
     async def abort(self) -> None:
         """Stop at once without flushing (what a crash does): buffered rows are lost."""
@@ -195,6 +207,7 @@ class PersistenceWriter:
                 await self._task
             self._task = None
         self.stats.lost_rows += len(self._decisions)
+        self._forget_queue_series()
 
     async def _loop(self) -> None:
         attempt = 0
@@ -304,5 +317,4 @@ class PersistenceWriter:
         self.stats.flushes += 1
         self.stats.written_rows += inserted
         self.stats.skipped_rows += len(batch) - inserted
-        if self._metrics is not None:
-            self._metrics.queue_depth.labels(queue=f"persist:{self._run.id}").set(len(self._decisions))
+        self._export_depth()

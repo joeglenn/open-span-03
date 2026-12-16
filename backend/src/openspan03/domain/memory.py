@@ -322,14 +322,18 @@ class NoteTrigger:
         if self._start_ms is None:
             self._start_ms = t_ms
 
-    def on_event(self, t_ms: int, event_id: str) -> None:
+    def on_event(self, t_ms: int, event_id: str) -> bool:
+        """Offer an event. True: its id is now in a pending trigger and will come back in the
+        `event_ids` of the trigger `poll` returns. False: no note will carry it (the last event
+        note's frame shows this onset already), so the caller may forget the event."""
         self._seen(t_ms)
         last = self._last_event_ms
         if last is not None and t_ms <= last + self.config.event_window_s * 1000:
             self.coalesced += 1  # the last event note's frame shows this onset already
-            return
+            return False
         self._dirty = True
         self._offer(Trigger(TriggerReason.EVENT, t_ms, event_id, (event_id,)))
+        return True
 
     def on_state_change(self) -> None:
         self._dirty = True

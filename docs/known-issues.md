@@ -100,6 +100,16 @@ about it.
 - **Editing a template does not change the streams made from it earlier.** They keep the asks they
   were given.
 
+## Memory
+
+- **The API process's memory may still grow slowly over weeks.** In a 12-hour run with two cameras it grew about
+  2 MB an hour (from 182 to 230 MB), flattening but not clearly. Two structures that only grew were found and fixed
+  (events a note would never carry, and the runtime, lock and metric series of a deleted stream). Whether anything
+  else grows has not been settled: no run long enough has been measured since.
+- **The picture index of a finished run stays in memory** until its frames are removed (up to 10 minutes of frame
+  times per run, about 0.3 MB) and is rebuilt from disk at start. Many runs without a retention setting
+  add up slowly.
+
 ## Not run or not proven
 
 - **NVIDIA hardware.** Every measurement is from one AMD machine. The `gpu-12gb` profile and
