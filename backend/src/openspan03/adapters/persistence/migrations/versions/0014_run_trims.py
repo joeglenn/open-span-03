@@ -53,6 +53,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The upgrade grace, the clock-jump pause and the last pass are this version's settings: a
+    # later upgrade starts its grace again (docs/upgrade.md).
+    op.execute(
+        "DELETE FROM settings WHERE key IN "
+        "('retention.live_since', 'retention.clock_hold_until', 'retention.last_pass')"
+    )
     op.drop_index("ix_events_standing", table_name="events")
     op.drop_column("streams", "retention_hold_until")
     op.drop_column("streams", "retention_held_days")

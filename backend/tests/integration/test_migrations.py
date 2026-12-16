@@ -63,3 +63,22 @@ async def test_downgrade_base_then_upgrade_head(migrated: Config, engine: AsyncE
             ).scalars()
         )
     assert {t.name for t in metadata.sorted_tables} | {"alembic_version", "decisions_default"} <= tables
+
+
+async def test_downgrade_of_0014_forgets_the_upgrade_grace(migrated: Config, engine: AsyncEngine) -> None:
+    """A later upgrade must get its 24-hour grace again: the downgrade removes the key that
+    records when 1.2.0 first ran (and the clock pause and last pass); other settings stay."""
+    async with engine.begin() as conn:
+        for key in ("retention.live_since", "retention.clock_hold_until", "retention.last_pass", "keep.me"):
+            await conn.execute(
+                text("INSERT INTO settings (key, value) VALUES (:k, CAST(:v AS jsonb))"),
+                {"k": key, "v": '"2026-12-16T00:00:00+00:00"'},
+            )
+    await asyncio.to_thread(command.downgrade, migrated, "0013")
+    async with engine.connect() as conn:
+        keys = set((await conn.execute(text("SELECT key FROM settings"))).scalars())
+    assert "keep.me" in keys
+    assert not keys & {"retention.live_since", "retention.clock_hold_until", "retention.last_pass"}
+    await asyncio.to_thread(command.upgrade, migrated, "head")
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM settings WHERE key = 'keep.me'"))
