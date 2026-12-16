@@ -74,7 +74,20 @@ test("watch view", async ({ page }) => {
   await page.evaluate(() => {
     window.scrollTo(0, 0);
   });
-  await page.screenshot({ path: `${dir ?? "."}/readme-watch.png`, fullPage: true, animations: "disabled" });
+  // From the top of the page down to the end of the first control of the stream settings (High detail),
+  // so the picture shows the video, the asks with their answers, the ribbon and the events, not the
+  // whole settings column (1440 x about 1150 px).
+  const bottom = await page.evaluate(() => {
+    const first = document.querySelector('[data-testid="stream-settings"]')?.children[1];
+    return first ? first.getBoundingClientRect().bottom + window.scrollY + 16 : null;
+  });
+  if (bottom === null) throw new Error("no stream settings on the page");
+  await page.screenshot({
+    path: `${dir ?? "."}/readme-watch.png`,
+    fullPage: true,
+    animations: "disabled",
+    clip: { x: 0, y: 0, width: 1440, height: Math.ceil(bottom) },
+  });
 });
 
 test("adding an ask", async ({ page }) => {
