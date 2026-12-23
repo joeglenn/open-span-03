@@ -116,7 +116,9 @@ WantedBy=timers.target
 `30 3 * * * OPENSPAN03_ENV_FILE=... /path/tools/openspan03-backup backup --keep 14 || notify`.
 Archives are written next to the data by default: copy them to another machine or disk
 (the backup of a disk on the same disk is no backup) and keep at least one copy off the host.
-A backup needs room for the archive twice while it is built (the parts, then the tar).
+A backup needs room for the archive twice while it is built (the parts, then the tar), in a hidden
+`.partial-*` directory beside the archives. One that a killed backup left there is removed by the
+next backup once nothing in it has changed for a day.
 
 ## Verify
 

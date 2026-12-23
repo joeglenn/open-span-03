@@ -253,6 +253,13 @@ do_backup() {
   mkdir -p "$OUT"; chmod 700 "$OUT" 2>/dev/null || true
   [ -d "$DATA_DIR/app" ] || die "no data dir $DATA_DIR/app" 1
   [ -w "$OUT" ] || die "cannot write to $OUT" 1
+  # What a killed backup left. A running one writes to its directory all the time, so nothing in it
+  # changed for a day means it is dead.
+  local partial
+  for partial in "$OUT"/.partial-*; do
+    [ -d "$partial" ] && [ -z "$(find "$partial" -mmin -1440 -print -quit)" ] || continue
+    log "removing the remains of an interrupted backup: $partial"; rm -rf "$partial"
+  done
   local ts; ts="$(date -u +%Y%m%dT%H%M%SZ)"
   WORK="$(mktemp -d "$OUT/.partial-$ts.XXXXXX")"
   local rev pgv image release
