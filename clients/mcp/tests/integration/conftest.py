@@ -17,6 +17,16 @@ import pytest
 PASSWORD = "correct horse battery"
 REPO = Path(__file__).resolve().parents[4]
 SRC = Path(__file__).resolve().parents[2] / "src"
+# The clip rtsp-feed loops when OPENSPAN03_BENCH_DIR is mounted; without it the feed is a test
+# pattern on which the fake model's count never moves.
+BENCH_CLIP = Path("/bench/general/clips/gen007.mp4")
+
+
+@pytest.fixture
+def real_clip() -> None:
+    """Skip a test whose answers must move with the picture when the real clip is not mounted."""
+    if not BENCH_CLIP.exists():
+        pytest.skip("needs real footage: OPENSPAN03_BENCH_DIR was not mounted (the feed is a test pattern)")
 
 
 @pytest.fixture(scope="session")
