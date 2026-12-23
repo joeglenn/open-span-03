@@ -23,7 +23,7 @@ from openspan03.config import Settings
 from openspan03.domain.models import User
 from openspan03.errors import InvalidCredentials, RateLimited
 from openspan03.ports.repositories import UserRepository
-from openspan03.services.auth import AuthService, LoginLimiter
+from openspan03.services.auth import AuthService, LoginLimiter, account_limiter
 
 FAST = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
 LOGIN = "/api/v1/auth/login"
@@ -133,6 +133,17 @@ async def test_limiter_forgets_keys_once_window_and_lockout_have_passed() -> Non
     clock.advance(60 + 60 + 1)  # lockout, then the window
     limiter.prune()
     assert len(limiter) == 0
+
+
+async def test_the_limiter_still_locks_out_after_a_thousand_lockouts_in_a_row() -> None:
+    clock = FakeClock()
+    limiter = account_limiter(clock)
+    for _ in range(1100):
+        for _ in range(10):
+            limiter.reserve("account:admin")
+            locked = limiter.failure("account:admin")
+        assert locked
+        clock.advance(300)  # the longest lockout
 
 
 # -- finding 7: unauthenticated traffic cannot grow the audit log without bound ----------

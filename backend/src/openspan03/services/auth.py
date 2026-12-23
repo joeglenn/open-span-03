@@ -43,7 +43,7 @@ from typing import Any, Literal
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
-from openspan03.clock import Clock
+from openspan03.clock import Clock, backoff_s
 from openspan03.domain.models import ApiToken, AuditEntry, Session, User, new_id
 from openspan03.errors import Conflict, InvalidCredentials, NotFound, RateLimited, ValidationFailed
 from openspan03.ports.repositories import Store, UnitOfWork
@@ -141,7 +141,7 @@ class LoginLimiter:
         if len(record.failures) < self._max_failures:
             return False
         record.strikes += 1
-        lockout = min(self._lockout_s * 2 ** (record.strikes - 1), self._max_lockout_s)
+        lockout = backoff_s(self._lockout_s, self._max_lockout_s, record.strikes - 1)
         record.locked_until = now + lockout
         record.failures.clear()
         return True
