@@ -41,7 +41,8 @@
 # file is a 404, an unknown file is never read). docs/operations.md has the details.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# -P: through releases/current the release is the directory the link points to, not "current"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TOOL_VERSION=1
 
 die() { echo "openspan03-backup: $1" >&2; exit "${2:-1}"; }
@@ -94,7 +95,9 @@ while [ $# -gt 0 ]; do
 done
 case "$KEEP" in '' | *[!0-9]*) die "--keep must be a number" 2 ;; esac
 
-[ -f "$ENV_FILE" ] || die "no env file at $ENV_FILE (--env-file, see deploy/env.example)" 2
+# verify reads only the archive: it works on a machine without the install
+[ -f "$ENV_FILE" ] || { [ "$cmd" = verify ] && ENV_FILE=/dev/null; } \
+  || die "no env file at $ENV_FILE (--env-file, see deploy/env.example)" 2
 [ -f "$COMPOSE_FILE" ] || die "no compose file at $COMPOSE_FILE" 2
 command -v docker >/dev/null || die "docker not found" 2
 command -v sha256sum >/dev/null || die "sha256sum not found" 2
@@ -103,7 +106,7 @@ setting() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
 DATA_DIR="$(setting OPENSPAN03_DATA_DIR)"
 SECRETS_DIR="$(setting OPENSPAN03_SECRETS_DIR)"
 PORT="$(setting OPENSPAN03_HTTP_PORT)"; PORT="${PORT:-8600}"
-[ -n "$DATA_DIR" ] && [ -n "$SECRETS_DIR" ] || die "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $ENV_FILE" 2
+[ "$cmd" = verify ] || { [ -n "$DATA_DIR" ] && [ -n "$SECRETS_DIR" ]; } || die "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $ENV_FILE" 2
 UID_="$(setting OPENSPAN03_UID)"; UID_="${UID_:-$(id -u)}"
 GID_="$(setting OPENSPAN03_GID)"; GID_="${GID_:-$(id -g)}"
 DB_IMAGE="$(setting OPENSPAN03_DB_IMAGE)"; DB_IMAGE="${DB_IMAGE:-pgvector/pgvector:1.0.0-pg17}"
@@ -168,12 +171,12 @@ MAX_MEMBER_BYTES=$((8 * 1024 * 1024 * 1024))
 TOC_TYPES="ACL|TABLE|TABLE DATA|TABLE ATTACH|INDEX|INDEX ATTACH|CONSTRAINT|CHECK CONSTRAINT|FK CONSTRAINT|DEFAULT|SEQUENCE|SEQUENCE OWNED BY|SEQUENCE SET|EXTENSION|COMMENT|SCHEMA|STATISTICS DATA|ENCODING|STDSTRINGS|SEARCHPATH"
 
 # check_data_tar: only regular files and directories, no absolute or `..` names, no member
-# over MAX_MEMBER_BYTES, and the logical size of everything fits on the data disk (a sparse
-# member claims more than it stores; an install cut short by a full disk is worse than a
-# refusal). Reads `tar -tv` on stdin, prints what is wrong.
+# over MAX_MEMBER_BYTES, and for a restore (ROOM is set) the logical size of everything fits on
+# the data disk (a sparse member claims more than it stores; an install cut short by a full disk
+# is worse than a refusal). Reads `tar -tv` on stdin, prints what is wrong.
+ROOM=""
 check_data_tar() {
-  local free; free="$(df -PB1 --output=avail "$DATA_DIR" 2>/dev/null | tail -n 1 | tr -d ' ')"
-  awk -v max="$MAX_MEMBER_BYTES" -v free="${free:-0}" '
+  awk -v max="$MAX_MEMBER_BYTES" -v room="$ROOM" '
     {
       kind = substr($1, 1, 1); size = $3 + 0
       name = $0; sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +/, "", name); sub(/ -> .*$/, "", name)
@@ -183,7 +186,7 @@ check_data_tar() {
       total += size
     }
     END {
-      if (free > 0 && total > free) { print "the files add up to " total " bytes, the data disk has " free " free"; bad = 1 }
+      if (room != "" && total > room + 0) { printf "the files add up to %.0f bytes, the data disk has room for %.0f\n", total, room; bad = 1 }
       exit bad ? 1 : 0
     }'
 }
@@ -250,6 +253,13 @@ do_backup() {
   mkdir -p "$OUT"; chmod 700 "$OUT" 2>/dev/null || true
   [ -d "$DATA_DIR/app" ] || die "no data dir $DATA_DIR/app" 1
   [ -w "$OUT" ] || die "cannot write to $OUT" 1
+  # What a killed backup left. A running one writes to its directory all the time, so nothing in it
+  # changed for a day means it is dead.
+  local partial
+  for partial in "$OUT"/.partial-*; do
+    [ -d "$partial" ] && [ -z "$(find "$partial" -mmin -1440 -print -quit)" ] || continue
+    log "removing the remains of an interrupted backup: $partial"; rm -rf "$partial"
+  done
   local ts; ts="$(date -u +%Y%m%dT%H%M%SZ)"
   WORK="$(mktemp -d "$OUT/.partial-$ts.XXXXXX")"
   local rev pgv image release
@@ -367,6 +377,11 @@ do_restore() {
     (cd "$(dirname "$ARCHIVE")" && sha256sum --status -c "$(basename "$ARCHIVE").sha256") || die "$ARCHIVE does not match its .sha256 file" 3
   fi
   open_archive "$ARCHIVE"
+  # room for the files: what is free plus the present files, which are removed before unpacking
+  local disk="$DATA_DIR/app"
+  until [ -d "$disk" ]; do disk="$(dirname "$disk")"; done
+  ROOM="$(df -B1 --output=avail "$disk" | tail -n 1 | tr -d ' ')"
+  [ ! -d "$DATA_DIR/app" ] || ROOM=$((ROOM + $(tool -v "$DATA_DIR/app:/data:ro" --entrypoint du "$DB_IMAGE" -s -B1 /data | cut -f1)))
   verify_plain "$PLAIN"
   local arev; arev="$(manifest_get alembic_revision "$M")"
 

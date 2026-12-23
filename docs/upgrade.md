@@ -31,7 +31,8 @@ What `tools/deploy` does, in order:
 4. runs the migrations with the new image (`openspan03-api-start migrate`);
 5. brings the stack up on the new images and waits for `/readyz`;
 6. runs `deploy/smoke.sh`;
-7. records the release and prunes all but the last three (and their images);
+7. records the release and prunes all but the last three (and their images), never the one that ran
+   before;
 8. prints the rollback commands.
 
 Migrations run forward only. They are tested against data: for each revision of the chain
@@ -154,7 +155,8 @@ longer read; remove them from your env file. A new install has none of this.
 
 Migrations are **not** guaranteed to work with older code, so an older release is never started on
 a database that a newer one has migrated. What you can do depends on whether the upgrade ran a
-migration; `tools/deploy` prints the right commands at its end.
+migration; `tools/deploy` prints the right commands at its end (after the first deploy over an
+install started from a checkout, [install.md](install.md), they go back to that checkout and its images).
 
 **No migration ran** (the deploy said "no migrations to run"): the database still fits the
 previous release, so a code-only switch is safe. Start that release's images and move the link:

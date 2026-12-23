@@ -102,8 +102,8 @@ Run it from a checkout; the target needs Docker with Compose and curl, nothing e
    HTML and headers, that a protected route answers 401 with a problem body, that a
    2 MiB body gets 413, and that a WebSocket without credentials is closed with 4401.
 7. The release is recorded in `releases/HISTORY` and `releases/current`; the last
-   three releases are kept (`OPENSPAN03_KEEP_RELEASES`), older release dirs and their
-   images are removed.
+   three releases are kept (`OPENSPAN03_KEEP_RELEASES`), always with the one that ran before this
+   deploy; older release dirs and their images are removed.
 8. The commands to roll back are printed.
 
 A failure in any step stops the deploy. Before step 5 the running stack is untouched;
@@ -112,26 +112,11 @@ after it, roll back as below. Take a full backup first (`tools/openspan03-backup
 
 ### Rolling back
 
-Code only (the schema stays migrated, which works while migrations are additive):
-
-```sh
-cd <remote dir>/releases/<old sha>
-OPENSPAN03_ENV_FILE=<env file> OPENSPAN03_RELEASE=<old sha> \
-  docker compose -f deploy/compose.yaml -p openspan03 --env-file <env file> up -d --wait
-ln -sfn <old sha> ../current
-```
-
-With the database: stop `api` and `web`, restore the dump taken before the bad deploy,
-then start the old release as above:
-
-```sh
-docker compose ... stop api web
-docker compose ... exec -T db pg_restore -U openspan03 -d openspan03 --clean --if-exists < <dump>
-```
-
-`tools/deploy` prints both with the paths filled in. To go back to a full archive
-(database and files, for example after a migration that cannot be run backwards) see
-[upgrade.md](upgrade.md).
+`tools/deploy` prints the commands for the deploy it just made, with the paths filled in. There are
+two cases, both in [upgrade.md](upgrade.md#roll-back): when no migration ran, start the previous
+release's images again; when one ran, restore the archive taken before it with
+`tools/openspan03-backup restore`. An older release refuses to start on a database that a newer one
+has migrated, so switching the code alone does not work there.
 
 ### Day to day
 

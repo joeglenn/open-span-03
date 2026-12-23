@@ -19,6 +19,13 @@ mkdir -p /data/app /data/postgres /data/secrets
   || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /data/secrets/db_password
 [ -e /data/secrets/inference_key ] || : > /data/secrets/inference_key
 
+# One container per /data. PostgreSQL's own check compares PIDs, which mean nothing in another
+# container: two would write the same files. The kernel drops this lock with the last process.
+exec 9> /data/.lock
+flock -n 9 || { echo "openspan03-aio-start: /data is in use by another container (or cannot be locked)" >&2; exit 1; }
+# So these are left from a crash, and their PID may now be another process: PostgreSQL would not start.
+rm -f /data/postgres/pgdata/postmaster.pid /var/run/postgresql/.s.PGSQL.5432.lock
+
 # The pgvector image's own entrypoint: initdb, the role and the database on first start,
 # then postgres. It works as any non-root user.
 POSTGRES_USER=openspan03 POSTGRES_DB=openspan03 \
@@ -30,7 +37,7 @@ stop() {
   trap - TERM INT
   # The API first (it flushes its writes to the database), then the proxy, then the database,
   # all inside Docker's default 10 s: uvicorn closes open responses after 5 s
-  # (UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN below) and is killed at 7 s if its shutdown hangs.
+  # (deploy/api-start.sh) and is killed at 7 s if its shutdown hangs.
   [ -z "${api:-}" ] || kill -TERM "$api" 2>/dev/null || :
   [ -z "${web:-}" ] || kill -TERM "$web" 2>/dev/null || :
   if [ -n "${api:-}" ]; then
@@ -58,7 +65,6 @@ OPENSPAN03_DATA_DIR=/data/app \
   OPENSPAN03_DATABASE_PASSWORD_FILE=/data/secrets/db_password \
   OPENSPAN03_INFERENCE_KEY_FILE=/data/secrets/inference_key \
   OPENSPAN03_FORWARDED_ALLOW_IPS=127.0.0.1 OPENSPAN03_API_HOST=127.0.0.1 OPENSPAN03_API_PORT=8000 \
-  UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=5 \
   openspan03-api-start &
 api=$!
 
