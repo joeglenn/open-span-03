@@ -34,10 +34,10 @@ exactly these revisions:
 ```sh
 M=/path/to/models
 hf download google/tipsv2-b14 --revision ed1e4dc6b74bf3935ae099e9d5eb30fa96528454 --local-dir $M/tipsv2
-# the OWLv2 repo also holds a pickle copy of its weights, which the service refuses to load:
+# the OWLv2 and SAM 3 repos also hold a pickle copy of their weights, which the service refuses to load:
 hf download google/owlv2-base-patch16-ensemble --revision cfd3195ba4ea9592eec887ded089f4c08eff231d --local-dir $M/owlv2 --exclude pytorch_model.bin
 # optional, gated (accept the licence on the model page and `hf auth login` first):
-hf download facebook/sam3 --revision 3c879f39826c281e95690f02c7821c4de09afae7 --local-dir $M/sam3
+hf download facebook/sam3 --revision 3c879f39826c281e95690f02c7821c4de09afae7 --local-dir $M/sam3 --exclude sam3.pt
 # or, instead of tipsv2-b14, the larger one:
 hf download google/tipsv2-l14 --revision 52847a71eb02a3082c370fbcd98cd799687bd4d0 --local-dir $M/tipsv2
 ```
