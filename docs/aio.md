@@ -27,12 +27,17 @@ runs `deploy/smoke.sh`, restarts it and checks that it stops cleanly.
 ```sh
 docker run -d --name openspan03 --restart unless-stopped \
   -p 8600:8080 -v openspan03-data:/data openspan03-aio:latest
+```
+
+The first start takes up to half a minute while the database is created. Once `docker ps` shows the
+container as healthy, read the setup code:
+
+```sh
 docker exec openspan03 cat /data/app/setup-code
 ```
 
 Open `http://localhost:8600/`, enter the setup code and choose the admin password, then add your
-model server under *Settings > Models*. The container is healthy (`docker ps`) once the API is
-ready; the first start takes about half a minute while the database is created.
+model server under *Settings > Models*.
 
 Settings from [settings.md](settings.md) are passed as environment variables, one by one with
 `-e` or from a file with `--env-file` (the API settings of `deploy/env.example`), for example
@@ -87,23 +92,47 @@ blind way it can reach the web container under compose (its routes still need cr
 
 ## Upgrade
 
-Rebuild the image from the newer release (`git pull && ./x aio`), then remove and start the
-container again with the same `/data`. The API runs the database migrations on start and refuses
-a database a newer release has migrated ([upgrade.md](upgrade.md)). Back up first.
+[Back up](#backup) first. Then rebuild the image from the newer release and remove the container
+(`/data` stays, in the volume or in your directory):
+
+```sh
+git pull && ./x aio
+docker stop openspan03
+docker rm -v openspan03
+```
+
+Start it again with the same `docker run` command of [Run](#run) that you used before: the plain one
+with `-v openspan03-data:/data`, the hardened one with its `--user` and
+`-v "$HOME/open-span-03-data:/data"`. (The other one starts on a different `/data`, an empty app that
+asks for a setup code; nothing is lost, remove that container and use the right command.)
+The API runs the database migrations on start and refuses a database a newer release has migrated
+([upgrade.md](upgrade.md)).
 
 ## Backup
 
 `tools/openspan03-backup` needs the compose stack. For this image, stop the container and copy
-`/data` (database files and app data from the same moment):
+`/data` (database files and app data from the same moment). `--volumes-from` takes the `/data` the
+container really has, so this is the same for the plain and the hardened run:
 
 ```sh
 docker stop openspan03
-docker run --rm -v openspan03-data:/data --entrypoint tar openspan03-aio:latest \
+docker run --rm --user 0 --volumes-from openspan03:ro --entrypoint tar openspan03-aio:latest \
   -czf - -C /data . > openspan03-data.tar.gz
 docker start openspan03
+tar -tzf openspan03-data.tar.gz | grep pgdata/PG_VERSION
 ```
 
-Restore into a new, empty volume, then start a container on it:
+The last command must print `./postgres/pgdata/PG_VERSION`: the archive holds the database. If it
+prints nothing, the archive is no backup.
+
+To restore, first remove the container if there still is one (its `/data` stays):
+
+```sh
+docker stop openspan03
+docker rm -v openspan03
+```
+
+Then, for the plain run, unpack into a new, empty volume and start a container on it:
 
 ```sh
 docker volume create openspan03-restored
@@ -112,5 +141,19 @@ docker run --rm -i -v openspan03-restored:/data --entrypoint tar openspan03-aio:
 docker run -d --name openspan03 --restart unless-stopped \
   -p 8600:8080 -v openspan03-restored:/data openspan03-aio:latest
 ```
+
+For the hardened run, unpack into a new, empty directory of your own user:
+
+```sh
+mkdir "$HOME/open-span-03-restored"
+tar -xzf openspan03-data.tar.gz -C "$HOME/open-span-03-restored"
+docker run -d --name openspan03 --restart unless-stopped -p 8600:8080 \
+  --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --tmpfs /var/run/postgresql \
+  --cap-drop ALL --security-opt no-new-privileges \
+  -v "$HOME/open-span-03-restored:/data" openspan03-aio:latest
+```
+
+An archive of either run can be restored into the other. From then on the app lives in
+`openspan03-restored` (or `open-span-03-restored`): use that name in the run command of an upgrade.
 
 The archive holds `secret.key` and the database password: keep it as private as the install.
