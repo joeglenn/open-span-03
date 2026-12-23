@@ -149,6 +149,8 @@ async def test_at_most_two_sample_frames_are_decoded_at_once(monkeypatch: pytest
         async def close(self) -> None: ...
 
     monkeypatch.setattr(asks_module, "FfmpegFileSource", Source)
+    # A fresh cap: a semaphore that once had to wait stays bound to that test's event loop.
+    monkeypatch.setattr(asks_module, "_SAMPLES", asyncio.Semaphore(2))
     got = await asyncio.gather(*(asks_module._first_frame(Path("x.mp4")) for _ in range(5)))
     assert got == [b"jpeg"] * 5
     assert peak == 2
