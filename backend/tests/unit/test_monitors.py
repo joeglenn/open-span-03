@@ -483,6 +483,26 @@ def test_enabled_monitors_come_back_after_a_crash_and_a_restart(tmp_path: Path) 
         assert c.get(f"/api/v1/streams/{sid}/status").json()["state"] == "stopped"
 
 
+def test_switching_off_stops_a_stream_started_by_hand(tmp_path: Path) -> None:
+    """The Monitors page shows such a stream as on; one switch-off must stop it."""
+    store = InMemoryStore()
+    with make_client(tmp_path, store) as c:
+        Api(c, store, tmp_path, TruthBackend()).login()
+        created = {"name": "gate", "kind": "rtsp", "uri": "rtsp://cam.example/x"}
+        sid = c.post("/api/v1/streams", json=created).json()["id"]
+        assert c.post(f"/api/v1/streams/{sid}/asks", json={"question": RED_Q}).status_code == 201
+        assert c.post(f"/api/v1/streams/{sid}/start", json={}).status_code == 200
+        assert c.get(f"/api/v1/streams/{sid}/monitor").json()["enabled"] is False
+        assert c.get(f"/api/v1/streams/{sid}/status").json()["state"] != "stopped"
+        body = c.patch(f"/api/v1/streams/{sid}/monitor", json={"enabled": False}).json()
+        assert body["enabled"] is False
+        assert c.get(f"/api/v1/streams/{sid}/status").json()["state"] == "stopped"
+        # a change that does not name `enabled` leaves a hand-started run alone
+        assert c.post(f"/api/v1/streams/{sid}/start", json={}).status_code == 200
+        c.patch(f"/api/v1/streams/{sid}/monitor", json={"cadence_preset": "eco"})
+        assert c.get(f"/api/v1/streams/{sid}/status").json()["state"] != "stopped"
+
+
 def test_monitor_routes_validate(tmp_path: Path) -> None:
     store = InMemoryStore()
     with make_client(tmp_path, store) as c:

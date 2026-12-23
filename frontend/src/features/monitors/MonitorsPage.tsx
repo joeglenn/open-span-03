@@ -18,7 +18,7 @@ import { useSystemStatus } from "@/app/useSystemStatus";
 import type { Monitor } from "@/lib/api/types";
 import { useApi } from "@/lib/api/useApi";
 
-import { CADENCE_PRESETS, cadenceTruth, healthDetail, highDetailFallback, healthFacts, healthNotes, healthRaw, healthState } from "./health";
+import { CADENCE_PRESETS, cadenceTruth, healthDetail, highDetailFallback, healthFacts, healthNotes, healthRaw, healthState, switchOn } from "./health";
 import { MonitorForm } from "./MonitorForm";
 import { retentionSummary, usageOf, type StreamStorage } from "@/features/storage/retention";
 import { describeSchedule } from "./schedule";
@@ -187,11 +187,13 @@ export function MonitorsPage() {
 
   // Switch positions clicked, with the server's value at the click: shown until the
   // list reports a different value (the confirmation, or someone else's change).
-  const [pending, setPending] = useState<Record<string, { on: boolean; was: boolean }>>({});
+  // `was` holds the run too, so a later run started by hand is not masked by an old click.
+  const [pending, setPending] = useState<Record<string, { on: boolean; was: string }>>({});
+  const shown = (m: Monitor) => `${String(switchOn(m))}|${m.health.run_id ?? ""}`;
   const toggle = async (monitor: Monitor, enabled: boolean) => {
     setBusy(monitor.stream_id);
     setError(null);
-    setPending((p) => ({ ...p, [monitor.stream_id]: { on: enabled, was: monitor.enabled } }));
+    setPending((p) => ({ ...p, [monitor.stream_id]: { on: enabled, was: shown(monitor) } }));
     try {
       await api.patch("/api/v1/streams/{stream_id}/monitor", { path: { stream_id: monitor.stream_id }, body: { enabled } });
       monitors.reload();
@@ -269,7 +271,7 @@ export function MonitorsPage() {
               <MonitorRow
                 key={m.stream_id}
                 monitor={m}
-                enabled={pending[m.stream_id]?.was === m.enabled ? (pending[m.stream_id]?.on ?? m.enabled) : m.enabled}
+                enabled={pending[m.stream_id]?.was === shown(m) ? (pending[m.stream_id]?.on ?? switchOn(m)) : switchOn(m)}
                 busy={busy === m.stream_id}
                 detail={detailOf(m.stream_id)}
                 usage={system.state === "ready" ? usageOf(system.data, m.stream_id) : undefined}

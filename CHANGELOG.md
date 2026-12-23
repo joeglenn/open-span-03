@@ -15,6 +15,7 @@ All notable changes to this project are listed here, newest first. The format fo
 - Deleting a question on a running stream no longer stops every write of that run, and an alert of a deleted question no longer holds every later alert of the install.
 - Adding, changing or removing a question's alert on a running stream takes effect at once, not at the end of the run.
 - Resuming a run takes the question's open state change, never an alert of the same moment, and a question whose stored state read "unknown" resumes from its events.
+- Monitors page: a camera started by hand shows its switch on, and one switch-off stops it (it showed "Running" with the switch off and took two clicks).
 - The Live page notices the stream's next run instead of showing "Live" over a frozen picture; a failed question change undoes only that question; an Events filter change no longer mixes in the old filter's older page.
 - `GET /runs/{id}/localizations` reads only the requested page; requests for unknown stream ids no longer leave a lock behind; `/ws/ping` closes with 4401 when its session or token ends; `OPENSPAN03_LOG_LEVEL` is read in any case; compile previews decode at most two sample frames at once.
 - Memory growth: the scheduler's record of finished calls and the link service's preview lookups are trimmed.
