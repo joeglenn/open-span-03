@@ -12,8 +12,10 @@ import pytest
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
 from openspan03.ports.repositories import UnitOfWork
+from openspan03.ports.storage import frame_key
 
 BEATS = 20_000
 
@@ -81,6 +83,19 @@ async def touched(engine: AsyncEngine, statements: list[tuple[str, Any]], table:
             plan = await conn.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters)
             total += rows_touched(plan.scalar_one()[0]["Plan"], table)
     return total
+
+
+async def test_the_frames_events_use_are_not_found_by_reading_every_frame(
+    long_runs: SqlStore, engine: AsyncEngine, statements: list[tuple[str, Any]]
+) -> None:
+    keys = [frame_key("r1", t) for t in range(1, 101)]
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE events SET frame_id = NULL WHERE frame_id = 'fr17'"))
+    statements.clear()
+    used = await SqlMemoryRepository(engine).referenced_frame_paths(keys)
+    assert used == set(keys) - {frame_key("r1", 7)}
+    frames = [s for s in statements if "FROM frames" in s[0]]
+    assert await touched(engine, frames, "frames") <= 200  # of 40 000
 
 
 Read = Callable[[UnitOfWork], Awaitable[Any]]
