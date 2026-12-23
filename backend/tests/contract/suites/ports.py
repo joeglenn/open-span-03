@@ -9,11 +9,9 @@ from __future__ import annotations
 import asyncio
 import math
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import pytest
 
-from openspan03.clock import Clock, FakeClock
 from openspan03.domain.asks import AskOption, AskSpec
 from openspan03.errors import InferenceUnavailable, NotFound
 from openspan03.ports.eventbus import EventBus
@@ -451,24 +449,3 @@ class FrameStoreContract:
         assert await frame_store.put("run1", 0, b"\xff\xd8two") == key
         assert await frame_store.get(key) == b"\xff\xd8two"
         assert await frame_store.delete_run("run1") == 1
-
-    @pytest.fixture
-    def frame_store_with_clock(self) -> Callable[[Clock], FrameStore]:
-        raise NotImplementedError  # pragma: no cover
-
-    async def test_sweep_removes_old_runs_except_kept(
-        self, frame_store_with_clock: Callable[[Clock], FrameStore]
-    ) -> None:
-        clock = FakeClock(datetime.now(UTC))
-        store = frame_store_with_clock(clock)
-        old = await store.put("run1", 0, TINY_JPEG)
-        await store.pin(await store.put("run1", 200, TINY_JPEG))
-        kept = await store.put("run2", 0, TINY_JPEG)
-        assert await store.sweep(max_age_s=3600) == 0  # everything is fresh
-        clock.advance(7200)
-        fresh = await store.put("run3", 0, TINY_JPEG)
-        assert await store.sweep(max_age_s=3600, keep={"run2"}) == 2  # run1: ring + pinned
-        with pytest.raises(NotFound):
-            await store.get(old)
-        assert await store.get(kept) == TINY_JPEG
-        assert await store.get(fresh) == TINY_JPEG

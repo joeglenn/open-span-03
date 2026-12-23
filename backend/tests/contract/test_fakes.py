@@ -12,7 +12,6 @@ from openspan03.adapters.perception.fake import FakePerceptionClient
 from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.sources.fake import FakeFrameSource
 from openspan03.adapters.storage.fake import InMemoryFrameStore
-from openspan03.clock import Clock
 from openspan03.ports.eventbus import EventBus
 from openspan03.ports.inference import ChatClient, DecisionBackend, EmbeddingClient, Grounder
 from openspan03.ports.perception import PerceptionClient
@@ -82,10 +81,6 @@ class TestFrameStore(FrameStoreContract):
     @pytest.fixture(params=["fake"])
     def frame_store(self) -> FrameStore:
         return InMemoryFrameStore()
-
-    @pytest.fixture
-    def frame_store_with_clock(self) -> Callable[[Clock], FrameStore]:
-        return lambda clock: InMemoryFrameStore(clock=clock)
 
 
 class TestRepositories(RepositoryContract):

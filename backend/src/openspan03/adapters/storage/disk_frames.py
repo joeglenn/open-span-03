@@ -11,7 +11,7 @@ and by bytes; pinned frames count against neither. Writes go to a hidden temp fi
 that is renamed into place, so a reader never sees half a frame. On start the ring
 index is rebuilt from the directory and leftover temp files are removed.
 
-File work (writes with fsync, reads, pins, sweeps) runs in `executor` (the app's I/O
+File work (writes with fsync, reads, pins, scans, removals) runs in `executor` (the app's I/O
 pool) or, without one, in asyncio's default pool: never on the event loop. A file's
 modification time is set from the Clock, so retention follows the app's clock.
 """
@@ -28,17 +28,16 @@ import os
 import re
 import secrets
 import shutil
-from collections.abc import Callable, Collection, Sequence, Set
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 from openspan03.clock import Clock, SystemClock
 from openspan03.errors import NotFound, ValidationFailed
-from openspan03.ports.storage import RunFiles, frame_key
+from openspan03.ports.storage import RunFiles, frame_key, parse_frame_key
 
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-_KEY = re.compile(r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]{0,63})/(?P<t>\d{12})\.jpg")
 _FRAME_NAME = re.compile(r"(?P<t>\d{12})\.jpg")
 _RING, _PINNED = "ring", "pinned"
 _NO_SPACE = frozenset({errno.ENOSPC, errno.EDQUOT})
@@ -114,11 +113,6 @@ def _check_run(run_id: str) -> str:
     if not _RUN_ID.fullmatch(run_id):
         raise ValidationFailed("run id must be 1-64 letters, digits, '-' or '_'")
     return run_id
-
-
-def _parse_key(key: str) -> tuple[str, int] | None:
-    match = _KEY.fullmatch(key)
-    return (match["run"], int(match["t"])) if match else None
 
 
 def _write_atomic(path: Path, data: bytes, mtime: float | None = None) -> None:
@@ -239,7 +233,7 @@ class DiskFrameStore:
         return frame_key(run_id, t_media_ms)
 
     async def get(self, key: str) -> bytes:
-        parsed = _parse_key(key)
+        parsed = parse_frame_key(key)
         if parsed is not None:
             run_id, t = parsed
             for area in (_PINNED, _RING):
@@ -248,7 +242,7 @@ class DiskFrameStore:
         raise NotFound(f"frame {key}")
 
     async def delete(self, key: str) -> None:
-        parsed = _parse_key(key)
+        parsed = parse_frame_key(key)
         if parsed is None:
             return
         run_id, t = parsed
@@ -267,7 +261,7 @@ class DiskFrameStore:
 
         True when the frame is pinned (now or already); False when it does not exist.
         """
-        parsed = _parse_key(key)
+        parsed = parse_frame_key(key)
         if parsed is None:
             return False
         run_id, t = parsed
@@ -278,13 +272,6 @@ class DiskFrameStore:
             if moved and run_id in self._rings:
                 self._rings[run_id].remove(t)
             return True
-
-    async def sweep(self, *, max_age_s: float, keep: Set[str] = frozenset()) -> int:
-        """Retention: remove every run (ring and pinned) whose newest file is older than
-        `max_age_s`, except the runs in `keep`. Returns the number of frames removed."""
-        cutoff = self._clock.now().timestamp() - max_age_s
-        async with self._lock:
-            return await self._run(self._sweep, cutoff, frozenset(keep))
 
     def write_state(self) -> WriteState:
         return WriteState(self.write_failures, self._last_failure_at, self._last_ok_at)
@@ -335,7 +322,9 @@ class DiskFrameStore:
     def _scan(self, only: frozenset[str] | None, skip: frozenset[str]) -> list[FrameFile]:
         found: list[FrameFile] = []
         # Named runs: just their dirs (retention scans one run at a time; listing all is O(runs^2)).
-        run_dirs = self._root.iterdir() if only is None else (self._root / r for r in only if _RUN_ID.fullmatch(r))
+        run_dirs = (
+            self._root.iterdir() if only is None else (self._root / r for r in only if _RUN_ID.fullmatch(r))
+        )
         for run_dir in run_dirs:
             run_id = run_dir.name
             if not run_dir.is_dir() or not _RUN_ID.fullmatch(run_id) or run_id in skip:
@@ -425,17 +414,6 @@ class DiskFrameStore:
         pinned.parent.mkdir(parents=True, exist_ok=True)
         os.replace(ring_path, pinned)  # same file system: atomic
         return True
-
-    def _sweep(self, cutoff: float, keep: frozenset[str]) -> int:
-        removed = 0
-        for run_dir in list(self._root.iterdir()):
-            run_id = run_dir.name
-            if not run_dir.is_dir() or not _RUN_ID.fullmatch(run_id) or run_id in keep:
-                continue
-            mtimes = [p.stat().st_mtime for p in run_dir.rglob("*.jpg")]
-            if not mtimes or max(mtimes) < cutoff:
-                removed += self._remove_run(run_id)
-        return removed
 
     # ---- extras beyond the port ------------------------------------------------------
 

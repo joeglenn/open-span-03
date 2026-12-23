@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from openspan03.adapters.storage.disk_frames import DiskFrameStore, RingLimits
-from openspan03.clock import FakeClock
 from openspan03.errors import NotFound, ValidationFailed
 
 JPEG = b"\xff\xd8" + b"x" * 98  # 100 bytes
@@ -131,31 +129,6 @@ def test_limits_validate() -> None:
     with pytest.raises(ValueError, match="max_bytes"):
         RingLimits(max_bytes=0)
     assert RingLimits().duration_ms == 10 * 60 * 1000
-
-
-async def test_retention_sweep(tmp_path: Path) -> None:
-    clock = FakeClock(datetime(2026, 6, 1, tzinfo=UTC))
-    store = DiskFrameStore(tmp_path, clock=clock)
-    old_key = await store.put("old", 0, JPEG)
-    await store.pin(old_key)
-    await store.put("old", 200, JPEG)
-    await store.put("new", 0, JPEG)
-    new_pin = await store.put("new", 200, JPEG)
-    await store.pin(new_pin)
-    long_ago = (clock.now() - timedelta(days=10)).timestamp()
-    for path in (tmp_path / "old").rglob("*.jpg"):
-        os.utime(path, (long_ago, long_ago))
-
-    removed = await store.sweep(max_age_s=7 * 86400)
-    assert removed == 2
-    assert not (tmp_path / "old").exists()
-    assert await store.get(new_pin) == JPEG
-    assert store.ring_bytes("old") == 0
-    # Keep-list: runs still in use are never swept.
-    for path in (tmp_path / "new").rglob("*.jpg"):
-        os.utime(path, (long_ago, long_ago))
-    assert await store.sweep(max_age_s=86400, keep={"new"}) == 0
-    assert await store.sweep(max_age_s=86400) == 2
 
 
 async def test_delete_run_counts_ring_and_pinned(tmp_path: Path) -> None:
