@@ -61,15 +61,19 @@ def _with_alert(spec: AskSpec, alert: Alert | None) -> AskSpec:
         raise ValidationFailed("alert.on must be one of the option keys of the ask") from exc
 
 
+_SAMPLES = asyncio.Semaphore(2)  # at most two sample frames decoded at once: each one is an ffmpeg
+
+
 async def _first_frame(path: Path) -> bytes | None:
-    source = FfmpegFileSource(path, options=FfmpegOptions())
-    try:
-        async with asyncio.timeout(SAMPLE_FRAME_TIMEOUT_S):
-            async for frame in source.frames():
-                return frame.jpeg
-    finally:
-        with contextlib.suppress(Exception):
-            await source.close()
+    async with _SAMPLES:
+        source = FfmpegFileSource(path, options=FfmpegOptions())
+        try:
+            async with asyncio.timeout(SAMPLE_FRAME_TIMEOUT_S):
+                async for frame in source.frames():
+                    return frame.jpeg
+        finally:
+            with contextlib.suppress(Exception):
+                await source.close()
     return None
 
 
