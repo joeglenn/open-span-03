@@ -132,7 +132,7 @@ The API ignores them.
 | `OPENSPAN03_ENV_FILE` | | the env file itself: compose passes it to the API container and the tools read it. `tools/deploy` default `<remote dir>/openspan03.env`; `tools/openspan03-backup` default `~/apps/open-span-03/openspan03.env` |
 | `OPENSPAN03_KEEP_BACKUPS` | `10` | backup archives `tools/deploy` keeps in `<data dir>/backups` (read from the env file) |
 | `OPENSPAN03_KEEP_ARCHIVES` | `7` | archives `tools/openspan03-backup` keeps (`--keep` overrides) |
-| `OPENSPAN03_KEEP_RELEASES` | `3` | releases `tools/deploy` keeps on the host |
+| `OPENSPAN03_KEEP_RELEASES` | `3` | releases `tools/deploy` keeps on the host (2 or more: the rollback needs the previous one) |
 | `OPENSPAN03_REMOTE_HOST` | required for `tools/remote`, and for `tools/deploy` unless `--local` | ssh destination (`localhost` means this machine for `tools/deploy`) |
 | `OPENSPAN03_PROJECT` | `openspan03` | compose project `tools/deploy` uses (the deploy test sets its own) |
 | `OPENSPAN03_REMOTE_DIR` | `~/apps/open-span-03` | base directory on that host (`releases/`, `sandboxes/`) |

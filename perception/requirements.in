@@ -1,0 +1,10 @@
+# Runtime pins for the container image (torch and torchvision come from the
+# PyTorch wheel index chosen by the TORCH_INDEX build argument; see Dockerfile).
+# requirements.txt is the hashed lock made from this file; after a change, run in perception/:
+#   uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes --no-header -o requirements.txt
+# Same versions as the ROCm Python the service was measured with.
+transformers==5.11.0
+sentencepiece==0.2.1
+pillow==12.2.0
+numpy==2.4.4
+aiohttp==3.14.4

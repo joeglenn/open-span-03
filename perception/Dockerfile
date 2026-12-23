@@ -27,7 +27,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN pip install --index-url "https://download.pytorch.org/whl/${TORCH_INDEX}" \
         "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}"
 COPY requirements.txt /opt/perception/requirements.txt
-RUN pip install -r /opt/perception/requirements.txt
+# requirements.txt is the hashed lock of requirements.in (torch is not in it: its index varies)
+RUN pip install --require-hashes -r /opt/perception/requirements.txt
 
 FROM base AS dev
 COPY requirements-dev.txt /opt/perception/requirements-dev.txt

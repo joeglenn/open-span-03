@@ -69,8 +69,7 @@ read-only at `/run/secrets/` in the containers:
 | `postgres/` | database files |
 | `backups/` | the archives of `tools/openspan03-backup`, among them the one `tools/deploy` takes before a migration (older `pg_dump` files of earlier versions stay until you delete them) |
 
-`secret.key` is not in the database dumps; `tools/deploy` copies it to
-`backups/secret.key` (mode 0600) at each backup, and `tools/openspan03-backup` puts it in
+`secret.key` is not in the database dumps; `tools/openspan03-backup` puts it in
 every archive. A database restored without it cannot decrypt the stored stream URLs and
 webhook secrets. The API warns at start when the file is readable by others.
 

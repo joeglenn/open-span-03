@@ -562,9 +562,10 @@ class PerceptionService:
             chunk = items[i : i + self.max_batch_frames]
             try:
                 self._encode_frames(enc, chunk, frames)
-            except Exception:
+            except Exception as exc:
                 if len(chunk) == 1:
-                    raise
+                    failed[chunk[0][0]] = exc
+                    continue
                 LOG.warning("batched frame encode failed; encoding %d frames one by one", len(chunk))
                 for item in chunk:
                     try:

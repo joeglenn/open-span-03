@@ -326,6 +326,7 @@ do_backup() {
   # 4. one tar, optionally encrypted
   local name="openspan03-backup-$ts-r$rev.tar" final
   tar -cf "$WORK/$name" -C "$WORK" manifest.json "${parts[@]}"
+  verify_plain "$WORK/$name"  # before step 5 removes older archives
   if [ -n "$AGE_RECIPIENT$AGE_RECIPIENTS_FILE" ]; then
     command -v age >/dev/null || die "age is not installed: encrypt by piping instead (docs/operations.md)" 2
     local a=(); [ -z "$AGE_RECIPIENT" ] || a+=(-r "$AGE_RECIPIENT"); [ -z "$AGE_RECIPIENTS_FILE" ] || a+=(-R "$AGE_RECIPIENTS_FILE")
@@ -452,13 +453,13 @@ do_restore() {
   psql_db -c "analyze" >/dev/null
 
   log "restoring the files"
-  tool -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c 'find /data -mindepth 1 -delete'
+  tool -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c 'find /data -mindepth 1 ! -path /data/secret.key -delete'
   tar -xOf "$PLAIN" data.tar | tool -i -v "$DATA_DIR/app:/data" --entrypoint tar "$DB_IMAGE" -C /data -x --sparse --no-same-owner -p
   tar -tf "$PLAIN" > "$WORK/members" || die "archive is not a readable tar" 3
   if grep -qx secret.key "$WORK/members"; then
     tar -xOf "$PLAIN" secret.key | tool -i -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c 'umask 077 && cat > /data/secret.key'
   else
-    log "warning: the archive has no secret.key: stream URLs and webhook secrets in the database cannot be decrypted"
+    log "warning: the archive has no secret.key: this install's own key (if any) is kept; stream URLs and webhook secrets decrypt only if it is the key they were saved with"
   fi
   tool -v "$DATA_DIR/app:/data" --entrypoint sh "$DB_IMAGE" -c "chown -R $UID_:$GID_ /data && chmod 600 /data/secret.key 2>/dev/null || true"
 
