@@ -74,6 +74,7 @@ describe("the Library delete", () => {
     };
     withApi(api, <LibraryPage />, "/library");
     fireEvent.click(await screen.findByRole("button", { name: "Delete dock camera" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete stream" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("stop the stream before deleting it");
   });
 });
