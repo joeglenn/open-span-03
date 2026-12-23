@@ -110,3 +110,10 @@ describe("more new events than one page between two polls", () => {
     expect(result.current).toMatchObject({ arrived: 40, nextCursor: "10" });
   });
 });
+
+it("a read-only sign-in cannot acknowledge", async () => {
+  serve((_method, url) => (url.endsWith("/auth/me") ? { status: 200, body: { id: "u", username: "a", via: "token", scope: "read" } } : undefined));
+  renderApp("/events");
+  await wait(100);
+  for (const button of screen.getAllByRole("button", { name: /^Acknowledge/ })) expect(button).toBeDisabled();
+});

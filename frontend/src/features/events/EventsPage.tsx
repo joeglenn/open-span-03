@@ -95,7 +95,7 @@ function EventRow({ event, onAck, busy }: { event: FeedEvent; onAck: () => void;
             <Check aria-hidden="true" className="size-4" /> Acknowledged
           </span>
         ) : (
-          <Button size="sm" variant="ghost" className="w-32" disabled={busy} onClick={onAck}>
+          <Button writes size="sm" variant="ghost" className="w-32" disabled={busy} onClick={onAck}>
             <Check aria-hidden="true" /> Acknowledge
             <span className="sr-only"> {question}</span>
           </Button>
