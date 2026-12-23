@@ -394,3 +394,14 @@ async def test_a_stream_that_fell_back_reports_the_standard_rate(executors: Exec
     await until(lambda: r.runtime.status().detail_in_effect == "standard" and r.standard.calls > 0)
     assert r.runtime.status().capacity_hz == 2.63
     await r.runtime.stop()
+
+
+async def test_a_high_detail_server_that_failed_a_thousand_times_does_not_stop_the_stream(
+    executors: Executors,
+) -> None:
+    r = rig(executors, high=TruthBackend(fail=True))
+    r.runtime._hd_failures = 1100
+    await r.runtime.start()
+    status = await asyncio.wait_for(r.runtime.wait(), 30)
+    assert (status.state, status.reason) == (Lifecycle.STOPPED, "end of media")
+    assert r.runtime.stats.restarts == 0

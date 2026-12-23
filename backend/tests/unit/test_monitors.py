@@ -27,6 +27,7 @@ from openspan03.clock import FakeClock, SystemClock
 from openspan03.config import Settings
 from openspan03.domain.ask_rules import analyse
 from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind, new_id
+from openspan03.errors import FastProviderMissing
 from openspan03.ports.sources import Frame
 from openspan03.services.executors import Executors
 from openspan03.services.inference_scheduler import InferenceScheduler
@@ -270,6 +271,38 @@ async def test_user_stop_holds_and_failures_back_off() -> None:
         clock.advance(2)
         await rig.monitors.reconcile()
         assert running(rig, stream.id)
+    finally:
+        await rig.close()
+
+
+async def test_the_backoff_stays_at_its_maximum_after_a_thousand_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock(T0)
+    rig = Rig(clock)
+    rig.monitors.backoff_base_s = 5.0  # a float, as in the app
+    try:
+        stream = await camera(rig.store)
+        await rig.monitors.reconcile()
+        await asyncio.sleep(0.2)
+        state = rig.monitors._states[stream.id]
+        state.failures = 1100
+        await rig.manager.stop(stream.id, reason="source failed")  # a run that ended by itself
+        await rig.monitors.reconcile()
+        assert state.retry_at == clock.monotonic() + 300
+        starts = 0
+
+        async def refused(*_: Any, **__: Any) -> StreamStatus:
+            nonlocal starts
+            starts += 1
+            raise FastProviderMissing("no fast model")
+
+        monkeypatch.setattr(rig.manager, "start", refused)
+        clock.advance(300)
+        for _ in range(12):  # a minute of ticks: one attempt, then the wait
+            await rig.monitors.reconcile()
+            clock.advance(5)
+        assert starts == 1
     finally:
         await rig.close()
 

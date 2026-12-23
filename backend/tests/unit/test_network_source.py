@@ -498,3 +498,17 @@ async def test_jitter_stays_in_range(fake: FakeFfmpeg) -> None:
     retry = statuses[0].retry_in_s
     assert retry is not None
     assert 0.1 <= retry <= 0.2
+
+
+async def test_a_camera_offline_for_a_thousand_attempts_is_still_retried(fake: FakeFfmpeg) -> None:
+    fake.set_plan(
+        {"code": 1, "stderr": "Connection refused"},
+        {"code": 1, "stderr": "401 Unauthorized"},
+        {"frames": 3, "interval": 0.02},
+    )
+    waits = {"auth_backoff_s": 0.05, "auth_backoff_max_s": 0.1}
+    waits |= {"offline_backoff_s": 0.05, "offline_backoff_max_s": 0.1}
+    source = NetworkSource(URL, options=fast_options(fake, **waits), policy=ALLOW_ALL)
+    source._failures = source._auth_failures = source._offline_failures = 1100
+    await source._back_off("feed_not_live", "a link that is not live")
+    assert len(await take(source, 1)) == 1

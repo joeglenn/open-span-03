@@ -54,7 +54,7 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
-from openspan03.clock import Clock
+from openspan03.clock import Clock, backoff_s
 from openspan03.domain.aggregation import BoolAggregator, BoolState
 from openspan03.domain.asks import AskSpec, MajorityAggregate
 from openspan03.domain.change import ChangeGate, ChangeResult, decode_gray
@@ -1621,9 +1621,10 @@ class StreamRuntime:
     def _hd_set_trouble(self, raw: str, *, backoff: bool) -> None:
         if backoff:
             self._hd_failures += 1
-            delay = min(
+            delay = backoff_s(
+                self.config.high_detail_backoff_s,
                 self.config.high_detail_backoff_max_s,
-                self.config.high_detail_backoff_s * 2 ** (self._hd_failures - 1),
+                self._hd_failures - 1,
             )
             self._hd_retry_at = self._deps.clock.monotonic() + delay
         text = "high detail unavailable: using the standard model for now"

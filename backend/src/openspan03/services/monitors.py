@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from openspan03.clock import Clock
+from openspan03.clock import Clock, backoff_s
 from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind
 from openspan03.errors import Conflict, NotFound, OpenSpan03Error, ValidationFailed
 from openspan03.ports.eventbus import EventBus, Subscription
@@ -364,7 +364,7 @@ class MonitorService:
                 st.held_by_user = True
             elif runtime.reason not in _QUIET_STOPS:  # failed or ended by itself: back off
                 st.failures += 1
-                delay = min(self.backoff_max_s, self.backoff_base_s * 2 ** (st.failures - 1))
+                delay = backoff_s(self.backoff_base_s, self.backoff_max_s, st.failures - 1)
                 st.retry_at = self.clock.monotonic() + delay * (0.5 + self.rng.random() / 2)
                 st.last_error = f"{runtime.state.value}: {runtime.reason}"
         if st.held_by_user or self.clock.monotonic() < st.retry_at:
@@ -413,7 +413,7 @@ class MonitorService:
                     await self.streams.start(fresh, asks, mode=RunMode.LIVE, source_factory=factory)
             except (OpenSpan03Error, Conflict, ValidationFailed) as exc:
                 st.failures += 1
-                delay = min(self.backoff_max_s, self.backoff_base_s * 2 ** (st.failures - 1))
+                delay = backoff_s(self.backoff_base_s, self.backoff_max_s, st.failures - 1)
                 st.retry_at = self.clock.monotonic() + delay
                 st.last_error = str(exc)[:300]
                 _log.warning("monitor: stream %s did not start: %s", stream.id, exc)
