@@ -1,0 +1,79 @@
+/* Monitors: what the form sends, and when the switch stops showing an old click. */
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Monitor } from "@/lib/api/types";
+import { p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
+import { SAMPLE_MONITORS } from "@/stories/fixtures/p5-data";
+
+import { mockApi, renderApp } from "../helpers";
+
+type Call = { method: string; url: string; body: unknown };
+
+function serve(override: FakeRoute) {
+  const calls: Call[] = [];
+  const base = p5Routes("data");
+  mockApi((method, url, body) => {
+    calls.push({ method, url, body });
+    return override(method, url, body) ?? base(method, url, body);
+  });
+  return calls;
+}
+
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+function yard(enabled: boolean, state: string, runId = "r1"): Monitor {
+  const [first] = SAMPLE_MONITORS;
+  if (!first) throw new Error("no sample monitor");
+  return { ...first, enabled, health: { ...first.health, state, run_id: runId, reason: null, detail: null } };
+}
+
+const patches = (calls: Call[], end: string) => calls.filter((c) => c.method === "PATCH" && c.url.endsWith(end)).map((c) => c.body);
+
+async function openForm() {
+  fireEvent.click(screen.getByRole("button", { name: /^Edit / }));
+  await wait(50);
+  return within(screen.getByTestId("monitor-form"));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the camera form and a run started by hand", () => {
+  const byHand = () =>
+    serve((method, url) => (method === "PATCH" ? { status: 200, body: {} } : url.endsWith("/api/v1/monitors") ? { status: 200, body: [yard(false, "running")] } : undefined));
+
+  it("a rename does not send the switch, so the run goes on", async () => {
+    const calls = byHand();
+    renderApp("/monitors");
+    await wait(50);
+    const form = await openForm();
+    fireEvent.change(form.getByRole("textbox", { name: "Name" }), { target: { value: "Renamed" } });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/monitor")).toHaveLength(1);
+    expect(patches(calls, "/monitor")[0]).not.toHaveProperty("enabled");
+  });
+
+  it("shows the switch as the row does, says why, and switching it off is sent", async () => {
+    const calls = byHand();
+    renderApp("/monitors");
+    await wait(50);
+    expect(screen.getByRole("switch")).toBeChecked();
+    const form = await openForm();
+    const on = form.getByRole("switch", { name: /Monitor on/ });
+    expect(on).toBeChecked();
+    expect(on).toHaveAccessibleName(/started by hand/);
+    fireEvent.click(on);
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/monitor")[0]).toMatchObject({ enabled: false });
+  });
+});
