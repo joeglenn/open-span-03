@@ -99,6 +99,16 @@ address under *Settings > Models*. Then pick a camera template and paste your ca
 To prove an install works end to end with your real models, run
 [`tools/acceptance`](docs/acceptance.md).
 
+To try it with one `docker run` instead, the [all-in-one container](docs/aio.md) holds the web
+front, the API and the database in a single image (you still run the model server yourself):
+
+```sh
+./x aio
+docker run -d --name openspan03 --restart unless-stopped \
+  -p 8600:8080 -v openspan03-data:/data openspan03-aio:latest
+docker exec openspan03 cat /data/app/setup-code
+```
+
 ## What to expect
 
 Every number in this repository is measured, with its date and conditions on the page it comes
