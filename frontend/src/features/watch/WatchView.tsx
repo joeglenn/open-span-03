@@ -445,8 +445,9 @@ function WatchLoaded({
   // Overlays belong to the frame on screen: the preview frame's beat when one is shown.
   const overlayT = previewFrame ? previewFrame.tMs : displayT;
 
-  const located = asks.filter((a) => a.enabled && a.spec?.target);
-  const layers: OverlayLayer[] = located.flatMap((ask) => {
+  const located = useMemo(() => asks.filter((a) => a.enabled && a.spec?.target), [asks]);
+  // Memoized: the overlay redraws when its layers change, not on every render (the playback clock ticks at 10 Hz).
+  const layers: OverlayLayer[] = useMemo(() => located.flatMap((ask) => {
     if (!shownLayers.has(ask.id)) return [];
     const found = store.locFor(ask.id, overlayT, ANALYSIS_FRAME_MS, LOC_MAX_AGE_MS);
     if (!found) return [];
@@ -462,7 +463,8 @@ function WatchLoaded({
         source: loc.source ?? (loc.tracks?.length ? "detector" : "heatmap"),
       },
     ];
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version: the store mutates in place
+  }), [located, shownLayers, store, overlayT, version]);
   const boxSources: BoxSource[] = [...new Set(layers.flatMap((l) => (l.boxes.length && l.source ? [l.source] : [])))];
 
   const mediaUrl = isFile ? api.mediaUrl(stream.id) : null;
