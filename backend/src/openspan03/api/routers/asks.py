@@ -24,7 +24,7 @@ from openspan03.api.deps import (
     Streams,
     problem_responses,
 )
-from openspan03.api.routers.streams import follow_asks, load_stream, watch_lock
+from openspan03.api.routers.streams import follow_asks, load_stream, stream_lock, watch_lock
 from openspan03.api.schemas import AskCreateIn, AskOut, AskUpdateIn, CompileIn, CompileOut
 from openspan03.domain.ask_rules import analyse, preview_line
 from openspan03.domain.asks import Alert, AskSpec
@@ -61,15 +61,19 @@ def _with_alert(spec: AskSpec, alert: Alert | None) -> AskSpec:
         raise ValidationFailed("alert.on must be one of the option keys of the ask") from exc
 
 
+_SAMPLES = asyncio.Semaphore(2)  # at most two sample frames decoded at once: each one is an ffmpeg
+
+
 async def _first_frame(path: Path) -> bytes | None:
-    source = FfmpegFileSource(path, options=FfmpegOptions())
-    try:
-        async with asyncio.timeout(SAMPLE_FRAME_TIMEOUT_S):
-            async for frame in source.frames():
-                return frame.jpeg
-    finally:
-        with contextlib.suppress(Exception):
-            await source.close()
+    async with _SAMPLES:
+        source = FfmpegFileSource(path, options=FfmpegOptions())
+        try:
+            async with asyncio.timeout(SAMPLE_FRAME_TIMEOUT_S):
+                async for frame in source.frames():
+                    return frame.jpeg
+        finally:
+            with contextlib.suppress(Exception):
+                await source.close()
     return None
 
 
@@ -168,7 +172,7 @@ async def update_ask(
     for key in ("question", "spec", "enabled", "position", "archived"):
         if key in changes and changes[key] is None:
             raise ValidationFailed(f"{key} cannot be null")
-    async with watch_lock(request, stream_id):
+    async with await stream_lock(request, store, stream_id):
         async with store.unit_of_work() as uow:
             ask = await _load_ask(uow, stream_id, ask_id)
             update: dict[str, object] = {
@@ -211,7 +215,7 @@ async def delete_ask(
     """Hard delete: the ask and **all its stored readings, events and alerts** are erased and
     cannot be brought back; applies from the next beat. To remove an ask from the lists but
     keep its history, archive it instead (`PATCH` with `archived: true`)."""
-    async with watch_lock(request, stream_id):
+    async with await stream_lock(request, store, stream_id):
         async with store.unit_of_work() as uow:
             ask = await _load_ask(uow, stream_id, ask_id)
             await uow.asks.delete(ask_id)

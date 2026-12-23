@@ -12,10 +12,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.integration.conftest import REPO
+from tests.integration.conftest import BENCH_CLIP, REPO
 
 EXAMPLES = REPO / "examples"
-BENCH_CLIP = Path("/bench/general/clips/gen007.mp4")
 
 
 @pytest.fixture
@@ -105,6 +104,7 @@ def test_follow_run_prints_changes(
     assert "now: " in done.stdout, "the snapshot of the current answers was not printed"
 
 
+@pytest.mark.usefixtures("real_clip")
 def test_webhook_receiver_and_alert_rule(
     env: dict[str, str],
     rtsp_url: str,

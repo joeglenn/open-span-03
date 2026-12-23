@@ -691,7 +691,14 @@ class SqlLocalizations(_Repo):
         await self._write(insert(t.localizations).values(row), what=f"localization {localization.id}")
 
     async def list_for_run(
-        self, run_id: str, *, ask_id: str | None = None, start_ms: int = 0, end_ms: int | None = None
+        self,
+        run_id: str,
+        *,
+        ask_id: str | None = None,
+        start_ms: int = 0,
+        end_ms: int | None = None,
+        after: tuple[int, str, str] | None = None,
+        limit: int | None = None,
     ) -> list[Localization]:
         c = t.localizations.c
         q = select(t.localizations).where(
@@ -699,7 +706,9 @@ class SqlLocalizations(_Repo):
         )
         if ask_id is not None:
             q = q.where(c.ask_id == ask_id)
-        rows = await self._rows(q.order_by(c.t_media_ms, c.ask_id, c.id))
+        if after is not None:
+            q = q.where(tuple_(c.t_media_ms, c.ask_id, c.id) > tuple_(*after))
+        rows = await self._rows(q.order_by(c.t_media_ms, c.ask_id, c.id).limit(limit))
         return [Localization.model_validate(r | {"grid": bytes(r["grid"])}) for r in rows]
 
 

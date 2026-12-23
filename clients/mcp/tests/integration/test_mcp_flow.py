@@ -45,6 +45,7 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
+@pytest.mark.usefixtures("real_clip")
 async def test_flow_over_stdio(
     api_url: str,
     token: str,
@@ -67,6 +68,7 @@ async def test_flow_over_stdio(
     assert token not in errlog.read(), "the token must never reach the server's own log"
 
 
+@pytest.mark.usefixtures("real_clip")
 async def test_flow_over_streamable_http(
     api_url: str,
     token: str,

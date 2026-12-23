@@ -28,6 +28,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from openspan03.domain.models import Decision, Event, FrameRecord, Run
+from openspan03.errors import NotFound
 from openspan03.metrics import Metrics
 from openspan03.ports.repositories import Store
 
@@ -225,6 +226,8 @@ class PersistenceWriter:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # any database failure: keep the rows, retry
+                if isinstance(exc, NotFound) and await self._drop_deleted_asks():
+                    continue  # rows of an ask deleted mid-run: not an outage
                 attempt += 1
                 self.stats.failures += 1
                 self._set_down(
@@ -265,6 +268,31 @@ class PersistenceWriter:
             self._on_health(reason)
 
     # --- flushing --------------------------------------------------------------------------
+
+    async def _drop_deleted_asks(self) -> bool:
+        """Drop buffered rows of asks deleted while the run goes on (their rows are erased
+        anyway); True when any went, so the batch can be retried at once."""
+        # Only asks buffered before the read can be judged: one created meanwhile is not in it.
+        seen = {d.ask_id for d in self._decisions} | {e.ask_id for e in self._events.values() if e.ask_id}
+        try:
+            async with self._store.unit_of_work() as uow:
+                deleted = seen - {a.id for a in await uow.asks.list_for_stream(self._run.stream_id)}
+        except Exception:  # the database is away: the normal retry handles it
+            return False
+        async with self._changed:
+            kept = deque(d for d in self._decisions if d.ask_id not in deleted)
+            gone = [k for k, e in self._events.items() if e.ask_id in deleted]
+            dropped = len(self._decisions) - len(kept)
+            self._decisions = kept
+            for key in gone:
+                del self._events[key]
+            if dropped or gone:
+                _log.info(
+                    "run %s: dropped %d rows and %d events of deleted asks", self._run.id, dropped, len(gone)
+                )
+                self._export_depth()
+                self._changed.notify_all()
+        return bool(dropped or gone)
 
     async def _flush_all(self) -> None:
         while self._pending():

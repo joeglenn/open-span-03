@@ -64,11 +64,8 @@ async def event_feed(  # one query parameter per filter
         more = len(rows) > limit
         rows = rows[:limit]
         names = {s.id: s.name for s in await uow.streams.list_all()} if rows else {}
-        questions: dict[str, str | None] = {}
-        for event, _, _ in rows:
-            if event.ask_id is not None and event.ask_id not in questions:
-                ask = await uow.asks.get(event.ask_id)
-                questions[event.ask_id] = ask.question if ask is not None else None
+        asks = await uow.asks.list_for_streams(list({sid for _, sid, _ in rows}))
+        questions = {a.id: a.question for stream_asks in asks.values() for a in stream_asks}
     items = [
         EventFeedItemOut(
             **EventOut.of(event).model_dump(),

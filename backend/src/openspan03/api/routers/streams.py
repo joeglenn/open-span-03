@@ -280,21 +280,30 @@ def stream_out(
 
 def forget_watch_lock(request: Request, stream_id: str, lock: asyncio.Lock) -> None:
     """The stream was deleted: its lock leaves the table (the monitors share it). A request that
-    already holds or awaits this lock object finds the stream gone and answers 404; one that comes
-    later makes a fresh lock that is dropped again by the same rule, so the table never keeps a
-    deleted stream's entry for long."""
+    already holds or awaits this lock object finds the stream gone and answers 404. Routes load
+    the stream (404) before they take its lock, so a later request for the deleted stream, or one
+    for an id that never existed, adds no entry; only one that read the stream just before the
+    delete can leave a lock behind, one per such race."""
     locks: dict[str, asyncio.Lock] | None = getattr(request.app.state, "watch_locks", None)
     if locks is not None and locks.get(stream_id) is lock:
         del locks[stream_id]
 
 
 def watch_lock(request: Request, stream_id: str) -> asyncio.Lock:
-    """Serialises the engine changes of one stream (start, stop, ask changes)."""
+    """Serialises the engine changes of one stream (start, stop, ask changes). For a
+    stream that should exist use stream_lock, so an unknown id adds no entry."""
     locks: dict[str, asyncio.Lock] | None = getattr(request.app.state, "watch_locks", None)
     if locks is None:
         locks = {}
         request.app.state.watch_locks = locks
     return locks.setdefault(stream_id, asyncio.Lock())
+
+
+async def stream_lock(request: Request, store: Store, stream_id: str) -> asyncio.Lock:
+    """watch_lock of a stream that exists (404 otherwise), so an unknown id adds no entry."""
+    async with store.unit_of_work() as uow:
+        await load_stream(uow, stream_id)
+    return watch_lock(request, stream_id)
 
 
 async def follow_asks(store: Store, streams: StreamManager, stream_id: str) -> None:
@@ -656,7 +665,7 @@ async def delete_stream(
     links: Links,
 ) -> None:
     """Delete the stream with its asks, runs, decisions, events, frames and uploaded file."""
-    lock = watch_lock(request, stream_id)
+    lock = await stream_lock(request, store, stream_id)
     async with lock:  # no ask change or start may resume it meanwhile
         if is_running(streams, stream_id):
             raise StreamRunning("stop the stream before deleting it")

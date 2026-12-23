@@ -37,6 +37,13 @@ def load_or_create_key(path: Path) -> bytes:
         key = Fernet.generate_key()
         with os.fdopen(fd, "wb") as fh:
             fh.write(key + b"\n")
+            fh.flush()
+            os.fsync(fh.fileno())  # the database will hold rows only this key can read
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)  # and the file's name, or a power cut leaves no key file
+        finally:
+            os.close(dir_fd)
     try:
         Fernet(key)
     except ValueError:

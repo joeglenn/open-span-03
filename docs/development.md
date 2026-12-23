@@ -31,7 +31,7 @@ same commands where they overlap:
 history, the audit's advisories, which change from day to day) and the gate works offline; run
 `./x audit` before a release. The gate also runs what CI leaves out because it needs real clips,
 model servers or a deploy host: `./x perception all`, `tools/perception-check`, `./x backup-test`,
-`./x deploy-test`, `./x fault-test --smoke` and the MCP integration tests (`./x mcp int`). No CI step needs a GPU or the inference node.
+`./x deploy-test`, `./x aio test`, `./x fault-test --smoke` and the MCP integration tests (`./x mcp int`). No CI step needs a GPU or the inference node.
 
 `tools/check-private` checks every tracked file for IPv4 addresses in the RFC 1918
 private ranges and the RFC 6598 shared range, tailnet host names, and the names of a

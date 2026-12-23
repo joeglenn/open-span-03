@@ -233,6 +233,12 @@ export class LiveStore {
 
   setStatus(status: StreamStatus, notify = true): void {
     this.status = status;
+    // The run socket relays every status of the stream: the next run's is not this run's state
+    // (the Watch view sees the other run_id in `status` and loads that run).
+    if (this.runId && status.run_id !== this.runId) {
+      if (notify) this.changed();
+      return;
+    }
     this.runState = status.state;
     this.reason = status.reason;
     this.reasonCode = status.reason_code;

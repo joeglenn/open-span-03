@@ -65,6 +65,7 @@ def test_no_key_file_means_no_key() -> None:
         ("OPENSPAN03_FAST_URL", "not a url"),
         ("OPENSPAN03_DEEP_URL", "ftp://inference-host:8102"),
         ("OPENSPAN03_DATABASE_URL", "mysql://nope"),
+        ("OPENSPAN03_LOG_LEVEL", "loud"),
     ],
 )
 def test_invalid_value_names_the_setting(monkeypatch: pytest.MonkeyPatch, env: str, value: str) -> None:
@@ -74,6 +75,11 @@ def test_invalid_value_names_the_setting(monkeypatch: pytest.MonkeyPatch, env: s
         load_settings()
     assert info.value.setting == env
     assert env in str(info.value)
+
+
+def test_log_level_is_read_in_any_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENSPAN03_LOG_LEVEL", "debug")
+    assert load_settings().log_level == "DEBUG"
 
 
 def test_missing_key_file_is_a_config_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

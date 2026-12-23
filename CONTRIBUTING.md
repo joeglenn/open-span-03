@@ -53,9 +53,9 @@ contract and integration against a throwaway Postgres) with the coverage gates, 
 `./x perception`, `tools/perception-check`, `./x mcp all`, `./x tools-test`, `./x openapi --check`
 (the committed schema and TypeScript types match the code), the frontend `lint`, `typecheck`,
 `test`, `build` and `storybook`, `./x e2e`, `./x e2e-stack`, and, with a real clip, the backup test
-and the fault smoke test, plus the upgrade test. CI runs most of these, plus the secret scan and
+and the fault smoke test, plus the upgrade test and `./x aio test`. CI runs most of these, plus the secret scan and
 `./x audit` (both need the network, so the gate leaves them out); it leaves out `./x perception`,
-`tools/perception-check`, the backup, upgrade and fault tests and the MCP integration tests (heavy, and
+`tools/perception-check`, the backup, upgrade, all-in-one and fault tests and the MCP integration tests (heavy, and
 they need what a runner lacks).
 
 ## Frontend

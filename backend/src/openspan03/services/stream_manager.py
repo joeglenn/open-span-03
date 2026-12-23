@@ -28,6 +28,7 @@ from openspan03.adapters.inference.prompts import profile_for
 from openspan03.adapters.perception.client import PerceptionHttpClient
 from openspan03.adapters.sources.ffmpeg import FfmpegFileSource
 from openspan03.clock import Clock
+from openspan03.domain.aggregation import BoolState
 from openspan03.domain.asks import AskSpec
 from openspan03.domain.frame_side import (
     HIGH_DETAIL_IMAGE_TOKENS,
@@ -36,7 +37,7 @@ from openspan03.domain.frame_side import (
     exceeds_model_input,
     reference_frame,
 )
-from openspan03.domain.models import Ask, Event, Run, RunMode, Stream, StreamKind, new_id
+from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind, new_id
 from openspan03.errors import (
     Conflict,
     FastProviderMissing,
@@ -338,6 +339,9 @@ class StreamManager:
         # Called with the stream id when a deleted stream is forgotten: services that keep a
         # per-stream entry of their own drop it (the app adds the memory service and the alerts).
         self.on_forget: list[Callable[[str], None]] = []
+        # Called with (run id, the stream's asks) on every ask change: the alerts drop what they
+        # cached of an ask deleted or edited while the run goes on.
+        self.on_asks: list[Callable[[str, Sequence[Ask]], None]] = []
         self._perception = perception  # boxes, tracks and counts for asks with a target
         self._sources = sources or default_source_factory  # a stream's frames unless a call passes some
         self._scheduler = scheduler
@@ -613,12 +617,8 @@ class StreamManager:
             if run is None or run.stream_id != stream.id:
                 raise NotFound(f"run {run_id}")
             last = {d.ask_id: d for d in await uow.decisions.last_for_run(run_id)}
-            events = await uow.events.list_for_run(run_id)
-        open_events: dict[str, Event] = {}
-        for event in events:  # ordered by start: the last one per ask wins
-            if event.ask_id is not None and event.confirmed is not False:
-                open_events[event.ask_id] = event
-        open_events = {k: v for k, v in open_events.items() if v.end_ms is None}
+            changes = await uow.events.latest_state_changes([run_id])
+        open_events = {e.ask_id: e for e in changes if e.ask_id is not None and e.end_ms is None}
         resume = ResumeState(
             run=run.model_copy(update={"ended_at": None}), last=last, open_events=open_events
         )
@@ -647,6 +647,8 @@ class StreamManager:
         "resumed" (the run was not running), or "idle" (nothing to run)."""
         enabled = any(a.enabled and a.spec is not None for a in asks)
         runtime = self._runtimes.get(stream.id)
+        for hook in self.on_asks:
+            hook(runtime.run_id if runtime is not None else run_id, asks)
         if runtime is not None and not runtime.done and enabled:
             runtime_asks = self._runtime_asks(asks)
             blocker = runtime.swap_blocker(runtime_asks)
@@ -679,11 +681,8 @@ class StreamManager:
         ids = {a.id for a in asks}
         async with self._store.unit_of_work() as uow:
             last = {d.ask_id: d for d in await uow.decisions.last_for_run(run_id) if d.ask_id in ids}
-            events = await uow.events.list_for_run(run_id)
-        open_events: dict[str, Event] = {}
-        for event in events:  # ordered by start: the last one per ask wins
-            if event.ask_id in ids and event.confirmed is not False:
-                open_events[event.ask_id] = event
+            changes = await uow.events.latest_state_changes([run_id])
+        open_events = {e.ask_id: e for e in changes if e.ask_id is not None}
         specs = _specs(asks)
         standing = await event_history(self._store, stream.id, specs, run_id=run_id)
         latched = (
@@ -693,7 +692,9 @@ class StreamManager:
         )
         out: dict[str, AskPriming] = {}
         for ask in asks:
-            state = last[ask.id].state if ask.id in last else standing.get(ask.id)
+            state = last[ask.id].state if ask.id in last else None
+            if state in (None, BoolState.UNKNOWN.value):  # stored while stale: what the events say
+                state = standing.get(ask.id)
             if latched.get(ask.id) == "on":
                 state = "on"
             standing_event = open_events.get(ask.id)

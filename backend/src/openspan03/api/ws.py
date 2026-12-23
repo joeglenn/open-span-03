@@ -1,4 +1,4 @@
-"""WebSockets: /ws/runs/{run_id} (below), /ws/push/{stream_id} and /ws/preview/{run_id}
+"""WebSockets: /ws/runs/{run_id} (below), /ws/push/{stream_id}, /ws/preview/{run_id} and /ws/ping
 (at the end of this module; docs/api.md).
 
 /ws/runs/{run_id}: a run's beats and its stream's status as they happen.
@@ -908,3 +908,33 @@ async def ws_preview(ws: WebSocket, run_id: str) -> None:
     except Exception:
         _log.exception("ws preview %s failed", run_id)
         await _close(ws, WS_CLOSE_INTERNAL)
+
+
+@router.websocket("/ws/ping")
+async def ws_ping(ws: WebSocket) -> None:
+    """Diagnostic: answers each text message with "pong" (binary ones are ignored). Needs a
+    session or token like every WebSocket, so it shows that WebSockets work end to end (proxy,
+    server, auth); closes with 4401 when the session or token ends."""
+    await ws.accept()
+
+    async def echo() -> None:
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            if message.get("text") is not None:
+                await ws.send_text("pong")
+
+    receiver = asyncio.create_task(echo(), name="openspan03-ws-ping")
+    tasks = [receiver]
+    principal = _principal(ws)
+    if principal is not None:
+        ended = ws.app.state.bus.subscribe(CREDENTIAL_ENDED_TOPIC, maxsize=SUBSCRIPTION_SIZE)
+        watch = watch_credential(principal, ws.app.state.auth, ended, label="ping")
+        tasks.append(asyncio.create_task(watch, name="openspan03-ws-ping-auth"))
+    try:
+        await _run_tasks(tasks, receiver)
+    except CredentialEnded:
+        await _close(ws, WS_CLOSE_UNAUTHORIZED)
+    except WebSocketDisconnect:
+        return

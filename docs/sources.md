@@ -117,6 +117,10 @@ check every connection with the same object, so the two cannot disagree.
 | loopback (127.0.0.0/8, ::1, `localhost`) | refused unless `OPENSPAN03_ALLOW_LOOPBACK_SOURCES=true` | refused unless `OPENSPAN03_ALLOW_LOOPBACK_WEBHOOKS=true` |
 | private LAN (RFC 1918, fc00::/7), public | allowed | allowed |
 
+  Under compose the private range includes the app's own compose network, so the other
+  containers (`db:5432`, the web container) and the API on its compose-network address are
+  reachable too (docs/threat-model.md).
+
   IPv4-mapped IPv6 addresses are unwrapped first.
 - **When.**
   - Saved (POST/PATCH `/streams`, `/webhooks`): syntax, scheme, and the block applied

@@ -232,6 +232,18 @@ async def test_one_bad_job_does_not_fail_the_batch(make_service):
     await service.close()
 
 
+async def test_a_lone_bad_frame_does_not_fail_the_batch(make_service):
+    service = make_service()
+    await service.start()
+    _, px = _frame(1)
+    bad = service.heatmap(make_jpeg(9), px[:, :, :100, :100], _targets("dog"), None)
+    text = service.embed_text(["dog"])
+    results = await asyncio.gather(bad, text, return_exceptions=True)
+    assert isinstance(results[0], Exception)
+    assert not isinstance(results[1], BaseException)
+    await service.close()
+
+
 def test_lru():
     lru: LRU[str, int] = LRU(2)
     lru.put("a", 1)

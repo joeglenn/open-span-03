@@ -1,13 +1,12 @@
 """Frame store port: kept frames (JPEG bytes) outside the database.
 
 Recent frames live in a bounded ring per run; `pin` moves a frame (an event's frame,
-a keyframe) out of the ring so eviction never removes it; `sweep` is retention.
+a keyframe) out of the ring so eviction never removes it.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Set
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -61,9 +60,4 @@ class FrameStore(Protocol):
 
         True when the frame is pinned (now or already); False when it does not exist.
         """
-        ...
-
-    async def sweep(self, *, max_age_s: float, keep: Set[str] = frozenset()) -> int:
-        """Retention: remove every run (ring and pinned frames) whose newest frame is
-        older than `max_age_s`, except the runs in `keep`. Returns the frames removed."""
         ...

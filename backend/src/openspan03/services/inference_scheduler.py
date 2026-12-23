@@ -141,10 +141,7 @@ class InferenceScheduler:
         if span <= 0:
             return EndpointUsage()
         floor = now - span
-        ran = self._ran.get(endpoint)
-        while ran and ran[0][1] < now - USAGE_WINDOW_S:
-            ran.popleft()
-        calls = list(ran or ())
+        calls = list(self._ran.get(endpoint, ()))  # older calls add nothing below: before floor
         calls += [(j.started, now, j.kind) for j in self._running.get(endpoint, ())]
         busy = sum(max(0.0, end - max(start, floor)) for start, end, _ in calls)
         counts: dict[str, int] = {}
@@ -353,9 +350,11 @@ class InferenceScheduler:
             self._meters[job.endpoint].record(job.answers)
         finally:
             self._running[job.endpoint].discard(job)
-            self._ran.setdefault(job.endpoint, deque()).append(
-                (job.started, self._clock.monotonic(), job.kind)
-            )
+            now = self._clock.monotonic()
+            ran = self._ran.setdefault(job.endpoint, deque())
+            ran.append((job.started, now, job.kind))
+            while ran[0][1] < now - USAGE_WINDOW_S:  # only the last minute is ever read
+                ran.popleft()
             if not self._closed:
                 self._pump(job.endpoint)
 

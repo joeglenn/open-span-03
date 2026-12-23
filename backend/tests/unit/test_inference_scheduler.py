@@ -492,3 +492,15 @@ async def test_usage_of_an_endpoint_never_used_is_zero() -> None:
     sched = InferenceScheduler(FakeClock())
     usage = sched.usage("deep")
     assert (usage.busy_share, usage.per_min) == (0.0, {})
+
+
+async def test_the_usage_record_keeps_only_the_window_without_a_usage_read() -> None:
+    clock = FakeClock()
+    sched = InferenceScheduler(clock, concurrency={"fast": 1})
+
+    async def one_second() -> None:
+        await clock.sleep(1)
+
+    for _ in range(200):  # 200 s of calls; nobody reads usage("fast")
+        await sched.submit(one_second, stream="s", endpoint="fast")
+    assert len(sched._ran["fast"]) <= 61

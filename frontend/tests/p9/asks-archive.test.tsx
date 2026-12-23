@@ -76,4 +76,30 @@ describe("asks: archive keeps history, delete erases it", () => {
     });
     expect((await api.listAsks(stream.id, undefined, true)).length).toBe(before);
   });
+
+  it("a failed archive brings back only its own ask, not one archived meanwhile", async () => {
+    const { api, list } = await open();
+    const items = () => within(screen.getByRole("list", { name: "Asks" })).getAllByRole("listitem");
+    const before = items().length;
+    const update = api.updateAsk.bind(api);
+    let failFirst: (e: Error) => void = () => undefined;
+    let calls = 0;
+    api.updateAsk = (streamId, askId, patch) =>
+      ++calls === 1
+        ? new Promise((_r, reject) => {
+            failFirst = reject;
+          })
+        : update(streamId, askId, patch);
+    await userEvent.click(firstMenu(list)); // the first archive hangs, then fails
+    await userEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    await userEvent.click(firstMenu(screen.getByRole("list", { name: "Asks" }))); // the second goes through
+    await userEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("archived-asks")).toHaveTextContent("Archived (1)");
+    });
+    failFirst(new Error("boom"));
+    await waitFor(() => {
+      expect(items()).toHaveLength(before - 1);
+    });
+  });
 });

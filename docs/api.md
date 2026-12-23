@@ -706,7 +706,7 @@ A monitor is a camera stream (`rtsp`, `http`) that runs by itself (docs/operatio
 - `GET /monitors`: every camera stream with its monitor, by name.
 - `GET /streams/{id}/monitor`; `PATCH /streams/{id}/monitor` `{enabled?, schedule?,
   cadence_preset?, retention_days?, frame_max_side?}` applies at once (on: starts inside the schedule;
-  off: stops the stream); `frame_max_side` (the picture size, as on the stream) applies from the
+  off: stops the stream, also a run started by hand while the monitor was off); `frame_max_side` (the picture size, as on the stream) applies from the
   stream's next start. `MonitorOut` carries `frame_max_side` and `frame_side_in_effect`. Other kinds: 422 `stream.kind_unsupported`.
 
 ```json

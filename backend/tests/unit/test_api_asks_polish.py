@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from openspan03.adapters.persistence.fake import InMemoryStore
+from openspan03.api.routers import asks as asks_module
 from tests.unit.api_support import (  # noqa: F401  # fixtures
     BOXES_Q,
     RED_Q,
@@ -124,3 +129,28 @@ def test_archive_keeps_the_readings_and_delete_erases_them(api: Api, clip: Path)
     assert rows(red) > 0  # archived: history kept
     if not isinstance(api.store, InMemoryStore):  # the in-memory store has no foreign-key cascade
         assert rows(boxes) == 0  # deleted: erased (the same test runs on PostgreSQL)
+
+
+async def test_at_most_two_sample_frames_are_decoded_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """POST /asks/compile with a stream_id decodes a file's first frame; each one is an ffmpeg."""
+    running, peak = 0, 0
+
+    class Source:
+        def __init__(self, *_: object, **__: object) -> None: ...
+
+        async def frames(self) -> AsyncIterator[Any]:
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.05)
+            running -= 1
+            yield type("F", (), {"jpeg": b"jpeg"})()
+
+        async def close(self) -> None: ...
+
+    monkeypatch.setattr(asks_module, "FfmpegFileSource", Source)
+    # A fresh cap: a semaphore that once had to wait stays bound to that test's event loop.
+    monkeypatch.setattr(asks_module, "_SAMPLES", asyncio.Semaphore(2))
+    got = await asyncio.gather(*(asks_module._first_frame(Path("x.mp4")) for _ in range(5)))
+    assert got == [b"jpeg"] * 5
+    assert peak == 2

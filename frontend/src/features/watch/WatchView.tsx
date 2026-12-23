@@ -1,8 +1,9 @@
 import { CircleStop, CloudOff, Gauge, History, Info, PauseCircle, Play, Radio, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { inferenceSummary } from "@/app/inference";
+import { useOnline } from "@/app/useOnline";
 import { onlyHighDetailTrouble } from "@/features/detail/highDetail";
 import type { SettingsItem } from "@/features/detail/highDetail";
 import { StreamSettings, type StreamSettingsHandle } from "./StreamSettings";
@@ -58,19 +59,6 @@ const PAGE_CHROME_PX = 230;
 /** The ribbon's own header and padding, on top of its tracks. */
 const RIBBON_CHROME_PX = 64;
 
-function subscribeOnline(notify: () => void) {
-  window.addEventListener("online", notify);
-  window.addEventListener("offline", notify);
-  return () => {
-    window.removeEventListener("online", notify);
-    window.removeEventListener("offline", notify);
-  };
-}
-
-function useOnline(): boolean {
-  return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-}
-
 export function StageBanner({
   tone,
   title,
@@ -111,7 +99,14 @@ function RetryIn({ until }: { until: number }) {
     };
   }, []);
   const seconds = Math.max(0, Math.ceil((until - now) / 1000));
-  return <>{seconds > 0 ? `; reconnecting in about ${seconds} s.` : "; reconnecting now."}</>;
+  // Inside the banner's live region: the ticking seconds are hidden from screen readers, which
+  // would otherwise announce the banner again every second; they get the static words.
+  return (
+    <>
+      <span aria-hidden="true">{seconds > 0 ? `; reconnecting in about ${seconds} s.` : "; reconnecting now."}</span>
+      <span className="sr-only">; reconnecting.</span>
+    </>
+  );
 }
 
 type Drawer = { key: number; mode: "new" | "edit"; ask?: Ask; question: string; spec: AskSpec } | null;
@@ -236,6 +231,11 @@ function WatchLoaded({
   // The live mark (WebSocket status messages of this run) moves every retention pass; marks only
   // move forward, so the later of the loaded one and the live one.
   const socketStatus = store.status?.run_id === status.run_id ? store.status : null;
+  // The stream started another run (its status came over this run's socket): load that one.
+  const otherRun = store.status && store.status.run_id !== status.run_id;
+  useEffect(() => {
+    if (otherRun) onRunChanged();
+  }, [otherRun, onRunChanged]);
   const liveKept = socketStatus?.kept_from_ms ?? null;
   const keptFromMs = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? liveKept : (status.kept_from_ms ?? null);
   const keptFrom = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? (socketStatus?.kept_from ?? null) : (status.kept_from ?? null);
@@ -278,18 +278,18 @@ function WatchLoaded({
 
   const updateAsk = useCallback(
     async (ask: Ask, patch: Partial<Ask>) => {
-      const before = asks;
       setAsks((list) => list.map((a) => (a.id === ask.id ? { ...a, ...patch } : a)));
       try {
         const saved = await api.updateAsk(stream.id, ask.id, patch);
         setAsks((list) => list.map((a) => (a.id === saved.id ? saved : a)));
         setMutationError(null);
       } catch (err) {
-        setAsks(before);
+        // Undo this change only: other asks may have changed meanwhile.
+        setAsks((list) => list.map((a) => (a.id === ask.id ? ask : a)));
         setMutationError(problemLine(err));
       }
     },
-    [api, asks, stream.id],
+    [api, stream.id],
   );
 
   const toggleAsk = useCallback(
@@ -345,14 +345,18 @@ function WatchLoaded({
     setAsks((list) => list.map((a) => (a.id === saved.id ? saved : a)));
   };
 
+  // A failed delete or archive puts back only its own ask (the list is in position order).
+  const putBack = (ask: Ask) => {
+    setAsks((list) => (list.some((a) => a.id === ask.id) ? list : [...list, ask].sort((a, b) => a.position - b.position)));
+  };
+
   const deleteAsk = async (ask: Ask) => {
-    const before = asks;
     setAsks((list) => list.filter((a) => a.id !== ask.id));
     try {
       await api.deleteAsk(stream.id, ask.id);
       store.forget(ask.id);
     } catch (err) {
-      setAsks(before);
+      putBack(ask);
       setMutationError(problemLine(err));
     }
   };
@@ -360,13 +364,12 @@ function WatchLoaded({
   const [archiveTick, setArchiveTick] = useState(0);
   // Soft remove: the ask stops and disappears from the list, its readings and events stay.
   const archiveAsk = async (ask: Ask) => {
-    const before = asks;
     setAsks((list) => list.filter((a) => a.id !== ask.id));
     try {
       await api.updateAsk(stream.id, ask.id, { archived: true });
       setArchiveTick((n) => n + 1);
     } catch (err) {
-      setAsks(before);
+      putBack(ask);
       setMutationError(problemLine(err));
     }
   };
@@ -389,7 +392,6 @@ function WatchLoaded({
     const next = [...asks];
     next[i] = { ...other, position: ask.position };
     next[i + by] = { ...ask, position: other.position };
-    const before = asks;
     setAsks(next);
     try {
       await Promise.all([
@@ -397,8 +399,14 @@ function WatchLoaded({
         api.updateAsk(stream.id, other.id, { position: ask.position }),
       ]);
     } catch (err) {
-      setAsks(before);
       setMutationError(problemLine(err));
+      // One of the two may have been saved: the server's order, not a guess.
+      api.listAsks(stream.id).then(
+        (list) => {
+          setAsks([...list].sort((a, b) => a.position - b.position));
+        },
+        () => undefined,
+      );
     }
   };
 
@@ -432,8 +440,9 @@ function WatchLoaded({
   // Overlays belong to the frame on screen: the preview frame's beat when one is shown.
   const overlayT = previewFrame ? previewFrame.tMs : displayT;
 
-  const located = asks.filter((a) => a.enabled && a.spec?.target);
-  const layers: OverlayLayer[] = located.flatMap((ask) => {
+  const located = useMemo(() => asks.filter((a) => a.enabled && a.spec?.target), [asks]);
+  // Memoized: the overlay redraws when its layers change, not on every render (the playback clock ticks at 10 Hz).
+  const layers: OverlayLayer[] = useMemo(() => located.flatMap((ask) => {
     if (!shownLayers.has(ask.id)) return [];
     const found = store.locFor(ask.id, overlayT, ANALYSIS_FRAME_MS, LOC_MAX_AGE_MS);
     if (!found) return [];
@@ -449,7 +458,8 @@ function WatchLoaded({
         source: loc.source ?? (loc.tracks?.length ? "detector" : "heatmap"),
       },
     ];
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version: the store mutates in place
+  }), [located, shownLayers, store, overlayT, version]);
   const boxSources: BoxSource[] = [...new Set(layers.flatMap((l) => (l.boxes.length && l.source ? [l.source] : [])))];
 
   const mediaUrl = isFile ? api.mediaUrl(stream.id) : null;
@@ -924,7 +934,7 @@ function WatchLoaded({
               stream={stream}
               highDetail={system.state === "ready" ? system.data.high_detail : "loading"}
               frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
-              status={store.status ?? status}
+              status={socketStatus ?? status}
               onItems={setSettingsItems}
               handle={settingsHandle}
               usage={system.state === "ready" ? usageOf(system.data, stream.id) : undefined}

@@ -958,7 +958,12 @@ def check_live(ctx: Ctx) -> None:
             ctx.feed_restore()
         rec = wait_until(
             lambda: (
-                lambda x: x if x["state"] == "running" and x.get("stats", {}).get("beats", 0) > 0 else None
+                # degraded/reduced is a healthy source with fewer features (e.g. no perception
+                # service), the state the start check accepts too; any other degraded is not back.
+                lambda x: x
+                if (x["state"] == "running" or (x["state"] == "degraded" and x.get("reason_code") == "reduced"))
+                and x.get("stats", {}).get("beats", 0) > 0
+                else None
             )(run_stats(ctx, sid)),
             150,
             3.0,

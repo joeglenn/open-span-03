@@ -237,18 +237,20 @@ test("the 429: past the preview limit the box says how long to wait", async ({ p
   await signIn(page);
   // The limit is a sliding window of 60 s per install, and the link checks of the tests before this one
   // are still in it: the first 429 can come with a Retry-After of 1 s, and the form's own check a second
-  // later is then allowed (seen in CI: 429 with Retry-After 1, the form's check 1.0 s later a 200). So
-  // wait out the old entries and refill the window with this test's checks until the server says the
-  // limit holds long enough for the form to be opened and the link pasted.
+  // later is then allowed (seen in CI: 429 with Retry-After 1, the form's check 1.0 s later a 200).
+  // Waiting out one old entry at a time refills the window at the old checks' spacing, so with checks
+  // spread over the minute it never holds 30 s (seen: Retry-After 3 for 2 min). So on a short 429, let
+  // the whole window empty once, then fill it in one burst: the next 429 then holds for about 60 s.
   let limited: { retryAfter: string | null } | null = null;
+  let emptied = false;
   const deadline = Date.now() + 120_000;
   for (let i = 0; Date.now() < deadline; i++) {
     const r = await check(page, `http://${ownAddress()}:${String(PORT)}/live?i=${String(i)}`);
     if (r.status !== 429) continue;
     limited = { retryAfter: r.retryAfter };
-    const wait = Number(r.retryAfter ?? "0");
-    if (wait >= 30) break;
-    await page.waitForTimeout(wait * 1000 + 200); // the oldest entry ages out; the next check takes its place
+    if (Number(r.retryAfter ?? "0") >= 30 || emptied) break;
+    await page.waitForTimeout(61_000); // every entry ages out; the burst that follows fills the window
+    emptied = true;
   }
   expect(limited, "the preview limit is reached").not.toBeNull();
   expect(limited?.retryAfter, "Retry-After is sent").toMatch(/^\d+$/);

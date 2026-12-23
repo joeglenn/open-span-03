@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from openspan03.adapters.persistence.fake import InMemoryStore
-from openspan03.domain.models import Decision, Run, RunMode
+from openspan03.domain.models import Decision, Event, EventKind, Run, RunMode
 from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.repositories import UnitOfWork
 from openspan03.services.executors import Executors
@@ -185,6 +185,31 @@ async def test_database_down_keeps_rows_retries_and_reports() -> None:
     assert health[-1] is None
     assert len(health) == 2  # one report per change, not per retry
     await writer.close()
+
+
+async def test_rows_of_an_ask_deleted_mid_run_are_dropped_not_retried_forever() -> None:
+    store = FlakyStore()
+    stream, asks = stream_and_asks((RED, RED))
+    await seed(store.inner, stream, asks)
+    run = new_run(stream)
+    gone, kept = asks[0].id, asks[1].id
+    writer = PersistenceWriter(
+        store, run, live=True, config=WriterConfig(flush_interval_s=0.02, retry_base_s=0.01, retry_max_s=0.02)
+    )
+    writer.start()
+    async with store.inner.unit_of_work() as uow:  # DELETE /asks/{id} while the beat is in flight
+        await uow.asks.delete(gone)
+        await uow.commit()
+    await writer.add_decisions(rows(run, gone, range(0, 400, 200)) + rows(run, kept, range(0, 400, 200)))
+    await writer.add_event(
+        Event(id="ev", run_id=run.id, ask_id=gone, kind=EventKind.STATE_CHANGE, to_state="on", start_ms=0)
+    )
+    await asyncio.sleep(0.2)
+    assert await count(store, run) == 2  # the surviving ask's rows are stored
+    assert writer.pending_rows == 0
+    assert writer.down_reason is None
+    await writer.close()
+    assert writer.stats.lost_rows == 0
 
 
 async def test_live_mode_drops_oldest_rows_when_full_and_counts_them() -> None:

@@ -142,7 +142,8 @@ async def update_monitor(
         await uow.streams.update(stream)
         await uow.commit()
     monitors.changed(stream_id)
-    if before.enabled and not config.enabled:
+    # "off" also stops a run started by hand: the Monitors page shows such a stream as on.
+    if not config.enabled and (before.enabled or changes.get("enabled") is False):
         await monitors.stop_stream(stream_id)  # under the stream's watch lock
     await monitors.reconcile([stream_id])
     async with store.unit_of_work() as uow:

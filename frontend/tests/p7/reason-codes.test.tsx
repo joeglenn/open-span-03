@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { cameraTrouble, healthDetail, healthState } from "@/features/monitors/health";
+import { cameraTrouble, healthDetail, healthState, switchOn } from "@/features/monitors/health";
 import { degradedWords, fallbackSentence, isLongReason, isNoteCode, reasonSentence, REASONS } from "@/features/monitors/reasonCodes";
 import { LINK_CODES } from "@/features/webcams/linkAdvice";
 
@@ -122,5 +122,23 @@ describe("how the new codes behave", () => {
     expect(healthDetail({ detail: null, reason: "outside_schedule" })).toBeNull();
     expect(fallbackSentence("reduced")).toBeNull();
     expect(fallbackSentence(null)).toBeNull();
+  });
+});
+
+describe("the Monitors switch", () => {
+  const at = (enabled: boolean, state: string) => switchOn({ enabled, health: { state } } as never);
+  it("is on for a monitor that is on, whatever its run does", () => {
+    expect(at(true, "scheduled")).toBe(true);
+    expect(at(true, "failed")).toBe(true);
+  });
+  it("is on for a stream started by hand while it runs, so one click turns it off", () => {
+    expect(at(false, "running")).toBe(true);
+    expect(at(false, "degraded")).toBe(true);
+    expect(at(false, "starting")).toBe(true);
+  });
+  it("is off for a stream that is off or stopped", () => {
+    expect(at(false, "off")).toBe(false);
+    expect(at(false, "stopped")).toBe(false);
+    expect(at(false, "failed")).toBe(false);
   });
 });

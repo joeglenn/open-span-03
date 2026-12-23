@@ -42,9 +42,11 @@ from openspan03_perception.heatmap import (
     TEMPLATES,
     VECTOR_ENCODING,
     InvalidImage,
+    decode_rgb,
     encode_grid,
     encode_vector,
     jpeg_to_pixels,
+    to_pixels,
 )
 from openspan03_perception.service import (
     Busy,
@@ -55,7 +57,7 @@ from openspan03_perception.service import (
     TargetSpec,
     Timings,
 )
-from openspan03_perception.zoom import MAX_ZOOM, crop_box, decode_rgb, merge, peak, to_pixels
+from openspan03_perception.zoom import MAX_ZOOM, crop_box, merge, peak
 
 LOG = logging.getLogger("openspan03_perception.app")
 

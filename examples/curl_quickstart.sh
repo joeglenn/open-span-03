@@ -8,14 +8,17 @@ JSON=(-H 'content-type: application/json')
 
 # 1. Sign in (a browser-style session), then make an API token. The token is shown once.
 jar="$(mktemp)"; trap 'rm -f "$jar"' EXIT
-curl -sS --fail-with-body -c "$jar" "${JSON[@]}" -d "{\"password\": \"$OPENSPAN03_PASSWORD\"}" "$API/auth/login" -o /dev/null
+# The password goes from the environment through jq to curl's stdin: never into a command line.
+: "${OPENSPAN03_PASSWORD:?set OPENSPAN03_PASSWORD}"
+jq -n '{password: env.OPENSPAN03_PASSWORD}' | curl -sS --fail-with-body -c "$jar" "${JSON[@]}" -d @- "$API/auth/login" -o /dev/null
 TOKEN="$(curl -sS --fail-with-body -b "$jar" "${JSON[@]}" -d '{"name": "curl example"}' "$API/tokens" | jq -r .token)"
 echo "token: ${TOKEN:0:8}... (kept in \$TOKEN)"
 AUTH=(-H "Authorization: Bearer $TOKEN" "${JSON[@]}")
 
 # 2. Add a stream from the link. rtsp(s):// links are kind rtsp; http(s):// links (HLS, MJPEG, YouTube Live) kind http.
 case "$LINK" in rtsp*) KIND=rtsp ;; *) KIND=http ;; esac
-STREAM="$(curl -sS --fail-with-body "${AUTH[@]}" -d "{\"name\": \"curl example $RANDOM\", \"kind\": \"$KIND\", \"uri\": \"$LINK\"}" "$API/streams" | jq -r .id)"
+STREAM="$(jq -n --arg name "curl example $RANDOM" --arg kind "$KIND" --arg uri "$LINK" '{name: $name, kind: $kind, uri: $uri}' \
+  | curl -sS --fail-with-body "${AUTH[@]}" -d @- "$API/streams" | jq -r .id)"
 echo "stream: $STREAM"
 
 # 3. Add a plain-English question; the response says how it was understood.

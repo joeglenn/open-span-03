@@ -41,7 +41,7 @@ named fallback is used.
 | `OPENSPAN03_MAX_UPLOAD_BYTES` | int | `2147483648` | Largest video `POST /uploads` accepts, enforced while it streams to disk; the route is exempt from the body cap. |
 | `OPENSPAN03_UNATTACHED_UPLOAD_HOURS` | float | `6.0` | An uploaded video that no stream uses (the form uploads first and creates the stream second, so a failed create leaves one) is deleted by the maintenance pass, which runs every six hours, once it is this old. `0`: never. The form can also discard one at once (`DELETE /uploads/{id}`). |
 | `OPENSPAN03_DATABASE_PASSWORD_FILE` | Path or unset | unset | File holding the database password (a mounted secret), read instead of `PGPASSWORD`. |
-| `OPENSPAN03_LOG_LEVEL` | str | `INFO` | Log level. |
+| `OPENSPAN03_LOG_LEVEL` | Literal['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'] | `INFO` | Log level, in any case (`debug` works too). |
 | `OPENSPAN03_DB_ACQUIRE_TIMEOUT_S` | float | `5.0` | How long an API request waits for a connection from the pool before it answers 503 `database.unavailable` ([Database limits](operations.md#database-limits)). |
 | `OPENSPAN03_DB_CONNECT_TIMEOUT_S` | float | `3.0` | Opening a new database connection. |
 | `OPENSPAN03_DB_COMMAND_TIMEOUT_S` | float | `8.0` | One statement, as the client sees it (also covers a frozen database). |
@@ -132,11 +132,12 @@ The API ignores them.
 | `OPENSPAN03_ENV_FILE` | | the env file itself: compose passes it to the API container and the tools read it. `tools/deploy` default `<remote dir>/openspan03.env`; `tools/openspan03-backup` default `~/apps/open-span-03/openspan03.env` |
 | `OPENSPAN03_KEEP_BACKUPS` | `10` | backup archives `tools/deploy` keeps in `<data dir>/backups` (read from the env file) |
 | `OPENSPAN03_KEEP_ARCHIVES` | `7` | archives `tools/openspan03-backup` keeps (`--keep` overrides) |
-| `OPENSPAN03_KEEP_RELEASES` | `3` | releases `tools/deploy` keeps on the host |
+| `OPENSPAN03_KEEP_RELEASES` | `3` | releases `tools/deploy` keeps on the host (2 or more: the rollback needs the previous one) |
 | `OPENSPAN03_REMOTE_HOST` | required for `tools/remote`, and for `tools/deploy` unless `--local` | ssh destination (`localhost` means this machine for `tools/deploy`) |
 | `OPENSPAN03_PROJECT` | `openspan03` | compose project `tools/deploy` uses (the deploy test sets its own) |
 | `OPENSPAN03_REMOTE_DIR` | `~/apps/open-span-03` | base directory on that host (`releases/`, `sandboxes/`) |
 | `OPENSPAN03_FORWARDED_ALLOW_IPS` | the networks the `api` container is attached to | addresses or networks whose `X-Forwarded-For` uvicorn trusts; read by `deploy/api-start.sh` |
+| `OPENSPAN03_API_HOST` | `0.0.0.0` | address uvicorn listens on (the [all-in-one container](aio.md) sets `127.0.0.1`) |
 | `OPENSPAN03_API_PORT` | `8000` | port uvicorn listens on inside the `api` container |
 | `OPENSPAN03_LOG_CONFIG` | `/app/log-config.json` | uvicorn log configuration |
 | `OPENSPAN03_API_UPSTREAM` | `api:8000` | where Caddy proxies `/api` and `/ws` to (web image) |

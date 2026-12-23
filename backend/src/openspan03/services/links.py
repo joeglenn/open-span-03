@@ -130,11 +130,6 @@ class LinkService:
     @property
     def public_policy(self) -> UrlPolicy:
         """`policy` plus the private ranges: for pages and what they resolve to."""
-        return self._public
-
-    @property
-    def _public(self) -> UrlPolicy:
-        """`policy` plus the private ranges: for pages and what they resolve to."""
         return replace(self.policy, extra_blocked=(*self.policy.extra_blocked, *PRIVATE_NETWORKS))
 
     # --- what is remembered ------------------------------------------------------------------
@@ -209,13 +204,13 @@ class LinkService:
         if resolver is None or not resolver.available:
             raise LinkProblem("resolver_missing")
         try:
-            await self._public.check(link)  # a page on a private address is not looked up
+            await self.public_policy.check(link)  # a page on a private address is not looked up
         except UrlRejected as exc:
             raise _rejected(exc, link, page=True) from None
         mono = self.clock.monotonic()
         cached = self._last.get(key)
         if cached is not None and mono - cached.at < self.settings.min_interval_s:
-            if not fresh and cached.link is not None and not self._expired(cached.link):
+            if not fresh and cached.link is not None and not self.expired(cached.link):
                 return cached.link
             raise LinkProblem(
                 "resolver_rate_limited",
@@ -225,6 +220,8 @@ class LinkService:
             raise LinkProblem("resolver_busy", retry_after_s=2.0)
         async with self._slots:
             self.resolves += 1
+            # Entries are read only within the interval: drop older ones (preview keys never repeat).
+            self._last = {k: c for k, c in self._last.items() if mono - c.at < self.settings.min_interval_s}
             self._last[key] = _Cached(None, mono)
             try:
                 found = await resolver.resolve(link)
@@ -241,8 +238,8 @@ class LinkService:
         sniffed: redirects are followed here, each target checked, so ffmpeg gets the final
         address."""
         try:
-            self._public.parse(found.url)
-            seen = await sniff(found.url, self._public, timeout_s=self.settings.sniff_timeout_s)
+            self.public_policy.parse(found.url)
+            seen = await sniff(found.url, self.public_policy, timeout_s=self.settings.sniff_timeout_s)
         except UrlRejected as exc:
             raise _rejected(exc, found.url, resolved=True) from None
         except (httpx.HTTPError, OSError) as exc:
@@ -271,11 +268,8 @@ class LinkService:
             expires_at=expires,
         )
 
-    def _expired(self, link: ResolvedLink) -> bool:
-        return link.expires_at is not None and link.expires_at <= self.clock.now()
-
     def expired(self, link: ResolvedLink) -> bool:
-        return self._expired(link)
+        return link.expires_at is not None and link.expires_at <= self.clock.now()
 
     # --- the preview's rate limit -----------------------------------------------------------
 

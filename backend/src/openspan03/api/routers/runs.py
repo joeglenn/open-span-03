@@ -316,9 +316,9 @@ async def run_localizations(
     after = decode_cursor(cursor, int, str, str) if cursor else None
     async with store.unit_of_work() as uow:
         await load_run(uow, run_id, streams)
-        rows = await uow.localizations.list_for_run(run_id, ask_id=ask_id, start_ms=from_ms, end_ms=to_ms)
-    if after is not None:
-        rows = [x for x in rows if (x.t_media_ms, x.ask_id, x.id) > after]
+        rows = await uow.localizations.list_for_run(
+            run_id, ask_id=ask_id, start_ms=from_ms, end_ms=to_ms, after=after, limit=limit + 1
+        )
     page = rows[:limit]
     items = await pools.run_image(_encode_grids, page)  # zlib and base64 off the event loop
     last = page[-1] if page else None

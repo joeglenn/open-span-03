@@ -11,6 +11,8 @@
 #                                    trusted (default: the networks this container
 #                                    is attached to, i.e. the compose network where
 #                                    the web proxy lives)
+#   OPENSPAN03_API_HOST                address to listen on (default 0.0.0.0; the all-in-one
+#                                    image uses 127.0.0.1)
 #   OPENSPAN03_API_PORT                port to listen on (default 8000)
 #   OPENSPAN03_LOG_CONFIG              uvicorn log config (default: /app/log-config.json:
 #                                    JSON lines through the credential-redacting filter)
@@ -45,7 +47,7 @@ alembic upgrade head
 [ "${1:-}" != migrate ] || exit 0
 echo "openspan03-api-start: trusting X-Forwarded-For from $OPENSPAN03_FORWARDED_ALLOW_IPS" >&2
 exec uvicorn openspan03.api.app:create_app --factory \
-  --host 0.0.0.0 --port "${OPENSPAN03_API_PORT:-8000}" \
+  --host "${OPENSPAN03_API_HOST:-0.0.0.0}" --port "${OPENSPAN03_API_PORT:-8000}" \
   --proxy-headers --forwarded-allow-ips "$OPENSPAN03_FORWARDED_ALLOW_IPS" \
   --log-config "${OPENSPAN03_LOG_CONFIG:-/app/log-config.json}" \
   --no-server-header

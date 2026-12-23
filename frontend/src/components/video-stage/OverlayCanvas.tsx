@@ -94,8 +94,13 @@ export function OverlayCanvas({
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(size.w * dpr);
-    canvas.height = Math.round(size.h * dpr);
+    const pw = Math.round(size.w * dpr);
+    const ph = Math.round(size.h * dpr);
+    // Setting the size reallocates the backing store: only when it changed (clearRect wipes it otherwise).
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
     const rect = mediaRect ?? containRect(size.w, size.h, aspect);

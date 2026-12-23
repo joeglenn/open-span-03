@@ -14,46 +14,13 @@ outside the crop, which is what the benchmark's crop cut off.)
 
 from __future__ import annotations
 
-import io
 import math
 
 import numpy as np
 import numpy.typing as npt
-import torch
-from PIL import Image, UnidentifiedImageError
-
-from openspan03_perception.heatmap import JPEG_MAGIC, MAX_PIXELS, MAX_SIDE, InvalidImage
 
 Grid = npt.NDArray[np.float32]
 MAX_ZOOM = 4
-
-
-def decode_rgb(data: bytes) -> Image.Image:
-    """JPEG bytes -> RGB PIL image, with the heatmap route's checks."""
-    if not data.startswith(JPEG_MAGIC):
-        raise InvalidImage("not a JPEG (missing the JPEG signature)")
-    try:
-        with Image.open(io.BytesIO(data)) as img:
-            if img.format != "JPEG":
-                raise InvalidImage("not a JPEG")
-            w, h = img.size
-            if not (1 <= w <= MAX_SIDE and 1 <= h <= MAX_SIDE) or w * h > MAX_PIXELS:
-                raise InvalidImage(
-                    f"image is {w}x{h}; each side must be 1..{MAX_SIDE} px and the picture at most "
-                    f"{MAX_PIXELS // 1_000_000} megapixels"
-                )
-            return img.convert("RGB")
-    except InvalidImage:
-        raise
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise InvalidImage(f"cannot decode the JPEG: {exc}") from exc
-
-
-def to_pixels(img: Image.Image, size: int) -> torch.Tensor:
-    """(1, 3, size, size) float32 in [0, 1], bilinear, as the heatmap route does."""
-    rgb = img.resize((size, size), Image.Resampling.BILINEAR)
-    arr = np.asarray(rgb, dtype=np.float32) / 255.0
-    return torch.from_numpy(arr).permute(2, 0, 1).unsqueeze(0).contiguous()
 
 
 def peak(grid: npt.NDArray[np.floating]) -> tuple[float, float]:

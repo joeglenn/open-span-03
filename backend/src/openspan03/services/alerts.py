@@ -39,7 +39,7 @@ import logging
 import random
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal
@@ -50,6 +50,7 @@ from openspan03.adapters.sources.url_policy import display_url
 from openspan03.clock import Clock
 from openspan03.domain.asks import Alert
 from openspan03.domain.models import (
+    Ask,
     Event,
     EventKind,
     OutboxItem,
@@ -323,7 +324,14 @@ class AlertService:
         while True:
             while self._held_alerts:
                 held = self._held_alerts[0]
-                if await self._write(held.alert, held.payload):
+                try:
+                    new = await self._write(held.alert, held.payload)
+                except NotFound:
+                    if not await self._ask_gone(held.alert.ask_id):
+                        raise  # the run row is not stored yet: wait for it
+                    _log.info("alert %s dropped: its ask was deleted", held.alert.id)
+                    new = False
+                if new:
                     self._announce(held.stream_id, held.alert, delayed=held.delayed)
                 self._held_alerts.popleft()
                 self._export_held()
@@ -355,12 +363,29 @@ class AlertService:
                 self.forget_run(message.run_id)
 
     def forget_run(self, run_id: str) -> None:
-        for key in [k for k in self._trackers if k[0] == run_id]:
-            self._trackers.pop(key, None)
-            self._info.pop(key, None)
-            timer = self._timers.pop(key, None)
-            if timer is not None:
-                timer.cancel()
+        for key in [k for k in self._info if k[0] == run_id]:
+            self._forget(key)
+
+    def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
+        """The run's asks changed (StreamManager.on_asks): what is cached of an ask deleted or
+        whose alert rule changed goes, so its next change reads the ask again."""
+        now = {a.id: (a.spec.alert, a.spec.kind == "bool") for a in asks if a.spec is not None}
+        for key, info in list(self._info.items()):
+            if key[0] == run_id and (info is None or now.get(key[1]) != (info.rule, info.bool_ask)):
+                self._forget(key)
+
+    def _forget(self, key: tuple[str, str]) -> None:
+        self._trackers.pop(key, None)
+        self._info.pop(key, None)
+        timer = self._timers.pop(key, None)
+        if timer is not None:
+            timer.cancel()
+
+    async def _ask_gone(self, ask_id: str | None) -> bool:
+        if self._store is None or ask_id is None:
+            return False
+        async with self._store.unit_of_work() as uow:
+            return await uow.asks.get(ask_id) is None
 
     # --- rules -------------------------------------------------------------------------------
 

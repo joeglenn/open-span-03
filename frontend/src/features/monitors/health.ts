@@ -18,6 +18,14 @@ const STATE: Record<string, { tone: StatusTone; label: string }> = {
   failed: { tone: "down", label: "Failed" },
 };
 
+const LIVE = new Set(["starting", "running", "degraded", "paused", "waiting"]);
+
+/** The Monitors switch shows "on" for a monitor that is on, and for a stream started by hand that
+ * runs now (switching it off stops that run too, so one click turns a running camera off). */
+export function switchOn(monitor: Pick<Monitor, "enabled" | "health">): boolean {
+  return monitor.enabled || LIVE.has(monitor.health.state);
+}
+
 /**
  * Reason codes that mean the camera itself is in trouble (docs/api.md, Monitors); the
  * other codes come from the engine or the monitor (`fast_endpoint_down`, `reduced`,

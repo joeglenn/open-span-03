@@ -9,8 +9,12 @@ export const DEFAULT_BACKOFF_MS = [500, 1_000, 2_000, 5_000, 10_000];
 export const MAX_RETRY_MS = 15_000;
 /** How much recent data is fetched over REST before the socket opens. */
 export const DEFAULT_WINDOW_MS = 10 * 60_000;
-/** WebSocket close code for "the session ended": do not retry. */
-export const CLOSE_UNAUTHORIZED = 4401;
+
+/** Wait before reconnect attempt `attempt` (0-based): the backoff step x 0.5-1.5, capped. */
+export function backoffDelay(attempt: number, random: () => number = Math.random, steps = DEFAULT_BACKOFF_MS): number {
+  const base = steps[Math.min(attempt, steps.length - 1)] ?? 1_000;
+  return Math.min(MAX_RETRY_MS, Math.round(base * (0.5 + random())));
+}
 
 /**
  * Close codes the server sends when a retry cannot help (docs/api.md): a bad query,
@@ -146,8 +150,7 @@ export class LiveRunClient {
 
   /** The wait before reconnect attempt `attempt` (0-based): backoff step x 0.5-1.5, capped. */
   delayFor(attempt: number): number {
-    const base = this.backoffMs[Math.min(attempt, this.backoffMs.length - 1)] ?? 1_000;
-    return Math.min(MAX_RETRY_MS, Math.round(base * (0.5 + this.random())));
+    return backoffDelay(attempt, this.random, this.backoffMs);
   }
 
   private scheduleReconnect(): void {

@@ -53,13 +53,23 @@ function asError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError({ status: 0, code: "client.error", title: "Something went wrong" });
 }
 
+const EMPTY: FeedState = { items: [], nextCursor: null, status: "loading", error: null, loadingMore: false, arrived: 0 };
+
 export function useEventFeed(filters: FeedFilters, pollMs = FEED_POLL_MS) {
-  const [state, setState] = useState<FeedState>({ items: [], nextCursor: null, status: "loading", error: null, loadingMore: false, arrived: 0 });
+  const [state, setState] = useState<FeedState>(EMPTY);
   const [generation, setGeneration] = useState(0);
   const key = `${filters.streamId ?? ""}|${filters.kind ?? ""}|${String(filters.acknowledged)}`;
+  // Other filters: the list and its cursor belong to the old ones (reset while rendering).
+  const [shownKey, setShownKey] = useState(key);
+  if (shownKey !== key) {
+    setShownKey(key);
+    setState(EMPTY);
+  }
   const filtersRef = useRef(filters);
+  const keyRef = useRef(key);
   useEffect(() => {
     filtersRef.current = filters;
+    keyRef.current = key;
   });
 
   // First page, again whenever the filters change.
@@ -108,13 +118,16 @@ export function useEventFeed(filters: FeedFilters, pollMs = FEED_POLL_MS) {
     const s = stateRef.current;
     if (!s.nextCursor || s.loadingMore) return;
     const cursor = s.nextCursor;
+    const asked = keyRef.current;
     stateRef.current = { ...s, loadingMore: true };
     setState((t) => ({ ...t, loadingMore: true }));
     api.get("/api/v1/events", { query: query(filtersRef.current, cursor) }).then(
       (page) => {
+        if (keyRef.current !== asked) return; // a page of the previous filters
         setState((t) => ({ ...t, items: appendOlder(t.items, page.items), nextCursor: page.next_cursor, loadingMore: false }));
       },
       (error: unknown) => {
+        if (keyRef.current !== asked) return;
         setState((t) => ({ ...t, loadingMore: false, error: asError(error) }));
       },
     );

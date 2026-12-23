@@ -575,7 +575,14 @@ class _Localizations:
         self._tx.insert("localizations", localization.id, localization)
 
     async def list_for_run(
-        self, run_id: str, *, ask_id: str | None = None, start_ms: int = 0, end_ms: int | None = None
+        self,
+        run_id: str,
+        *,
+        ask_id: str | None = None,
+        start_ms: int = 0,
+        end_ms: int | None = None,
+        after: tuple[int, str, str] | None = None,
+        limit: int | None = None,
     ) -> list[Localization]:
         rows = [
             x
@@ -583,8 +590,9 @@ class _Localizations:
             if x.run_id == run_id
             and (ask_id is None or x.ask_id == ask_id)
             and _in_window(x.t_media_ms, start_ms, end_ms)
+            and (after is None or (x.t_media_ms, x.ask_id, x.id) > after)
         ]
-        return sorted(rows, key=lambda x: (x.t_media_ms, x.ask_id, x.id))
+        return sorted(rows, key=lambda x: (x.t_media_ms, x.ask_id, x.id))[:limit]
 
 
 def _cosine_distance(a: Sequence[float], b: Sequence[float]) -> float:

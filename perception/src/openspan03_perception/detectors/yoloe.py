@@ -27,8 +27,8 @@ from typing import Any
 import numpy as np
 
 from openspan03_perception.detector import DetectorInfo, DetectorUnavailable, PreparedFrame, RawDetections
+from openspan03_perception.heatmap import decode_rgb
 from openspan03_perception.service import LRU
-from openspan03_perception.zoom import decode_rgb
 
 PACKAGE = "ultralytics"
 LICENCE = "AGPL-3.0 (ultralytics code and YOLOE weights; installed separately)"

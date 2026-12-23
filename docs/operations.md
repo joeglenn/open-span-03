@@ -69,8 +69,7 @@ read-only at `/run/secrets/` in the containers:
 | `postgres/` | database files |
 | `backups/` | the archives of `tools/openspan03-backup`, among them the one `tools/deploy` takes before a migration (older `pg_dump` files of earlier versions stay until you delete them) |
 
-`secret.key` is not in the database dumps; `tools/deploy` copies it to
-`backups/secret.key` (mode 0600) at each backup, and `tools/openspan03-backup` puts it in
+`secret.key` is not in the database dumps; `tools/openspan03-backup` puts it in
 every archive. A database restored without it cannot decrypt the stored stream URLs and
 webhook secrets. The API warns at start when the file is readable by others.
 
@@ -151,7 +150,7 @@ docker compose -f deploy/compose.yaml -p openspan03 --env-file "$OPENSPAN03_ENV_
 | `/readyz` | none | the API reaches the database |
 | `/metrics` | session or token | Prometheus metrics |
 | `/api/v1/auth/status` | none | `{"setup_required": true}` until the admin exists |
-| `/ws/ping` | session or token | diagnostic WebSocket: answers each message with `pong` (closed with 4401 without credentials) |
+| `/ws/ping` | session or token | diagnostic WebSocket: answers each text message with `pong` (closed with 4401 without credentials, or when the session or token ends) |
 
 Metric labels do not pile up over the life of an install. The labels that come from your own data are `stream`
 (`openspan03_effective_hz`, `openspan03_dropped_beats`, `openspan03_source_reconnects`) and, for

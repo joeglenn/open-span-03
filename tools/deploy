@@ -24,7 +24,7 @@
 #   OPENSPAN03_REMOTE_DIR    base dir on the deploy host (default: ~/apps/open-span-03)
 #   OPENSPAN03_ENV_FILE      env file on the deploy host (default: <dir>/openspan03.env,
 #                          mode 0600; see deploy/env.example)
-#   OPENSPAN03_KEEP_RELEASES releases to keep (default: 3)
+#   OPENSPAN03_KEEP_RELEASES releases to keep, 2 or more (default: 3)
 #   OPENSPAN03_PROJECT       compose project (default: openspan03); also the image prefix is
 #                          taken from OPENSPAN03_IMAGE_PREFIX in the env file (default: openspan03)
 #   OPENSPAN03_KEEP_BACKUPS  (in the env file) backup archives to keep (default: 10)
@@ -53,7 +53,9 @@ done
 [ -n "$REF" ] || die "usage: tools/deploy [--local] [--no-backup] <git-ref>"
 case "$HOST" in localhost | 127.0.0.1 | ::1) LOCAL=1 ;; esac
 [ "$LOCAL" = 1 ] || [ -n "$HOST" ] || die "set OPENSPAN03_REMOTE_HOST to the ssh destination, or use --local"
-case "$KEEP" in '' | *[!0-9]* | 0) die "OPENSPAN03_KEEP_RELEASES must be a positive number" ;; esac
+# 2 at least: the rollback command printed at the end points to the previous release.
+case "$KEEP" in '' | *[!0-9]*) KEEP=0 ;; esac
+[ "$KEEP" -ge 2 ] || die "OPENSPAN03_KEEP_RELEASES must be a number, 2 or more"
 PROJECT="${OPENSPAN03_PROJECT:-openspan03}"
 case "$PROJECT" in '' | *[!a-z0-9_-]*) die "OPENSPAN03_PROJECT must be lower-case letters, digits, - and _" ;; esac
 
