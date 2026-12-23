@@ -40,10 +40,17 @@ export function useApi<T>(
 
   useEffect(() => {
     const controller = new AbortController();
-    let retry: number | undefined;
+    let timer: number | undefined;
+    // Counted from the answer, not the request: a reload aborts what is in flight, so an answer
+    // slower than the interval would never arrive.
+    const next = (ms: number | undefined) => {
+      if (ms) timer = window.setTimeout(reload, ms);
+    };
     load(controller.signal).then(
       (data) => {
-        if (!controller.signal.aborted) setHeld({ load, value: { state: "ready", data } });
+        if (controller.signal.aborted) return;
+        setHeld({ load, value: { state: "ready", data } });
+        next(pollMs);
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
@@ -55,14 +62,12 @@ export function useApi<T>(
           return databaseAway ? old : { load, value: { ...old.value, refreshError: failure } };
         });
         // Asked again when the server says (every page, polling or not).
-        if (databaseAway) retry = window.setTimeout(reload, retryDelayMs(failure.retryAfterS));
+        next(databaseAway ? retryDelayMs(failure.retryAfterS) : pollMs);
       },
     );
-    const timer = pollMs ? window.setTimeout(reload, pollMs) : undefined;
     return () => {
       controller.abort();
       window.clearTimeout(timer);
-      window.clearTimeout(retry);
     };
   }, [load, pollMs, reload, tick]);
 

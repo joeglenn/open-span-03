@@ -120,3 +120,37 @@ describe("pages after a refresh that failed", () => {
     expect(screen.getByRole("link", { name: /Status unavailable/ })).toBeInTheDocument();
   });
 });
+
+describe("the poll timer", () => {
+  it("an answer slower than the interval arrives, and the next request waits for it", async () => {
+    let started = 0;
+    let aborted = 0;
+    const load = (signal: AbortSignal) =>
+      new Promise<number>((resolve) => {
+        const n = ++started;
+        let open = true;
+        setTimeout(() => {
+          open = false;
+          resolve(n);
+        }, 6000);
+        signal.addEventListener("abort", () => {
+          if (open) aborted++;
+        });
+      });
+    const { result } = renderHook(() => useApi(load, { pollMs: 5000 }));
+    for (let i = 0; i < 25; i++) await wait(500);
+    expect(result.current).toMatchObject({ state: "ready", data: 1 });
+    expect({ started, aborted }).toEqual({ started: 2, aborted: 0 }); // 0 s, then 6 s + 5 s
+  });
+
+  it("goes on after a failed request", async () => {
+    let started = 0;
+    const load = () => {
+      started++;
+      return Promise.reject(failure(500, "server.error"));
+    };
+    renderHook(() => useApi(load, { pollMs: 1000 }));
+    for (let i = 0; i < 7; i++) await wait(500);
+    expect(started).toBe(4);
+  });
+});
