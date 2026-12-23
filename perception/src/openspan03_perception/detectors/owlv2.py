@@ -35,6 +35,8 @@ PROMPT = "a photo of a {}"
 LICENCE = "Apache-2.0 (weights and code)"
 BOX_THRESHOLD = 0.1  # phase 0: negatives with a box 4 %, positives kept 95 %
 COUNT_THRESHOLD = 0.35  # phase 0: best count threshold on half A of the count set
+# The processor pads to a square of the longer side in floating point: 8192 px would take about 10 GB.
+MAX_PADDED_SIDE = 1920  # twice the model's input, and Full HD unchanged
 TEXT_MAX_LENGTH = 16  # the OWLv2 processor pads every query to 16 tokens
 
 # (input_ids, attention_mask) for a list of prompts
@@ -73,6 +75,7 @@ class Owlv2Preparer:
 
     def prepare_image(self, img: Any) -> PreparedFrame:
         w, h = img.size
+        img.thumbnail((MAX_PADDED_SIDE, MAX_PADDED_SIDE))  # smaller pictures stay as they are
         pixels = self.processor(images=img, return_tensors="pt")["pixel_values"]
         return PreparedFrame(width=w, height=h, data=pixels)
 

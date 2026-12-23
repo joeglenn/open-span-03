@@ -602,7 +602,8 @@ heatmap and switch count asks to the language model.
   "value attention" in the last block; the global embedding uses the normal path.
 - **Input.** The JPEG is decoded with Pillow (JPEG only, each side at most 8192 px and at most 36 megapixels in all: a bigger picture is refused before it is decoded),
   converted to RGB and resized to 448 x 448 (bilinear), giving a 32 x 32 grid of 14 px
-  patches.
+  patches. For OWLv2, which pads the picture to a square, one with a side over 1920 px is
+  shrunk to 1920 px first; smaller ones are not changed.
 
 ## Tests
 
