@@ -466,7 +466,7 @@ class _Events:
         for e in self._tx.rows("events"):
             if e.run_id not in wanted or e.ask_id is None or e.kind is not EventKind.STATE_CHANGE:
                 continue
-            if e.confirmed is False:
+            if e.confirmed is False or e.to_state is None:
                 continue
             key = (e.run_id, e.ask_id)
             if key not in best or (e.start_ms, e.id) > (best[key].start_ms, best[key].id):

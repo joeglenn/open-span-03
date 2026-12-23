@@ -189,8 +189,8 @@ class EventRepository(Protocol):
 
     async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
         """In one query: per (run, ask) the newest `state_change` event the deep model did not
-        reject (`confirmed` is not false): its `to_state` is the state the ask is in, and
-        `start_ms` is when that state began."""
+        reject (`confirmed` is not false) and that names a state (`to_state`): the ask
+        is in that state, since `start_ms`."""
         ...
 
     async def feed(

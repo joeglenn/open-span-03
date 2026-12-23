@@ -27,6 +27,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     tuple_,
     update,
 )
@@ -51,7 +52,6 @@ from openspan03.domain.models import (
     Decision,
     DecisionBucket,
     Event,
-    EventKind,
     FrameRecord,
     Localization,
     MemoryNote,
@@ -370,25 +370,27 @@ class SqlDecisions(_Repo):
         return len(fresh)
 
     async def last_for_run(self, run_id: str) -> list[Decision]:
-        c = t.decisions.c
-        q = (
-            select(t.decisions)
-            .where(c.run_id == run_id)
-            .ext(distinct_on(c.ask_id))  # DISTINCT ON (select.distinct(col) is deprecated)
-            .order_by(c.ask_id, c.t_media_ms.desc())
-        )
-        return [Decision.model_validate(r) for r in await self._rows(q)]
+        return (await self.last_for_runs([run_id]))[run_id]
 
     async def last_for_runs(self, run_ids: Sequence[str]) -> dict[str, list[Decision]]:
         out: dict[str, list[Decision]] = {rid: [] for rid in run_ids}
         if not out:
             return out
-        c = t.decisions.c
-        q = (
+        # One index lookup per ask of the run's stream: DISTINCT ON would read the whole run, which is
+        # weeks long on a camera.
+        c, runs, asks = t.decisions.c, t.runs.c, t.asks.c
+        newest = (
             select(t.decisions)
-            .where(c.run_id.in_(list(out)))
-            .ext(distinct_on(c.run_id, c.ask_id))
-            .order_by(c.run_id, c.ask_id, c.t_media_ms.desc())
+            .where(c.run_id == runs.id, c.ask_id == asks.id)
+            .order_by(c.t_media_ms.desc())
+            .limit(1)
+            .lateral("newest")
+        )
+        q = (
+            select(newest)
+            .select_from(t.runs.join(t.asks, asks.stream_id == runs.stream_id).join(newest, true()))
+            .where(runs.id.in_(list(out)))
+            .order_by(newest.c.run_id, newest.c.ask_id)
         )
         for row in await self._rows(q):
             out[row["run_id"]].append(Decision.model_validate(row))
@@ -508,6 +510,27 @@ class SqlDecisions(_Repo):
         ]
 
 
+# The newest standing change of each ask, from ix_events_standing alone: first the states the ask has
+# been in, one lookup each (min, then the next above it), then the newest change to each of them.
+# Reading the run backwards instead finds the last change of a busy ask at once, but reads all of a
+# long run for one that seldom changes.
+_LATEST_STATE_CHANGES = text(
+    "WITH RECURSIVE states AS ("
+    "SELECT r.id AS run_id, a.id AS ask_id, (SELECT min(e.to_state) FROM events e WHERE e.run_id = r.id "
+    "AND e.ask_id = a.id AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE) AS state "
+    "FROM runs r JOIN asks a ON a.stream_id = r.stream_id WHERE r.id = ANY(:runs) "
+    "UNION ALL "
+    "SELECT s.run_id, s.ask_id, (SELECT min(e.to_state) FROM events e WHERE e.run_id = s.run_id "
+    "AND e.ask_id = s.ask_id AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE "
+    "AND e.to_state > s.state) FROM states s WHERE s.state IS NOT NULL) "
+    "SELECT DISTINCT ON (s.run_id, s.ask_id) n.* FROM states s JOIN LATERAL ("
+    "SELECT * FROM events e WHERE e.run_id = s.run_id AND e.ask_id = s.ask_id AND e.to_state = s.state "
+    "AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE "
+    "ORDER BY e.start_ms DESC, e.id DESC LIMIT 1) n ON true "
+    "ORDER BY s.run_id, s.ask_id, n.start_ms DESC, n.id DESC"
+)
+
+
 class SqlEvents(_Repo):
     async def add(self, event: Event) -> None:
         await self._write(insert(t.events).values(_dump(event)), what=f"event {event.id}")
@@ -556,19 +579,8 @@ class SqlEvents(_Repo):
     async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
         if not run_ids:
             return []
-        c = t.events.c
-        q = (
-            select(t.events)
-            .where(
-                c.run_id.in_(list(run_ids)),
-                c.kind == EventKind.STATE_CHANGE.value,
-                c.ask_id.is_not(None),
-                c.confirmed.is_distinct_from(False),
-            )
-            .ext(distinct_on(c.run_id, c.ask_id))
-            .order_by(c.run_id, c.ask_id, c.start_ms.desc(), c.id.desc())
-        )
-        return [Event.model_validate(r) for r in await self._rows(q)]
+        rows = await self._conn.execute(_LATEST_STATE_CHANGES, {"runs": list(run_ids)})
+        return [Event.model_validate(dict(row._mapping)) for row in rows]
 
     async def acknowledge(self, event_id: str) -> Event:
         # The one column: the run's writer may store the end or the confirmation at the same moment.
