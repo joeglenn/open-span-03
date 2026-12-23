@@ -281,8 +281,9 @@ do_backup() {
   [ "$WITH_DEMOS" = 1 ] || excl+=(--exclude='./demos')
   [ "$NO_RING" = 0 ] || excl+=(--exclude='./frames/*/ring')
   local rc=0
+  # --hard-dereference: a demo's upload is a hard link to its clip, and a restore refuses links
   tool -v "$DATA_DIR/app:/data:ro" --entrypoint tar "$DB_IMAGE" \
-    -C /data -c --sparse --numeric-owner "${excl[@]}" . > "$WORK/data.tar" 2> "$WORK/tar.err" || rc=$?
+    -C /data -c --sparse --hard-dereference --numeric-owner "${excl[@]}" . > "$WORK/data.tar" 2> "$WORK/tar.err" || rc=$?
   # GNU tar: 1 = some files changed or vanished while it read them (expected on a live install)
   if [ "$rc" -gt 1 ]; then cat "$WORK/tar.err" >&2; die "tar failed (exit $rc)" 1; fi
   local changed=0

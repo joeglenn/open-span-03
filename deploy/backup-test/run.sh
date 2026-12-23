@@ -108,6 +108,11 @@ A2="$(tail -n 1 "$WORK/archive2.path")"
 expect "--include-env warns and keeps the env as it is" bash -c "grep -q 'env file is in the archive as it is' '$WORK/warn2' && tar -xOf '$A2' env | grep -q hunter2"
 expect "--no-secret-key leaves secret.key out" bash -c "! tar -tf '$A2' | grep -qx secret.key"
 expect "--no-ring makes a smaller data part" test "$(tar -xOf "$A2" data.tar | wc -c)" -lt "$(tar -xOf "$ARCHIVE" data.tar | wc -c)"
+mkdir -p "$DATA/app/demos"; upload="$(find "$DATA/app/uploads" -type f | head -n 1)"
+ln "$upload" "$DATA/app/demos/backup-test.mp4"  # as running a demo does (services/templates.py)
+rc=0; "${bak[@]}" backup "${common[@]}" --out "$WORK/demos" --keep 0 --no-ring --with-demos >/dev/null 2>"$WORK/warn3" || rc=$?
+expect "--with-demos works once a demo was run (its upload is a hard link; exit $rc)" test "$rc" = 0
+rm "$DATA/app/demos/backup-test.mp4"
 for d in dead slow new; do mkdir -p "$WORK/keep/.partial-$d"; echo x > "$WORK/keep/.partial-$d/db.dump"; done
 touch -d '2 days ago' "$WORK/keep/.partial-dead/db.dump" "$WORK/keep/.partial-dead" "$WORK/keep/.partial-slow"
 for _ in 1 2 3; do sleep 1; "${bak[@]}" backup "${common[@]}" --out "$WORK/keep" --keep 2 --no-ring >/dev/null 2>&1; done
