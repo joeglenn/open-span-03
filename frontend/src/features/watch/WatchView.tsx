@@ -111,7 +111,14 @@ function RetryIn({ until }: { until: number }) {
     };
   }, []);
   const seconds = Math.max(0, Math.ceil((until - now) / 1000));
-  return <>{seconds > 0 ? `; reconnecting in about ${seconds} s.` : "; reconnecting now."}</>;
+  // Inside the banner's live region: the ticking seconds are hidden from screen readers, which
+  // would otherwise announce the banner again every second; they get the static words.
+  return (
+    <>
+      <span aria-hidden="true">{seconds > 0 ? `; reconnecting in about ${seconds} s.` : "; reconnecting now."}</span>
+      <span className="sr-only">; reconnecting.</span>
+    </>
+  );
 }
 
 type Drawer = { key: number; mode: "new" | "edit"; ask?: Ask; question: string; spec: AskSpec } | null;
