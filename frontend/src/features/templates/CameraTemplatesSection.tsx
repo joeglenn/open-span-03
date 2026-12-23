@@ -1,6 +1,7 @@
 import { LayoutTemplate, Plus } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 
+import { RefreshNotice } from "@/app/PageStatus";
 import { canLocateFrom, useSystemStatus } from "@/app/useSystemStatus";
 import { ProblemAlert } from "@/components/ProblemAlert";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
@@ -81,6 +82,7 @@ export function CameraTemplatesSection() {
         </p>
       ) : null}
 
+      <RefreshNotice of={templates} />
       {templates.state === "loading" ? <LoadingState label="Loading the templates" /> : null}
       {templates.state === "error" ? (
         <ErrorState title={describeError(templates.error).title} onRetry={templates.reload}>

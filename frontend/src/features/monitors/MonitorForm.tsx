@@ -20,7 +20,7 @@ import { LinkField } from "@/features/webcams/LinkField";
 import { useLinkCheck } from "@/features/webcams/useLinkCheck";
 
 import { kindOfUrl } from "./camera";
-import { CADENCE_PRESETS, cadenceTruth } from "./health";
+import { CADENCE_PRESETS, cadenceTruth, switchOn } from "./health";
 import { draftOf, toSchedule, validateSchedule, type ScheduleDraft } from "./schedule";
 import { ScheduleEditor } from "./ScheduleEditor";
 import { RemovalConfirm } from "@/features/storage/RemovalConfirm";
@@ -81,7 +81,10 @@ export function MonitorForm({
   const editing = monitor !== null;
   const [name, setName] = useState(monitor?.name ?? "");
   const [uri, setUri] = useState("");
-  const [enabled, setEnabled] = useState(monitor?.enabled ?? true);
+  // The switch stands where the row's does; only a change of it is sent (`enabled: false` stops a run started by hand).
+  const [wasOn] = useState(() => monitor === null || switchOn(monitor));
+  const [enabled, setEnabled] = useState(wasOn);
+  const byHand = monitor !== null && wasOn && !monitor.enabled;
   const [retention, setRetention] = useState(monitor?.retention_days ? String(monitor.retention_days) : "");
   const [cadence, setCadence] = useState(monitor?.cadence_preset ?? "balanced");
   const [schedule, setSchedule] = useState<ScheduleDraft>(() => draftOf(monitor?.schedule, localTimeZone()));
@@ -89,7 +92,9 @@ export function MonitorForm({
   const [scheduleErrors, setScheduleErrors] = useState<ReturnType<typeof validateSchedule>>({ windows: {} });
   const [busy, setBusy] = useState(false);
   const [anyway, setAnyway] = useState(false);
-  const [high, setHigh] = useState(streamDetail === "high");
+  // null: not moved. The stream may load after the form opened, so its setting is not copied.
+  const [chosenHigh, setHigh] = useState<boolean | null>(null);
+  const high = chosenHigh ?? streamDetail === "high";
   const [size, setSize] = useState<number | null>(monitor?.frame_max_side ?? null);
   // A save that removes history waits for a second, explicit step (RemovalConfirm).
   const [confirm, setConfirm] = useState<RemovalNotice | null>(null);
@@ -175,6 +180,7 @@ export function MonitorForm({
         streamId = created.id;
       } else {
         const patch: { name?: string; uri?: string; detail?: DetailChoice } = {};
+        // Follows `streamDetail` until the switch is moved, so an untouched one is never sent.
         if ((high ? "high" : "standard") !== streamDetail) patch.detail = high ? "high" : "standard";
         if (name.trim() !== monitor.name) patch.name = name.trim();
         if (uri.trim()) patch.uri = uri.trim();
@@ -186,7 +192,7 @@ export function MonitorForm({
       await api.patch("/api/v1/streams/{stream_id}/monitor", {
         path: { stream_id: streamId },
         body: {
-          enabled,
+          ...(!monitor || enabled !== wasOn ? { enabled } : {}),
           schedule: toSchedule(schedule),
           cadence_preset: cadence,
           ...(retentionChanged ? { retention_days: retentionDays } : {}),
@@ -316,7 +322,10 @@ export function MonitorForm({
             }}
           />
           <span>
-            Monitor on <span className="text-muted">(watches inside its schedule; off stops it)</span>
+            Monitor on{" "}
+            <span className="text-muted">
+              {byHand ? "(started by hand; off stops it)" : "(watches inside its schedule; off stops it)"}
+            </span>
           </span>
         </label>
 

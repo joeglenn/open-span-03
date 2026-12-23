@@ -83,7 +83,7 @@ export function WebcamsPage({ nowMs }: { nowMs?: number } = {}) {
     <Page>
       <PageHeader title={section.label} summary={section.summary} />
       <PlacesTabs />
-      <PageStatus pausedText="You can still add a cam; its questions are answered once a model is back." />
+      <PageStatus of={cams} pausedText="You can still add a cam; its questions are answered once a model is back." />
       <p className="max-w-3xl text-sm text-muted">
         These are other people&apos;s cameras. Each owner&apos;s terms apply; check them before you use a feed. The list gives you no right to use a feed; each cam shows
         what its owner&apos;s terms say.

@@ -54,10 +54,11 @@ const ENDPOINT_ROLE: Record<EndpointStatus["name"], string> = {
 
 function EndpointList({ status }: { status: Loadable<SystemStatus> }) {
   if (status.state === "loading") return <LoadingState label="Checking the endpoints" className="py-4" />;
-  if (status.state === "error") {
+  const error = status.state === "error" ? status.error : status.refreshError;
+  if (error || status.state === "error") {
     return (
       <p role="alert" className="text-sm text-alert-fg">
-        {describeError(status.error).title}
+        {describeError(error).title}
       </p>
     );
   }
@@ -277,7 +278,7 @@ export function OverviewPage() {
   return (
     <Page>
       <PageHeader title={section.label} summary={section.summary} />
-      <PageStatus pausedText="Streams that are running keep their last answers; new ones wait until a model is back." />
+      <PageStatus of={overview} pausedText="Streams that are running keep their last answers; new ones wait until a model is back." />
       {overview.state === "loading" ? <LoadingState label="Loading the overview" /> : null}
       {overview.state === "error" ? (
         <ErrorState title={describeError(overview.error).title} onRetry={overview.reload}>

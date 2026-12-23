@@ -2,6 +2,7 @@ import { KeyRound, LogIn, Plus, Trash2 } from "lucide-react";
 import { useCallback, useId, useState, type SyntheticEvent } from "react";
 import { Link } from "react-router";
 
+import { RefreshNotice } from "@/app/PageStatus";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -174,6 +175,7 @@ export function TokensSection() {
               {errors.form}
             </p>
           ) : null}
+          <RefreshNotice of={tokens} />
           {tokens.state === "loading" ? <LoadingState label="Loading tokens" /> : null}
           {tokens.state === "error" ? (
             <ErrorState title={describeError(tokens.error).title} onRetry={tokens.reload}>

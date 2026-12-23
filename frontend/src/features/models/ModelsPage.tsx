@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 
 import { Page, PageHeader } from "@/app/PageHeader";
+import { RefreshNotice } from "@/app/PageStatus";
 import { ErrorState, LoadingState } from "@/components/states";
 import { api } from "@/lib/api/client";
 import { describeError } from "@/lib/api/messages";
@@ -27,6 +28,7 @@ export function ModelsPage() {
           llama.cpp&apos;s <span className="font-mono text-xs">llama-server</span> is what it is built and tested
           against; other OpenAI-style servers may work through the generic route but are untested and unsupported.
         </p>
+        <RefreshNotice of={providers} />
         {providers.state === "loading" ? <LoadingState label="Loading models" /> : null}
         {providers.state === "error" ? (
           <ErrorState title={describeError(providers.error).title} onRetry={providers.reload}>

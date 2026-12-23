@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, signIn, test } from "./fixtures";
 import { PERCEPTION_PROBLEM, statusWith } from "../src/stories/fixtures/perception-data";
+import { sampleEvent } from "../src/stories/fixtures/p5-data";
 import { dir } from "./shots";
 
 /*
@@ -215,5 +216,56 @@ for (const size of SIZES) {
       await check(page, "System");
       await shot(page, "system", size.width);
     });
+  });
+}
+
+for (const size of [...SIZES, { width: 320, height: 640 }]) {
+  test(`${String(size.width)}x${String(size.height)}: Events rows show the question, stream and time, with 44 px buttons`, async ({ page }) => {
+    await page.route("**/api/v1/events?**", (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            { ...sampleEvent(1), from_state: "off", to_state: "on" },
+            { ...sampleEvent(2), kind: "state_change", from_state: "unknown", to_state: "a_delivery_van_with_open_doors", question: "What stands in front of the loading dock at the moment?", stream_name: "Loading dock behind the main building", confirmed: false },
+            { ...sampleEvent(3), kind: "alert", acknowledged: false },
+            { ...sampleEvent(4), acknowledged: true },
+            { ...sampleEvent(5), kind: "state_change", from_state: "yes", to_state: "unknown", acknowledged: false },
+          ],
+          next_cursor: null,
+        }),
+      }),
+    );
+    await signIn(page);
+    await dark(page);
+    await page.setViewportSize(size);
+    await page.goto("/events");
+    const rows = page.getByTestId("event-row");
+    await expect(rows).toHaveCount(5);
+    await check(page, "events");
+    const measured = await rows.evaluateAll((all) =>
+      all.map((row) => {
+        const box = row.getBoundingClientRect();
+        return {
+          inside: [...row.querySelectorAll("*")].every((el) => {
+            const r = el.getBoundingClientRect();
+            return el.classList.contains("sr-only") || r.width === 0 || (r.top >= box.top && r.bottom <= box.bottom && r.right <= box.right);
+          }),
+          text: [...row.querySelectorAll("[data-event-text]")].map((el) => Math.round(el.getBoundingClientRect().width)),
+          targets: [...row.querySelectorAll("a, button")].map((el) => Math.round(el.getBoundingClientRect().height)),
+        };
+      }),
+    );
+    for (const row of measured) {
+      expect(row.inside).toBe(true);
+      expect(row.text.length).toBe(3);
+      for (const width of row.text) expect(width).toBeGreaterThanOrEqual(60);
+      for (const height of row.targets) expect(height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(rows.nth(2).getByRole("button", { name: /^Acknowledge / })).toBeVisible();
+    await expect(rows.nth(2).getByRole("link", { name: /^Decision trace of / })).toBeVisible();
+    await page.getByTestId("feed-scroller").scrollIntoViewIfNeeded();
+    if (dir) await page.screenshot({ path: `${dir}/phone-events-${String(size.width)}-dark.png`, fullPage: true, animations: "disabled" });
   });
 }

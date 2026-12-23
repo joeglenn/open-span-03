@@ -134,7 +134,8 @@ describe("Monitors page", () => {
     await waitFor(() => {
       expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     });
-    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ retention_days: 14, enabled: true, schedule: { mode: "always" } });
+    expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ retention_days: 14, schedule: { mode: "always" } });
+    expect(calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("enabled"); // the switch was not touched
   });
 
   it("says what the server says about the cadence preset: applied or not, per monitor", async () => {

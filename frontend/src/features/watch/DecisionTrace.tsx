@@ -1,11 +1,11 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import { api } from "@/lib/api/client";
 import { describeError } from "@/lib/api/messages";
 import { useApi } from "@/lib/api/useApi";
 import { formatTimecode } from "@/lib/time";
 
-/** How far back the trace looks from the run's newest beat. */
+/** How far back the trace looks from the run's newest beat at the moment it is opened. */
 export const TRACE_WINDOW_MS = 10_000;
 const SHOWN = 12;
 
@@ -15,14 +15,16 @@ const SHOWN = 12;
  * route, for checking how the model is read. Only in the Advanced view.
  */
 export function DecisionTrace({ runId, askId, headMs }: { runId: string; askId: string; headMs: number }) {
+  // The head of a live run moves several times a second; each move would start the load again.
+  const [openedAt] = useState(headMs);
   const load = useCallback(
     (signal: AbortSignal) =>
       api.get("/api/v1/runs/{run_id}/decisions/rows", {
         path: { run_id: runId },
-        query: { ask_id: askId, from_ms: Math.max(0, Math.round(headMs - TRACE_WINDOW_MS)), limit: 200 },
+        query: { ask_id: askId, from_ms: Math.max(0, Math.round(openedAt - TRACE_WINDOW_MS)), limit: 200 },
         signal,
       }),
-    [runId, askId, headMs],
+    [runId, askId, openedAt],
   );
   const rows = useApi(load);
   const items = rows.state === "ready" ? rows.data.items.slice(-SHOWN).reverse() : [];
