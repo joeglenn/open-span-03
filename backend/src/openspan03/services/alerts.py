@@ -422,7 +422,8 @@ class AlertService:
                 if isinstance(message, StreamStatus):
                     await self._follow_run(message)
                 elif isinstance(message, _Restore):
-                    await self._take(message)
+                    if self._runs.get(message.stream_id) == message.run_id:  # not ended meanwhile
+                        await self._take(message)
                 else:
                     await self.handle(message)
             except Exception:
@@ -438,6 +439,8 @@ class AlertService:
             if status.reason != ASKS_CHANGED:
                 if known == status.run_id:
                     del self._runs[status.stream_id]
+                for key in [k for k in self._timers if k[0] == status.run_id]:
+                    self._timers.pop(key).cancel()  # now: the rest may wait for the database
                 await self._take(status)
         elif known != status.run_id:
             if known is not None:

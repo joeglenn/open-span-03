@@ -289,6 +289,25 @@ async def test_a_stop_ends_the_wait_and_a_restart_for_changed_asks_does_not() ->
     await app.alerts.stop()
 
 
+async def test_a_stop_while_the_database_is_away_ends_the_wait() -> None:
+    store = await ruled(min_s=600)
+    gate = Gate(store)
+    app = App(store)
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    gate.down = True
+    app.alerts._info.clear()  # the next change needs the database: it is held
+    await app.says(change("on", 2000, "on"), keep=False)
+    app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, 9000, "stopped by user"))
+    await app.idle()
+    assert not app.alerts._timers
+    app.waits.over.set()
+    gate.down = False
+    await app.idle()
+    assert await starts(store) == []
+    await app.alerts.stop()
+
+
 async def test_a_state_that_flaps_for_weeks_is_read_back_in_part_and_does_not_alert_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
