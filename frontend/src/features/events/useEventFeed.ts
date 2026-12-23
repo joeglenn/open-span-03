@@ -17,6 +17,7 @@ export type FeedState = {
   items: FeedEvent[];
   nextCursor: string | null;
   status: "loading" | "ready" | "error";
+  /** Why the first page (`status` "error") or an older page (`status` "ready") did not load. */
   error: ApiError | null;
   loadingMore: boolean;
   /** How many arrived with the last refresh (for the live region). */
@@ -120,7 +121,7 @@ export function useEventFeed(filters: FeedFilters, pollMs = FEED_POLL_MS) {
     const cursor = s.nextCursor;
     const asked = keyRef.current;
     stateRef.current = { ...s, loadingMore: true };
-    setState((t) => ({ ...t, loadingMore: true }));
+    setState((t) => ({ ...t, loadingMore: true, error: null }));
     api.get("/api/v1/events", { query: query(filtersRef.current, cursor) }).then(
       (page) => {
         if (keyRef.current !== asked) return; // a page of the previous filters

@@ -176,9 +176,9 @@ export function EventsPage() {
   const filtered = filters.streamId !== null || filters.kind !== null || filters.acknowledged !== null;
   const unacked = feed.items.filter((e) => !e.acknowledged).length;
 
-  // Near the bottom: the next page.
+  // Near the bottom: the next page. One that failed waits for "Try again".
   useEffect(() => {
-    if (feed.status === "ready" && feed.nextCursor && last >= total - OVERSCAN) feed.loadMore();
+    if (feed.status === "ready" && !feed.error && feed.nextCursor && last >= total - OVERSCAN) feed.loadMore();
   }, [feed, last, total]);
 
   return (
@@ -310,6 +310,14 @@ export function EventsPage() {
             })}
           </ol>
           {feed.loadingMore ? <LoadingState label="Loading older events" className="py-4" /> : null}
+          {feed.error ? (
+            <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-4 text-sm text-alert-fg">
+              Older events did not load. {problemLine(feed.error)}
+              <Button size="sm" variant="secondary" onClick={feed.loadMore}>
+                Try again
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </Page>
