@@ -8,7 +8,7 @@ FROM ${NODE_IMAGE} AS build
 ENV CI=1 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     COREPACK_HOME=/tmp/corepack \
-    npm_config_store_dir=/tmp/pnpm-store
+    pnpm_config_store_dir=/tmp/pnpm-store
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN corepack pnpm install --frozen-lockfile --reporter=append-only

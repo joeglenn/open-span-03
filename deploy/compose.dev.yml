@@ -82,7 +82,7 @@ services:
       HOME: /tmp
       COREPACK_HOME: /src/frontend/.pnpm-store/corepack
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-      npm_config_store_dir: /src/frontend/.pnpm-store/store
+      pnpm_config_store_dir: /src/frontend/.pnpm-store/store
       CI: "1"
       OPENSPAN03_API_PROXY: http://app:8000
       OPENSPAN03_WEB_ALLOWED_HOSTS: ${OPENSPAN03_WEB_ALLOWED_HOSTS:-}
