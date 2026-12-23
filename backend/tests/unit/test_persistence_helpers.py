@@ -29,6 +29,24 @@ def test_key_file_created_0600_and_reused(tmp_path: Path) -> None:
     assert load_or_create_key(path) == key
 
 
+def test_a_new_key_file_is_synced_with_its_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The database holds rows encrypted with it: a power cut must not lose a key just made.
+    synced: list[str] = []
+    real = os.fsync
+
+    def fsync(fd: int) -> None:
+        synced.append(os.readlink(f"/proc/self/fd/{fd}"))
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    path = tmp_path / "secret.key"
+    load_or_create_key(path)
+    assert synced == [str(path), str(tmp_path)]
+    synced.clear()
+    load_or_create_key(path)  # an existing key is only read
+    assert synced == []
+
+
 def test_key_file_readable_by_others_is_warned_about(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
