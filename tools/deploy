@@ -9,7 +9,8 @@
 # have not run yet, take a full backup with `tools/openspan03-backup backup`, verify it, and
 # stop before migrating if either fails. Then run the migrations, bring the stack up as
 # compose project `openspan03`, wait for /readyz, run deploy/smoke.sh, keep the last three
-# releases (older release dirs and their images are removed) and print how to roll back: a
+# releases, the one that ran before always among them (older release dirs and their images are
+# removed) and print how to roll back: a
 # code-only switch when no migration ran, the restore command when one did.
 # A deploy without pending migrations takes no backup. A database that a newer release
 # migrated (a revision this ref does not know) is refused before anything changes (exit 3).
@@ -113,7 +114,8 @@ done
 export OPENSPAN03_ENV_FILE="$env_file" OPENSPAN03_RELEASE="$sha"
 files=(-f "$release/deploy/compose.yaml")
 compose=(docker compose "${files[@]}" -p "$project" --env-file "$env_file")
-previous="$(readlink "$base/releases/current" 2>/dev/null || true)"
+previous="$(basename "$(readlink "$base/releases/current" 2>/dev/null || true)")"
+[ -d "$base/releases/$previous" ] || previous=""
 
 log "building images $prefix-api:$sha and $prefix-web:$sha"
 "${compose[@]}" build --quiet
@@ -179,10 +181,15 @@ for _ in $(seq 1 60); do
 done
 "$release/deploy/smoke.sh" "http://127.0.0.1:$port"
 
-# Remember the release order (newest last) and prune the oldest.
+# Remember the release order (newest last) and prune the oldest. The release that ran until now goes
+# next to last: after a rollback it can be the oldest, and it is the one to roll back to.
 history="$base/releases/HISTORY"
 touch "$history"
-{ grep -vx "$sha" "$history" || true; echo "$sha"; } > "$history.tmp" && mv "$history.tmp" "$history"
+{
+  grep -vx -e "$sha" -e "${previous:-$sha}" "$history" || true
+  [ -z "$previous" ] || [ "$previous" = "$sha" ] || echo "$previous"
+  echo "$sha"
+} > "$history.tmp" && mv "$history.tmp" "$history"
 ln -sfn "$sha" "$base/releases/current"
 head -n -"$keep" "$history" | while read -r old; do
   [ -n "$old" ] || continue

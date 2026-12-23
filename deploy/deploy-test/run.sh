@@ -19,7 +19,9 @@
 #      the older release on the migrated database is refused before anything changes (the
 #      running app, its containers and the database are untouched); the printed restore
 #      command brings the older release back, answering /readyz with the data of before the
-#      upgrade; a deploy that ran no migration prints the code-only rollback.
+#      upgrade; a deploy that ran no migration prints the code-only rollback;
+#   7. the release that ran before a deploy is never pruned, also after two rollbacks to it, and
+#      the printed code-only rollback works.
 set -euo pipefail
 
 WORK="${1:?work dir}"; PROJECT="${2:?project}"; PORT="${3:?port}"
@@ -73,6 +75,10 @@ export GIT_WORK_TREE="$ROOT"
 NEW_TREE="$(GIT_INDEX_FILE="$WORK/new.index" bash -c "git read-tree $SHA && git update-index --add --cacheinfo 100644,$BLOB,$MIGRATION && git write-tree")"
 OLD="$SHA"
 NEW="$(git commit-tree "$NEW_TREE" -p "$SHA" -m "newer release")"
+# Three more releases without a migration: the same tree, other commits.
+B="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m B)"
+C="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m C)"
+D="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m D)"
 unset GIT_WORK_TREE
 rm -f "$WORK/new.index"
 
@@ -80,17 +86,20 @@ export OPENSPAN03_RELEASE="$SHA"
 export OPENSPAN03_REMOTE_DIR="$BASE" OPENSPAN03_ENV_FILE="$ENVF" OPENSPAN03_PROJECT="$PROJECT"
 unset OPENSPAN03_REMOTE_HOST
 deploy() { "$ROOT/tools/deploy" "$@" 2>&1 | sed 's/^/deploy-test:   | /'; return "${PIPESTATUS[0]}"; }
-dc() { docker compose -f "$BASE/releases/$SHA/deploy/compose.yaml" -p "$PROJECT" --env-file "$ENVF" "$@"; }
+dc() { docker compose -f "$ROOT/deploy/compose.yaml" -p "$PROJECT" --env-file "$ENVF" "$@"; }
 revision() { dc exec -T db psql -U openspan03 -d openspan03 -tA -c "select version_num from alembic_version"; }
 ready() { curl -fsS --max-time 5 "http://127.0.0.1:$PORT/readyz" >/dev/null 2>&1; }
 api_state() { docker inspect -f '{{.Id}} {{.Config.Image}} {{.State.StartedAt}}' "$(dc ps -q api)"; }
 probe() { dc exec -T db psql -U openspan03 -d openspan03 -tA -c "select count(*) from settings where key = '$1'"; }
 archives() { find "$DATA/backups" -maxdepth 1 -name 'openspan03-backup-*.tar' | wc -l; }
+api_image() { docker inspect -f '{{.Config.Image}}' "$(dc ps -q api)"; }
+# Run the rollback commands a deploy printed (its two-space lines).
+run_printed() { sed -n 's/^deploy-test:   |   \(OPENSPAN03_\|ln \|rm \)/\1/p' <<<"$1" > "$WORK/printed.sh"; bash -e "$WORK/printed.sh" >/dev/null 2>&1; }
 step_back() { dc stop api web >/dev/null 2>&1; dc run --rm --no-deps api alembic downgrade -1 >/dev/null 2>&1; }
 
 cleanup() {
-  [ ! -f "$BASE/releases/$SHA/deploy/compose.yaml" ] || dc down --volumes --remove-orphans >/dev/null 2>&1 || true
-  docker image rm "$PREFIX-api:$SHA" "$PREFIX-web:$SHA" "$PREFIX-api:$NEW" "$PREFIX-web:$NEW" >/dev/null 2>&1 || true
+  dc down --volumes --remove-orphans >/dev/null 2>&1 || true
+  for tag in "$SHA" "$NEW" "$B" "$C" "$D"; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
   rm -rf "$WORK/git"
 }
 trap cleanup EXIT
@@ -192,5 +201,19 @@ expect "what was saved after the upgrade is gone" test "$(probe rollback_probe_a
 expect "the files are back as well" bash -c "[ -f '$DATA/app/probe-before' ] && [ ! -e '$DATA/app/probe-after' ]"
 out="$(deploy --local "$OLD")" || { echo "$out"; bad "deploying the older release after the restore failed"; exit 1; }
 grep -q "no migrations to run: no backup taken" <<<"$out" && ok "redeploying the older release works and takes no backup" || bad "redeploy: expected 'no backup taken'"
+
+echo "deploy-test: 7. two bad releases in a row, each rolled back, then a third"
+for bad_sha in "$B" "$C"; do
+  out="$(deploy --local "$bad_sha")" || { echo "$out"; bad "deploying a release without a migration failed"; exit 1; }
+  expect "the printed code-only rollback runs" run_printed "$out"
+  expect "the older release runs again" test "$(api_image) $(readlink "$BASE/releases/current")" = "$PREFIX-api:$OLD $OLD"
+done
+out="$(deploy --local "$D")" || { echo "$out"; bad "the third deploy failed"; exit 1; }
+expect "the release that was running is kept" test -d "$BASE/releases/$OLD"
+expect "so are its images" docker image inspect "$PREFIX-api:$OLD" "$PREFIX-web:$OLD" -f ' '
+expect "three releases are kept" test "$(wc -l < "$BASE/releases/HISTORY")" = 3
+expect "the printed rollback to it runs" run_printed "$out"
+expect "it answers /readyz" ready
+expect "on its own images" test "$(api_image)" = "$PREFIX-api:$OLD"
 
 [ "$failed" = 0 ] && echo "deploy-test: passed" || { echo "deploy-test: FAILED" >&2; exit 1; }

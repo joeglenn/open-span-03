@@ -31,7 +31,8 @@ What `tools/deploy` does, in order:
 4. runs the migrations with the new image (`openspan03-api-start migrate`);
 5. brings the stack up on the new images and waits for `/readyz`;
 6. runs `deploy/smoke.sh`;
-7. records the release and prunes all but the last three (and their images);
+7. records the release and prunes all but the last three (and their images), never the one that ran
+   before;
 8. prints the rollback commands.
 
 Migrations run forward only. They are tested against data: for each revision of the chain

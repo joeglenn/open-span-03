@@ -102,8 +102,8 @@ Run it from a checkout; the target needs Docker with Compose and curl, nothing e
    HTML and headers, that a protected route answers 401 with a problem body, that a
    2 MiB body gets 413, and that a WebSocket without credentials is closed with 4401.
 7. The release is recorded in `releases/HISTORY` and `releases/current`; the last
-   three releases are kept (`OPENSPAN03_KEEP_RELEASES`), older release dirs and their
-   images are removed.
+   three releases are kept (`OPENSPAN03_KEEP_RELEASES`), always with the one that ran before this
+   deploy; older release dirs and their images are removed.
 8. The commands to roll back are printed.
 
 A failure in any step stops the deploy. Before step 5 the running stack is untouched;
