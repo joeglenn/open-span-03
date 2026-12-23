@@ -24,7 +24,13 @@ from openspan03.api.deps import (
     Streams,
     problem_responses,
 )
-from openspan03.api.routers.streams import follow_asks, load_stream, stream_lock, watch_lock
+from openspan03.api.routers.streams import (
+    follow_asks,
+    load_stream,
+    stream_lock,
+    unlimited_store,
+    watch_lock,
+)
 from openspan03.api.schemas import AskCreateIn, AskOut, AskUpdateIn, CompileIn, CompileOut
 from openspan03.domain.ask_rules import analyse, preview_line
 from openspan03.domain.asks import Alert, AskSpec
@@ -216,7 +222,7 @@ async def delete_ask(
     cannot be brought back; applies from the next beat. To remove an ask from the lists but
     keep its history, archive it instead (`PATCH` with `archived: true`)."""
     async with await stream_lock(request, store, stream_id):
-        async with store.unit_of_work() as uow:
+        async with unlimited_store(request).unit_of_work() as uow:
             ask = await _load_ask(uow, stream_id, ask_id)
             await uow.asks.delete(ask_id)
             await uow.commit()
