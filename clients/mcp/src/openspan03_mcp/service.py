@@ -982,12 +982,7 @@ class Service:
         try:
             async with self.api.ws_connect(f"/ws/preview/{run_id}") as ws:
                 message = await asyncio.wait_for(_next_binary(ws), wait_s)
-        except TimeoutError:
-            return None
-        except Exception as exc:  # preview is optional: fall back to the kept frame
-            code = getattr(exc, "code", None)
-            if code in ("auth.required",):
-                raise
+        except Exception:  # preview is optional: fall back to the kept frame (a refused token fails there)
             return None
         if message[:4] != b"OSPF" or len(message) < 21:
             return None
