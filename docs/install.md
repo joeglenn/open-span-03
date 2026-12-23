@@ -2,7 +2,8 @@
 
 Open-Span-03 installs the app only: three containers (web, API, database). It does not download
 or start any model. You run a model server yourself, on this machine or another, and point the
-app at it from the page *Settings > Models* ([providers.md](providers.md)).
+app at it from the page *Settings > Models* ([providers.md](providers.md)). To try it with a
+single `docker run` instead, see the [all-in-one container](aio.md).
 
 You need Linux with Docker and the Compose plugin, `git` and `curl`. Python, Node and ffmpeg run
 in the containers (the images are built on the machine; the first time takes a few minutes).

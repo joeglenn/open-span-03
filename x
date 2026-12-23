@@ -16,7 +16,7 @@ case "$OPENSPAN03_PORT_BASE" in
   '' | *[!0-9]*) echo "x: OPENSPAN03_PORT_BASE must be a number, got '$OPENSPAN03_PORT_BASE'" >&2; exit 2 ;;
 esac
 # Port block layout: base+0 API, base+1 web dev server, base+2 Postgres,
-# base+3 production stack of `./x e2e-stack`.
+# base+3 production stack of `./x e2e-stack`, base+4 the all-in-one image of `./x aio test`.
 export OPENSPAN03_PORT_API=$((OPENSPAN03_PORT_BASE + 0))
 export OPENSPAN03_PORT_WEB=$((OPENSPAN03_PORT_BASE + 1))
 export OPENSPAN03_PORT_DB=$((OPENSPAN03_PORT_BASE + 2))
@@ -83,6 +83,9 @@ usage: ./x <command> [args]
   audit                 pip-audit, pnpm audit (high), licence checks (no GPL/AGPL)
   openapi [--check]     export the OpenAPI schema and regenerate TypeScript types
   actions-pinned        every `uses:` in .github/ is pinned to a commit SHA
+  aio [test]            build the all-in-one image openspan03-aio (deploy/aio.Dockerfile, from
+                        the API and web images); `aio test` also starts it on a throwaway volume,
+                        runs deploy/smoke.sh, restarts it (data kept) and checks a clean stop
   ffmpeg-check          the FFmpeg licence check on the dev and API images (deploy/ffmpeg/check-image.sh)
   gate                  the local gate: most of what CI runs (not the secret scan, gitleaks over the
                         full history, or `audit`: both need the network) plus the heavy checks CI
@@ -825,6 +828,37 @@ cmd_actions_pinned() {
 
 # The FFmpeg inside the dev and API images: LGPL, no GPL flag (CI runs the same script).
 # The API image gets the tag the production compose file gives it, so the e2e-stack step reuses it.
+cmd_aio() {
+  local api="$COMPOSE_PROJECT_NAME-api:latest" web="$COMPOSE_PROJECT_NAME-web:latest"
+  docker build --quiet -f backend/Dockerfile -t "$api" . >/dev/null
+  docker build --quiet -f frontend/Dockerfile -t "$web" . >/dev/null
+  docker build --quiet -f deploy/aio.Dockerfile --build-arg API_IMAGE="$api" --build-arg WEB_IMAGE="$web" \
+    -t openspan03-aio:latest . >/dev/null
+  echo "x: built openspan03-aio:latest"
+  [ "${1:-}" = test ] || return 0
+  local name="$COMPOSE_PROJECT_NAME-aio" port=$((OPENSPAN03_PORT_BASE + 4)) rc=0 i
+  aio_wait() {
+    for i in $(seq 90); do
+      [ "$(docker inspect -f '{{.State.Health.Status}}' "$name" 2>/dev/null)" = healthy ] && return 0
+      sleep 2
+    done
+    docker logs --tail 50 "$name" >&2; return 1
+  }
+  docker rm -f "$name" >/dev/null 2>&1 || :
+  docker volume rm "$name" >/dev/null 2>&1 || :
+  docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" openspan03-aio:latest >/dev/null
+  { aio_wait && deploy/smoke.sh "http://127.0.0.1:$port" \
+    && docker exec "$name" test -s /data/app/setup-code \
+    && docker restart "$name" >/dev/null && aio_wait && deploy/smoke.sh "http://127.0.0.1:$port" \
+    && docker stop -t 30 "$name" >/dev/null \
+    && [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ] \
+    && docker logs "$name" 2>&1 | grep 'database system is shut down' >/dev/null; } || rc=1
+  docker rm -f "$name" >/dev/null 2>&1 || :
+  docker volume rm "$name" >/dev/null 2>&1 || :
+  [ "$rc" = 0 ] && echo "x: aio test passed" || echo "x: aio test FAILED" >&2
+  return "$rc"
+}
+
 cmd_ffmpeg_check() {
   "${DEV[@]}" build --quiet dev >/dev/null
   docker build --quiet -f backend/Dockerfile -t "$COMPOSE_PROJECT_NAME-api:latest" . >/dev/null
@@ -1055,6 +1089,7 @@ main() {
     fault-test) cmd_fault_test "$@" ;;
     check-private) cmd_check_private ;;
     ffmpeg-check) cmd_ffmpeg_check ;;
+    aio) cmd_aio "$@" ;;
     actions-pinned) cmd_actions_pinned ;;
     docs) cmd_docs "$@" ;;
     audit) cmd_audit ;;
