@@ -340,37 +340,45 @@ class AuthService:
         try:
             async with self._store.unit_of_work() as uow:
                 user = await uow.users.get_by_username(username)
-            # Verify against a dummy hash for unknown users so timing does not reveal them.
-            stored_hash = user.password_hash if user is not None else await self._dummy()
-            verified = await self._verify(stored_hash, password)
-            if user is None or not verified:
-                settled = True
-                started = [
-                    scope
-                    for scope, limiter, key in (
-                        ("address", self._limiter, ip_key),
-                        ("account", self._accounts, account_key),
-                    )
-                    if limiter.failure(key)
-                ]
-                async with self._store.unit_of_work() as uow:
-                    await self._audit(uow, "auth.login_failed", None, ip, {"username": username})
-                    for scope in started:  # once per lockout, not once per refused attempt
-                        await self._audit(
-                            uow, "auth.rate_limited", None, ip, {"username": username, "scope": scope}
+            while True:  # again when the stored hash changed while this one was checked
+                # Verify against a dummy hash for unknown users so timing does not reveal them.
+                stored_hash = user.password_hash if user is not None else await self._dummy()
+                verified = await self._verify(stored_hash, password)
+                if user is None or not verified:
+                    settled = True
+                    started = [
+                        scope
+                        for scope, limiter, key in (
+                            ("address", self._limiter, ip_key),
+                            ("account", self._accounts, account_key),
                         )
+                        if limiter.failure(key)
+                    ]
+                    async with self._store.unit_of_work() as uow:
+                        await self._audit(uow, "auth.login_failed", None, ip, {"username": username})
+                        for scope in started:  # once per lockout, not once per refused attempt
+                            await self._audit(
+                                uow, "auth.rate_limited", None, ip, {"username": username, "scope": scope}
+                            )
+                        await uow.commit()
+                    raise InvalidCredentials("wrong username or password")
+                new_hash = (
+                    await self._hash(password)
+                    if self._hasher.check_needs_rehash(user.password_hash)
+                    else None
+                )
+                async with self._store.unit_of_work() as uow:
+                    current = await uow.users.get(user.id, for_update=True)
+                    if current is None or current.password_hash != user.password_hash:
+                        user = current
+                        continue
+                    if new_hash is not None:
+                        user = user.model_copy(update={"password_hash": new_hash})
+                        await uow.users.update(user)
+                    await self._audit(uow, "auth.login", user.id, ip)
+                    principal, cookie = await self._new_session(uow, user, ip, previous_cookie)
                     await uow.commit()
-                raise InvalidCredentials("wrong username or password")
-            new_hash = (
-                await self._hash(password) if self._hasher.check_needs_rehash(user.password_hash) else None
-            )
-            async with self._store.unit_of_work() as uow:
-                if new_hash is not None:
-                    user = user.model_copy(update={"password_hash": new_hash})
-                    await uow.users.update(user)
-                await self._audit(uow, "auth.login", user.id, ip)
-                principal, cookie = await self._new_session(uow, user, ip, previous_cookie)
-                await uow.commit()
+                break
         finally:
             if not settled:
                 self._limiter.release(ip_key)
@@ -398,30 +406,38 @@ class AuthService:
         try:
             async with self._store.unit_of_work() as uow:
                 user = await uow.users.get(principal.user_id)
-            if user is None:  # pragma: no cover  # sessions cascade with their user
-                raise InvalidCredentials("wrong password")
-            if not await self._verify(user.password_hash, current):
-                settled = True
-                started = [
-                    scope
-                    for scope, limiter, key in (
-                        ("address", self._limiter, ip_key),
-                        ("account", self._accounts, account_key),
-                    )
-                    if limiter.failure(key)
-                ]
+            while True:  # as in login
+                if user is None:  # pragma: no cover  # sessions cascade with their user
+                    raise InvalidCredentials("wrong password")
+                if not await self._verify(user.password_hash, current):
+                    settled = True
+                    started = [
+                        scope
+                        for scope, limiter, key in (
+                            ("address", self._limiter, ip_key),
+                            ("account", self._accounts, account_key),
+                        )
+                        if limiter.failure(key)
+                    ]
+                    async with self._store.unit_of_work() as uow:
+                        await self._audit(uow, "auth.password_change_failed", user.id, ip)
+                        for scope in started:
+                            await self._audit(uow, "auth.rate_limited", user.id, ip, {"scope": scope})
+                        await uow.commit()
+                    raise InvalidCredentials("the current password is wrong")
+                new_hash = await self._hash(new)
                 async with self._store.unit_of_work() as uow:
-                    await self._audit(uow, "auth.password_change_failed", user.id, ip)
-                    for scope in started:
-                        await self._audit(uow, "auth.rate_limited", user.id, ip, {"scope": scope})
+                    stored = await uow.users.get(user.id, for_update=True)
+                    if stored is None or stored.password_hash != user.password_hash:
+                        user = stored
+                        continue
+                    await uow.users.update(user.model_copy(update={"password_hash": new_hash}))
+                    ended = await uow.sessions.delete_for_user_except(user.id, principal.credential_id)
+                    await self._audit(
+                        uow, "auth.password_changed", user.id, ip, {"sessions_ended": len(ended)}
+                    )
                     await uow.commit()
-                raise InvalidCredentials("the current password is wrong")
-            new_hash = await self._hash(new)
-            async with self._store.unit_of_work() as uow:
-                await uow.users.update(user.model_copy(update={"password_hash": new_hash}))
-                ended = await uow.sessions.delete_for_user_except(user.id, principal.credential_id)
-                await self._audit(uow, "auth.password_changed", user.id, ip, {"sessions_ended": len(ended)})
-                await uow.commit()
+                break
         finally:
             if not settled:
                 self._limiter.release(ip_key)

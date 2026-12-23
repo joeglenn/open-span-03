@@ -8,6 +8,7 @@ from openspan03.domain.aggregation import HysteresisConfig, MajorityConfig, Medi
 from openspan03.domain.asks import (
     MAX_CADENCE_HZ,
     MIN_CADENCE_HZ,
+    Alert,
     AskOption,
     AskSpec,
     HysteresisAggregate,
@@ -91,6 +92,34 @@ def test_cadence_is_clamped(given: float, stored: float) -> None:
 def test_cadence_must_be_a_positive_number(cadence: float) -> None:
     with pytest.raises(ValidationError):
         AskSpec.model_validate(spec_dict(cadence_hz=cadence))
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize(
+    ("part", "field"),
+    [
+        ("alert", "cooldown_s"),
+        ("alert", "min_duration_s"),
+        ("aggregate", "enter_p"),
+        ("aggregate", "exit_p"),
+        ("aggregate", "exit_s"),
+        ("aggregate", "stale_s"),
+        ("localize", "detect_hz"),
+        (None, "abstain_below"),
+        (None, "cadence_hz"),
+    ],
+)
+def test_every_number_must_be_finite(part: str | None, field: str, value: float) -> None:
+    """JSON has no Infinity or NaN: a stored one comes back as null."""
+    data = spec_dict(localize={})
+    (data if part is None else data[part])[field] = value
+    with pytest.raises(ValidationError):
+        AskSpec.model_validate(data)
+
+
+def test_a_stored_alert_rule_whose_infinite_number_became_null_reads_as_the_defaults() -> None:
+    spec = AskSpec.model_validate(spec_dict(alert={"on": "yes", "min_duration_s": None, "cooldown_s": None}))
+    assert spec.alert == Alert(on="yes")
 
 
 @pytest.mark.parametrize("n", [2, 24])

@@ -76,7 +76,12 @@ class Config:
     def ssl_context(self) -> ssl.SSLContext | bool:
         if isinstance(self.tls_verify, str):
             return ssl.create_default_context(cafile=self.tls_verify)
-        return self.tls_verify
+        if self.tls_verify:
+            return True
+        context = ssl.create_default_context()  # not False: websockets refuses it
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return context
 
     def validate(self) -> None:
         if not self.token:

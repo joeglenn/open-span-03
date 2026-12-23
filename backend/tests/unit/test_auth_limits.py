@@ -39,9 +39,9 @@ class _YieldingUsers:
     async def add(self, user: User) -> None:
         await self._inner.add(user)
 
-    async def get(self, user_id: str) -> User | None:
+    async def get(self, user_id: str, *, for_update: bool = False) -> User | None:
         await asyncio.sleep(0)
-        return await self._inner.get(user_id)
+        return await self._inner.get(user_id, for_update=for_update)
 
     async def get_by_username(self, username: str) -> User | None:
         await asyncio.sleep(0)
