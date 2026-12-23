@@ -60,6 +60,16 @@ each ask's incident back from the stored state changes before the run's next cha
 
 A run that restarts to take an ask change keeps its incidents in memory.
 
+### When an ask is edited during an incident
+
+- A new wording, `min_duration_s` or `cooldown_s` applies to the incident that is going on: it keeps
+  its start, and one that has alerted does not alert again. Alerts carry the question as it reads
+  when they fire.
+- A rule that is added, or whose `on` is changed, while the state is already on counts from when the
+  state came on, so it can alert at once.
+- An ask that is disabled (or deleted) stops waiting and does not alert. Enabled again, it is
+  read back like after a restart.
+
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
 

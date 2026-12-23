@@ -328,6 +328,91 @@ async def test_history_removed_by_retention(since_ms: int) -> None:
     await app.alerts.stop()
 
 
+# --- an ask is edited while its state is on ----------------------------------------------------
+
+
+async def edit(app: App, *, rule: Alert | None = None, **update: Any) -> None:
+    """PATCH of the ask on a running stream: stored, then StreamManager.on_asks."""
+    async with app.store.unit_of_work() as uow:
+        ask = await uow.asks.get("a1")
+        assert ask is not None
+        assert ask.spec is not None
+        if rule is not None:
+            update["spec"] = ask.spec.model_copy(update={"alert": rule})
+        ask = ask.model_copy(update=update)
+        await uow.asks.update(ask)
+        await uow.commit()
+    app.alerts.follow_asks("r1", [ask])
+    await app.idle()
+
+
+async def test_an_edited_rule_keeps_the_opening_that_is_going_on() -> None:
+    store = await ruled(min_s=600)
+    app = App(store)
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    app.alerts._clock.advance(300)  # type: ignore[attr-defined]
+    await edit(app, rule=Alert(on="yes", min_duration_s=600, cooldown_s=120))
+    await edit(app, rule=Alert(on="yes", min_duration_s=400, cooldown_s=120))
+    assert app.waits.asked == [600, 300, 100]  # it has been on for five minutes
+    app.waits.over.set()
+    await app.idle()
+    await edit(app, rule=Alert(on="yes", min_duration_s=5, cooldown_s=10))
+    await app.says(change("off", 700_000, "on"), change("on", 701_000, "off"))
+    assert await starts(store) == [1000]  # it alerted once; a later edit does not raise it again
+    await app.alerts.stop()
+
+
+async def test_a_rule_added_or_turned_round_while_the_state_is_on_alerts() -> None:
+    for before in (None, Alert(on="no")):
+        store = await ruled()
+        app = App(store, sleep=asyncio.sleep)
+        async with store.unit_of_work() as uow:
+            await uow.asks.update(
+                (await uow.asks.list_for_stream("s1"))[0].model_copy(
+                    update={"spec": SPEC.model_copy(update={"alert": before})}
+                )
+            )
+            await uow.commit()
+        await app.resume(-1)
+        await app.says(change("on", 1000, "off"), keep=False)  # the writer has not stored it yet
+        assert await starts(store) == []
+        await edit(app, rule=Alert(on="yes"))
+        assert await starts(store) == [1000]
+        await edit(app, question="Is the gate open now?")
+        assert await starts(store) == [1000]
+        await app.alerts.stop()
+
+
+async def test_a_disabled_ask_does_not_alert_and_counts_again_when_it_is_enabled() -> None:
+    store = await ruled(min_s=600)
+    app = App(store)
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    await edit(app, enabled=False)
+    assert not app.alerts._timers
+    await app.says(change("off", 2000, "on"), change("on", 3000, "off"))  # a beat that was under way
+    app.waits.over.set()
+    await app.idle()
+    assert await starts(store) == []
+    await edit(app, enabled=True)
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
+async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
+    store = await ruled(min_s=600)
+    app = App(store)
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    await edit(app, question="Is the garden gate open?")
+    assert app.waits.asked == [600]  # the wait goes on
+    app.waits.over.set()
+    await app.idle()
+    assert [i.payload["ask"]["question"] for i in await outbox(store)] == ["Is the garden gate open?"]
+    await app.alerts.stop()
+
+
 # --- the whole engine: a camera run, a deploy in the middle ------------------------------------
 
 

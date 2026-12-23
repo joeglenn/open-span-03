@@ -101,6 +101,7 @@ class IncidentTracker:
     fired: bool = False
     frame_id: str | None = None
     confirmed: bool | None = None
+    due_at: float = 0.0  # clock.monotonic() when the timer that is set runs out
 
     @property
     def min_ms(self) -> int:
@@ -167,11 +168,12 @@ REPLAY_CAP: Final = 5000  # and at most this many
 
 @dataclass(frozen=True, slots=True)
 class _Restore:
-    """Read back the incidents of a run that goes on; `head_ms`: the media time it had reached."""
+    """Read back the incidents of a run that goes on, for the asks not followed yet. `head_ms`: the
+    media time it had reached (None: what its stored stats say)."""
 
     stream_id: str
     run_id: str
-    head_ms: int
+    head_ms: int | None = None
 
 
 type _Message = RunEvent | StreamStatus | _Restore  # a StreamStatus: the run ended
@@ -197,6 +199,13 @@ class _AskInfo:
     question: str | None
     stream_name: str | None
     bool_ask: bool = False
+
+    @classmethod
+    def of(cls, ask: Ask | None, stream_name: str | None) -> _AskInfo | None:
+        if ask is None or ask.spec is None:
+            return None
+        rule = ask.spec.alert if ask.enabled else None
+        return cls(rule, ask.question, stream_name, bool_ask=ask.spec.kind == "bool")
 
     def key_of(self, state: str | None) -> str | None:
         """The option key of a run's state (runs publish on/off for bool asks)."""
@@ -231,11 +240,12 @@ class AlertService:
         self._trackers: dict[tuple[str, str], IncidentTracker] = {}
         self._info: dict[tuple[str, str], _AskInfo | None] = {}
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self._last: dict[tuple[str, str], Event] = {}  # each ask's newest change: maybe not stored yet
         self._subs: list[Subscription] = []
         self._tasks: list[asyncio.Task[None]] = []
         self._runs: dict[str, str] = {}  # stream id -> its run that is going on
         # What the bus said, in the order it was said (both topics): one task works it off.
-        self._inbox: asyncio.Queue[RunEvent | StreamStatus] = asyncio.Queue()
+        self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
         self.fired = 0
         self.failed_writes = 0
         # While the database cannot be reached, state changes and decided alerts wait here, in
@@ -401,6 +411,8 @@ class AlertService:
             try:
                 if isinstance(message, StreamStatus):
                     await self._follow_run(message)
+                elif isinstance(message, _Restore):
+                    await self._take(message)
                 else:
                     await self.handle(message)
             except Exception:
@@ -425,16 +437,36 @@ class AlertService:
             await self._take(_Restore(status.stream_id, status.run_id, head_ms))
 
     def forget_run(self, run_id: str) -> None:
-        for key in [k for k in self._info if k[0] == run_id]:
+        for key in [k for k in {*self._info, *self._last} if k[0] == run_id]:
             self._forget(key)
+            self._last.pop(key, None)
 
     def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
-        """The run's asks changed (StreamManager.on_asks): what is cached of an ask deleted or
-        whose alert rule changed goes, so its next change reads the ask again."""
-        now = {a.id: (a.spec.alert, a.spec.kind == "bool") for a in asks if a.spec is not None}
+        """The run's asks changed (StreamManager.on_asks). An ask deleted or disabled is forgotten; one
+        whose rule still waits for the same answer keeps its incident; any other is read again."""
+        now = {a.id: a for a in asks}
         for key, info in list(self._info.items()):
-            if key[0] == run_id and (info is None or now.get(key[1]) != (info.rule, info.bool_ask)):
+            if key[0] != run_id:
+                continue
+            ask, tracker = now.get(key[1]), self._trackers.get(key)
+            new = _AskInfo.of(ask, info.stream_name if info is not None else None)
+            if ask is None or new is None or info is None or new.bool_ask != info.bool_ask:
                 self._forget(key)
+            elif new.rule == info.rule:
+                self._info[key] = new
+            elif tracker is not None and new.rule is not None and new.rule.on == tracker.rule.on:
+                self._info[key] = new
+                more_s = new.rule.min_duration_s - tracker.rule.min_duration_s
+                tracker.rule = new.rule
+                timer = self._timers.pop(key, None)
+                if timer is not None:
+                    timer.cancel()
+                    self._arm(tracker.due_at - self._clock.monotonic() + more_s, ask.stream_id, key, tracker)
+            else:
+                self._forget(key)
+        for stream_id in {a.stream_id for a in asks}:
+            if self._runs.get(stream_id) == run_id:
+                self._inbox.put_nowait(_Restore(stream_id, run_id))
 
     def _forget(self, key: tuple[str, str]) -> None:
         self._trackers.pop(key, None)
@@ -468,19 +500,12 @@ class AlertService:
         self._trackers[key] = tracker
         if tracker.in_on and not tracker.fired and tracker.incident_start_ms is not None:
             lasted_ms = max(0, now_ms - tracker.incident_start_ms)
-            self._arm((tracker.min_ms - lasted_ms) / 1000 - held_s, stream_id, key, tracker, info)
+            self._arm((tracker.min_ms - lasted_ms) / 1000 - held_s, stream_id, key, tracker)
 
     async def _ask_info(self, uow: UnitOfWork, stream_id: str, ask_id: str) -> _AskInfo | None:
         ask = await uow.asks.get(ask_id)
         stream = await uow.streams.get(stream_id)
-        if ask is None or ask.spec is None:
-            return None
-        return _AskInfo(
-            ask.spec.alert,
-            ask.question,
-            stream.name if stream is not None else None,
-            bool_ask=ask.spec.kind == "bool",
-        )
+        return _AskInfo.of(ask, stream.name if stream is not None else None)
 
     async def _read_back(
         self,
@@ -499,12 +524,18 @@ class AlertService:
             return None
         tracker = IncidentTracker(rule)
         run_id, ask_id = key
+        last = self._last.get(key)
+        bound = until or last  # what comes after it is still on its way here
+        changes = [last] if last is not None and (until is None or last.id != until.id) else []
         run = await uow.runs.get(run_id)
-        if run is None:
+        if run is None:  # not stored yet: nothing else is
+            for e in changes:
+                tracker.observe(
+                    info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed
+                )
             return tracker
         feed = partial(uow.events.feed, stream_ids=[stream_id], ask_id=ask_id, since=run.started_at)
         trim = (await uow.runs.trims([run_id])).get(run_id)
-        changes: list[Event] = []
         before: tuple[datetime, str] | None = None
         read, whole, known = 0, False, False  # known: the current incident's start is in `changes`
         # shortcut: REPLAY_CAP changes without a cooldown between them count as one incident that has
@@ -517,7 +548,8 @@ class AlertService:
                 for e, _, _ in reversed(rows)
                 if e.run_id == run_id
                 and e.confirmed is not False
-                and (until is None or (e.id != until.id and e.start_ms <= until.start_ms))
+                and (last is None or e.id != last.id)
+                and (bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms))
             ]
             away_ms = trim.trimmed_to_ms if whole and trim is not None else None
             for e in changes:
@@ -552,9 +584,13 @@ class AlertService:
             return
         async with self._store.unit_of_work() as uow:
             asks = await uow.asks.list_for_stream(item.stream_id)
+            run = await uow.runs.get(item.run_id)
+        head_ms = item.head_ms
+        if head_ms is None:
+            head_ms, held_s = int(run.stats.get("last_t_media_ms", -1)) if run is not None else -1, 0.0
         for ask in asks:
             if (item.run_id, ask.id) not in self._info:
-                await self._load(item.stream_id, (item.run_id, ask.id), item.head_ms, held_s=held_s)
+                await self._load(item.stream_id, (item.run_id, ask.id), head_ms, held_s=held_s)
 
     async def handle(self, message: RunEvent) -> Event | None:
         """Apply the alert rule to one state change; returns the alert if one fired now.
@@ -595,6 +631,7 @@ class AlertService:
         key = (event.run_id, event.ask_id)
         if key not in self._info:
             await self._load(message.stream_id, key, event.start_ms, held_s=held_s, until=event)
+        self._last[key] = event
         info = self._info[key]
         if info is None or info.rule is None:
             return None
@@ -612,24 +649,24 @@ class AlertService:
             return await self._fire(message.stream_id, key, tracker, info, delayed=held_s > 0)
         if action == "wait":
             # the time spent waiting for the database counts
-            self._arm(wait_ms / 1000 - held_s, message.stream_id, key, tracker, info)
+            self._arm(wait_ms / 1000 - held_s, message.stream_id, key, tracker)
         return None
 
-    def _arm(
-        self, wait_s: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker, info: _AskInfo
-    ) -> None:
+    def _arm(self, wait_s: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker) -> None:
+        tracker.due_at = self._clock.monotonic() + wait_s
         self._timers[key] = asyncio.create_task(
-            self._after(max(0.0, wait_s), stream_id, key, tracker, info),
+            self._after(max(0.0, wait_s), stream_id, key, tracker),
             name=f"openspan03-alert-timer-{key[1]}",
         )
 
     async def _after(
-        self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker, info: _AskInfo
+        self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker
     ) -> None:
         await self._sleep(seconds)
         if self._timers.get(key) is asyncio.current_task():
             del self._timers[key]
-        if tracker.due():
+        info = self._info.get(key)  # the question as it reads now
+        if info is not None and tracker.due():
             await self._fire(stream_id, key, tracker, info)
 
     async def _fire(
