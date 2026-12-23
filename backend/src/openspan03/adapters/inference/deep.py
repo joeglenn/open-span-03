@@ -15,27 +15,11 @@ from typing import Any, cast
 
 from openspan03.adapters.inference.endpoints import EndpointClient
 from openspan03.adapters.inference.prompts import ModelProfile
-from openspan03.domain.heatmap import BoxXYXY
 from openspan03.errors import InferenceProtocolError
 from openspan03.ports.inference import ChatMessage
 
 CHAT_PATH = "/v1/chat/completions"
 
-GROUNDING_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "bbox_2d": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4},
-        "label": {"type": "string"},
-    },
-    "required": ["bbox_2d", "label"],
-    "additionalProperties": False,
-}
-# The "norm1000" wording, best overall in Phase 0 (H8). The target is quoted JSON: data.
-GROUNDING_PROMPT = (
-    "Locate the target in the image and output its bounding box as JSON "
-    '{{"bbox_2d": [x1, y1, x2, y2], "label": "<target>"}} with coordinates relative to the image, '
-    "from 0 to 1000. Target: {target}"
-)
 REPAIR_PROMPT = (
     "That answer was not valid JSON for the required schema ({error}). Reply with the corrected JSON only."
 )
@@ -132,18 +116,6 @@ def _bounds(
     return errors
 
 
-def box_from_norm1000(coords: Sequence[float]) -> BoxXYXY | None:
-    """0-1000 normalised [x1, y1, x2, y2] (any corner order) -> fractions; None if empty."""
-    if len(coords) != 4:
-        raise ValueError("a box needs four numbers")
-    xa, ya, xb, yb = (min(1.0, max(0.0, float(c) / 1000.0)) for c in coords)
-    x0, x1 = sorted((xa, xb))
-    y0, y1 = sorted((ya, yb))
-    if x1 <= x0 or y1 <= y0:
-        return None
-    return (x0, y0, x1, y1)
-
-
 def _wire_message(message: ChatMessage) -> dict[str, Any]:
     if not message.images:
         return {"role": message.role, "content": message.text}
@@ -169,7 +141,7 @@ def _content(body: Mapping[str, Any]) -> str:
 
 
 class LlamaChatClient:
-    """ChatClient and Grounder over a llama-server chat route (deep or fast model)."""
+    """ChatClient over a llama-server chat route (deep or fast model)."""
 
     def __init__(
         self,
@@ -261,10 +233,3 @@ class LlamaChatClient:
             text = delta.get("content") if isinstance(delta, dict) else None
             if isinstance(text, str) and text:
                 yield text
-
-    async def locate(self, image: bytes, target: str) -> BoxXYXY | None:
-        """One box around `target`, from the model's 0-1000 box JSON."""
-        prompt = GROUNDING_PROMPT.format(target=json.dumps(target, ensure_ascii=False))
-        wire = [_wire_message(ChatMessage("user", prompt, images=[image]))]
-        answer = json.loads(await self._complete(wire, 64, GROUNDING_SCHEMA, 0.0))
-        return box_from_norm1000(answer["bbox_2d"])

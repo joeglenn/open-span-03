@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Set
-
 from openspan03.clock import Clock, SystemClock
 from openspan03.errors import NotFound
 from openspan03.ports.storage import RunFiles, frame_key
-
-_KEY = re.compile(r"(?P<run>[A-Za-z0-9][A-Za-z0-9_-]{0,63})/\d{12}\.jpg")
 
 
 class InMemoryFrameStore:
@@ -60,16 +55,3 @@ class InMemoryFrameStore:
             return False
         self.pinned.add(key)
         return True
-
-    async def sweep(self, *, max_age_s: float, keep: Set[str] = frozenset()) -> int:
-        cutoff = self._clock.now().timestamp() - max_age_s
-        newest: dict[str, float] = {}
-        for key, at in self._written.items():
-            match = _KEY.fullmatch(key)
-            if match:
-                newest[match["run"]] = max(at, newest.get(match["run"], at))
-        removed = 0
-        for run_id, at in newest.items():
-            if run_id not in keep and at < cutoff:
-                removed += await self.delete_run(run_id)
-        return removed

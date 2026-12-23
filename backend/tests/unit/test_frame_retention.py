@@ -337,6 +337,23 @@ def test_the_frame_store_scan_skips_what_it_is_told_to(tmp_path: Path) -> None:
     asyncio.run(go())
 
 
+def test_the_frame_store_scan_of_named_runs_does_not_list_every_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Retention scans one run at a time: listing every run dir per call is O(runs^2).
+    store = DiskFrameStore(tmp_path / "f")
+    for run in ("a", "b"):
+        put_files(tmp_path / "f", run, [0, 200])
+    (tmp_path / "f" / "c").write_bytes(b"not a dir")
+    monkeypatch.setattr(Path, "iterdir", lambda self: pytest.fail("listed the root"))
+
+    async def go() -> None:
+        assert {f.run_id for f in await store.scan(only_runs=["a", "gone", "c", "..", "../f/a"])} == {"a"}
+        assert await store.scan(only_runs=["a"], skip_runs={"a"}) == []
+
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize("area", ["ring", "pinned"])
 async def test_remove_files_updates_the_ring_index(tmp_path: Path, area: str) -> None:
     store = DiskFrameStore(tmp_path)

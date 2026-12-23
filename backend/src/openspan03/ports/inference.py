@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from openspan03.domain.asks import AskSpec
-from openspan03.domain.heatmap import BoxXYXY
 from openspan03.domain.readout import Readout
 
 
@@ -78,15 +77,6 @@ class ChatClient(Protocol):
 
     def stream(self, messages: Sequence[ChatMessage], *, max_tokens: int = 512) -> AsyncIterator[str]:
         """The answer as text chunks, in order; joined they equal complete()'s answer."""
-        ...
-
-
-@runtime_checkable
-class Grounder(Protocol):
-    """A VLM asked for one box around a named target (event boxes, plan 2.6)."""
-
-    async def locate(self, image: bytes, target: str) -> BoxXYXY | None:
-        """(x0, y0, x1, y1) as fractions of the frame, or None when no usable box came back."""
         ...
 
 

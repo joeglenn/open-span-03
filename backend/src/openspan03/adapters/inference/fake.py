@@ -7,7 +7,6 @@ from typing import Any
 
 from openspan03.adapters.perception.fake import hash_unit_vector
 from openspan03.domain.asks import AskSpec
-from openspan03.domain.heatmap import BoxXYXY
 from openspan03.domain.models import NOTE_EMBEDDING_DIM
 from openspan03.domain.readout import Readout, readout_from_logprobs
 from openspan03.ports.inference import ChatMessage, DecisionRequest, DecisionResult
@@ -46,22 +45,16 @@ class FakeDecisionBackend:
 
 
 class FakeChatClient:
-    """Replies with `reply` (or, with a JSON schema, `json_reply`), streamed word by word.
-
-    As a Grounder it returns `box` for every target.
-    """
+    """Replies with `reply` (or, with a JSON schema, `json_reply`), streamed word by word."""
 
     def __init__(
         self,
         reply: str = "Hello from the fake model.",
         json_reply: str = "{}",
-        box: BoxXYXY | None = (0.25, 0.25, 0.75, 0.75),
     ) -> None:
         self.reply = reply
         self.json_reply = json_reply
-        self.box = box
         self.calls: list[Sequence[ChatMessage]] = []
-        self.located: list[str] = []
 
     async def complete(
         self,
@@ -78,10 +71,6 @@ class FakeChatClient:
         words = self.reply.split(" ")
         for i, word in enumerate(words):
             yield word if i == len(words) - 1 else word + " "
-
-    async def locate(self, image: bytes, target: str) -> BoxXYXY | None:
-        self.located.append(target)
-        return self.box
 
 
 class FakeEmbeddingClient:

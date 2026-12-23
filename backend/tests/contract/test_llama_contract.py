@@ -11,13 +11,12 @@ from openspan03.adapters.inference.endpoints import EndpointClient
 from openspan03.adapters.inference.llama_chat import LOGIT_BIAS, LlamaDecisionBackend
 from openspan03.adapters.inference.prompts import QWEN_PROFILE
 from openspan03.clock import FakeClock
-from openspan03.ports.inference import ChatClient, DecisionBackend, EmbeddingClient, Grounder
+from openspan03.ports.inference import ChatClient, DecisionBackend, EmbeddingClient
 from tests.contract.fake_llama import KEY, FakeLlama
 from tests.contract.suites.ports import (
     ChatClientContract,
     DecisionBackendContract,
     EmbeddingClientContract,
-    GrounderContract,
 )
 
 
@@ -43,14 +42,6 @@ class TestLlamaChatClient(ChatClientContract):
     @pytest.fixture
     def chat(self) -> ChatClient:
         return LlamaChatClient(endpoint("deep", FakeLlama()), model="deep", profile=QWEN_PROFILE)
-
-
-class TestLlamaGrounder(GrounderContract):
-    @pytest.fixture
-    def grounder(self) -> Grounder:
-        server = FakeLlama()
-        server.json_replies.append('{"bbox_2d": [120, 80, 640, 900], "label": "person"}')
-        return LlamaChatClient(endpoint("fast", server), model="fast", profile=QWEN_PROFILE)
 
 
 class TestLlamaEmbeddingClient(EmbeddingClientContract):

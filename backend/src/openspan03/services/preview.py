@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import struct
 from collections import OrderedDict
-from collections.abc import Iterator, Set
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Final
@@ -168,6 +168,3 @@ class PreviewTap:
 
     async def pin(self, key: str) -> bool:
         return await self.inner.pin(key)
-
-    async def sweep(self, *, max_age_s: float, keep: Set[str] = frozenset()) -> int:
-        return await self.inner.sweep(max_age_s=max_age_s, keep=keep)
