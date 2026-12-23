@@ -87,7 +87,10 @@ export function MonitorForm({
   const byHand = monitor !== null && wasOn && !monitor.enabled;
   const [retention, setRetention] = useState(monitor?.retention_days ? String(monitor.retention_days) : "");
   const [cadence, setCadence] = useState(monitor?.cadence_preset ?? "balanced");
-  const [schedule, setSchedule] = useState<ScheduleDraft>(() => draftOf(monitor?.schedule, localTimeZone()));
+  const [wasSchedule] = useState<ScheduleDraft>(() => draftOf(monitor?.schedule, localTimeZone()));
+  const [schedule, setSchedule] = useState(wasSchedule);
+  // A run started by hand follows no schedule: a new one counts only with the monitor on, as the switch shows it.
+  const startsSchedule = byHand && enabled && JSON.stringify(toSchedule(schedule)) !== JSON.stringify(toSchedule(wasSchedule));
   const [errors, setErrors] = useState<Errors>({});
   const [scheduleErrors, setScheduleErrors] = useState<ReturnType<typeof validateSchedule>>({ windows: {} });
   const [busy, setBusy] = useState(false);
@@ -192,7 +195,7 @@ export function MonitorForm({
       await api.patch("/api/v1/streams/{stream_id}/monitor", {
         path: { stream_id: streamId },
         body: {
-          ...(!monitor || enabled !== wasOn ? { enabled } : {}),
+          ...(!monitor || enabled !== wasOn || startsSchedule ? { enabled } : {}),
           schedule: toSchedule(schedule),
           cadence_preset: cadence,
           ...(retentionChanged ? { retention_days: retentionDays } : {}),
@@ -324,7 +327,11 @@ export function MonitorForm({
           <span>
             Monitor on{" "}
             <span className="text-muted">
-              {byHand ? "(started by hand; off stops it)" : "(watches inside its schedule; off stops it)"}
+              {startsSchedule
+                ? "(started by hand; saving makes it follow the schedule, which stops it outside its times)"
+                : byHand
+                  ? "(started by hand; off stops it)"
+                  : "(watches inside its schedule; off stops it)"}
             </span>
           </span>
         </label>
