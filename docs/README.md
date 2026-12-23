@@ -22,6 +22,7 @@ was measured the page says so.
 | Page | What it is |
 |---|---|
 | [install.md](install.md) | The two supported installs: everything on one machine, or the app here and the models on a GPU machine |
+| [aio.md](aio.md) | The all-in-one container: web, API and database in one `docker run`, its data, upgrade and backup |
 | [settings.md](settings.md) | Every setting with its default; the app's table is generated from the code and checked by `./x docs` |
 | [operations.md](operations.md) | Running the stack: ports, first run, deploying, rolling back, monitors, limits, what happens when things break |
 | [backup.md](backup.md) | Backup, verify, restore and disaster recovery with `tools/openspan03-backup` |

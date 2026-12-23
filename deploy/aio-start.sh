@@ -1,0 +1,64 @@
+#!/bin/bash
+# Start command of the all-in-one image (deploy/aio.Dockerfile): PostgreSQL, the API and
+# Caddy in one container, with everything persistent under /data:
+#
+#   /data/postgres   database files (created on first start)
+#   /data/app        frames, keys, the setup code (the API's data dir)
+#   /data/secrets    db_password (generated on first start), inference_key (preset bearer
+#                    key for the model servers; empty = none, keys can be saved in Settings)
+#
+# The database listens on 127.0.0.1 only and the API on 127.0.0.1:8000; only Caddy's :8080
+# is meant to be published. Any OPENSPAN03_* setting of docs/settings.md can be passed
+# with `docker run -e` or `--env-file`, except the paths and the database address below.
+# When any of the three stops, the others are stopped and the container exits.
+set -euo pipefail
+
+umask 077
+mkdir -p /data/app /data/postgres /data/secrets
+[ -s /data/secrets/db_password ] \
+  || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /data/secrets/db_password
+[ -e /data/secrets/inference_key ] || : > /data/secrets/inference_key
+
+# The pgvector image's own entrypoint: initdb, the role and the database on first start,
+# then postgres. It works as any non-root user.
+POSTGRES_USER=openspan03 POSTGRES_DB=openspan03 \
+  POSTGRES_PASSWORD_FILE=/data/secrets/db_password PGDATA=/data/postgres/pgdata \
+  docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 &
+db=$!
+
+stop() {
+  trap - TERM INT
+  # The API first (it flushes its writes to the database), then the proxy, then the database.
+  [ -z "${api:-}" ] || kill -TERM "$api" 2>/dev/null || :
+  [ -z "${web:-}" ] || kill -TERM "$web" 2>/dev/null || :
+  [ -z "${api:-}" ] || wait "$api" 2>/dev/null || :
+  [ -z "${web:-}" ] || wait "$web" 2>/dev/null || :
+  kill -INT "$db" 2>/dev/null || :
+  wait "$db" 2>/dev/null || :
+}
+trap 'stop; exit 0' TERM INT
+
+# First start: initdb runs a temporary server on the socket only, so wait for TCP.
+until pg_isready -q -h 127.0.0.1 -U openspan03 -d openspan03; do
+  kill -0 "$db" 2>/dev/null || { echo "openspan03-aio-start: PostgreSQL did not start" >&2; exit 1; }
+  sleep 1
+done
+
+OPENSPAN03_DATA_DIR=/data/app \
+  OPENSPAN03_DATABASE_URL=postgresql+asyncpg://openspan03@127.0.0.1:5432/openspan03 \
+  OPENSPAN03_DATABASE_PASSWORD_FILE=/data/secrets/db_password \
+  OPENSPAN03_INFERENCE_KEY_FILE=/data/secrets/inference_key \
+  OPENSPAN03_FORWARDED_ALLOW_IPS=127.0.0.1 OPENSPAN03_API_HOST=127.0.0.1 \
+  openspan03-api-start &
+api=$!
+
+OPENSPAN03_API_UPSTREAM=127.0.0.1:8000 \
+  caddy run --config /etc/caddy/Caddyfile --adapter caddyfile &
+web=$!
+
+# `wait -n` also returns on a trapped signal; whichever way, stop everything.
+set +e
+wait -n "$db" "$api" "$web"
+code=$?
+stop
+exit "$code"

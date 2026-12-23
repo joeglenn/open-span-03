@@ -137,6 +137,7 @@ The API ignores them.
 | `OPENSPAN03_PROJECT` | `openspan03` | compose project `tools/deploy` uses (the deploy test sets its own) |
 | `OPENSPAN03_REMOTE_DIR` | `~/apps/open-span-03` | base directory on that host (`releases/`, `sandboxes/`) |
 | `OPENSPAN03_FORWARDED_ALLOW_IPS` | the networks the `api` container is attached to | addresses or networks whose `X-Forwarded-For` uvicorn trusts; read by `deploy/api-start.sh` |
+| `OPENSPAN03_API_HOST` | `0.0.0.0` | address uvicorn listens on (the [all-in-one container](aio.md) sets `127.0.0.1`) |
 | `OPENSPAN03_API_PORT` | `8000` | port uvicorn listens on inside the `api` container |
 | `OPENSPAN03_LOG_CONFIG` | `/app/log-config.json` | uvicorn log configuration |
 | `OPENSPAN03_API_UPSTREAM` | `api:8000` | where Caddy proxies `/api` and `/ws` to (web image) |
