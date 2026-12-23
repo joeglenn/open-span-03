@@ -307,6 +307,61 @@ async def test_the_backoff_stays_at_its_maximum_after_a_thousand_failures(
         await rig.close()
 
 
+async def test_switching_on_a_camera_that_was_started_and_stopped_by_hand_starts_it() -> None:
+    rig = Rig(FakeClock(T0))
+    try:
+        stream = await camera(rig.store, enabled=False)
+        async with rig.store.unit_of_work() as uow:
+            asks = await uow.asks.list_for_stream(stream.id)
+        await rig.manager.start(stream, asks, mode=RunMode.LIVE, source_factory=EndlessSource)
+        await asyncio.sleep(0.2)
+        await rig.manager.stop(stream.id)
+        on = stream.model_copy(update={"schedule": MonitorConfig(enabled=True).stored()})
+        async with rig.store.unit_of_work() as uow:
+            await uow.streams.update(on)
+            await uow.commit()
+        rig.monitors.changed(stream.id)  # PATCH enabled=true
+        await rig.monitors.reconcile([stream.id])
+        assert running(rig, stream.id)
+        await asyncio.sleep(0.2)
+        await rig.manager.stop(stream.id)  # and a stop after that holds
+        await rig.monitors.reconcile()
+        assert not running(rig, stream.id)
+    finally:
+        await rig.close()
+
+
+async def test_a_user_stop_holds_after_the_run_was_resumed() -> None:
+    """Disabling the only ask ends the run and enabling it resumes the same run: the stop of the
+    resumed run is a new one, though its run id was seen before."""
+    clock = FakeClock(T0)
+    rig = Rig(clock)
+    try:
+        rig.manager._sources = lambda *_: EndlessSource  # what a resume opens
+        stream = await camera(rig.store)
+        await rig.monitors.reconcile()
+        await asyncio.sleep(0.2)
+        first = run_of(rig, stream.id)
+        async with rig.store.unit_of_work() as uow:
+            asks = await uow.asks.list_for_stream(stream.id)
+        for enabled in (False, True):
+            changed = [a.model_copy(update={"enabled": enabled}) for a in asks]
+            async with rig.store.unit_of_work() as uow:
+                await uow.asks.update(changed[0])
+                await uow.commit()
+            await rig.manager.apply_asks(stream, changed, first)
+            await rig.monitors.reconcile()  # the 5 s tick
+        await asyncio.sleep(0.2)
+        assert run_of(rig, stream.id) == first
+        clock.advance(600)  # no backoff is left
+        await rig.manager.stop(stream.id)
+        await rig.monitors.reconcile()
+        assert not running(rig, stream.id)
+        assert rig.monitors.health(stream, None, asks).state == "stopped"
+    finally:
+        await rig.close()
+
+
 async def test_disabled_monitors_and_streams_without_asks_are_left_alone() -> None:
     rig = Rig(FakeClock(T0))
     try:

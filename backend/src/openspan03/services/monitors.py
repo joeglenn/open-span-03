@@ -53,7 +53,13 @@ from openspan03.ports.repositories import Store
 from openspan03.services.health_cause import NO_CAUSE, Cause, HealthNote, trim_raw
 from openspan03.services.preview import PreviewTap
 from openspan03.services.stream_manager import StreamManager
-from openspan03.services.stream_runtime import STATUS_TOPIC, Lifecycle, SourceFactory, StreamStatus
+from openspan03.services.stream_runtime import (
+    STATUS_TOPIC,
+    Lifecycle,
+    SourceFactory,
+    StreamRuntime,
+    StreamStatus,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -194,7 +200,8 @@ class _State:
     retry_at: float = 0.0  # monotonic
     held_by_user: bool = False
     last_inside: bool | None = None
-    seen_done: str | None = None  # run id of the last ended runtime already accounted for
+    # The last ended runtime already accounted for (not its run id: a resumed run keeps that).
+    seen_done: StreamRuntime | None = None
     last_error: str | None = None
     outage_run: str | None = None
     outages: int = 0
@@ -323,6 +330,9 @@ class MonitorService:
         """The monitor's settings changed: a user hold ends, a pending backoff is dropped."""
         st = self._state(stream_id)
         st.held_by_user, st.retry_at, st.failures = False, 0.0, 0
+        runtime = self.streams.runtime(stream_id)
+        if runtime is not None and runtime.done:
+            st.seen_done = runtime  # how it ended was before the change: it holds nothing back
 
     # --- reconcile -----------------------------------------------------------------------------
 
@@ -355,11 +365,12 @@ class MonitorService:
                 await self._stop(stream.id, OUTSIDE_SCHEDULE)
             return
         if running:
+            st.seen_done = None  # do not keep the old runtime in memory
             if runtime is not None and runtime.state is Lifecycle.RUNNING:
                 st.failures = 0
             return
-        if runtime is not None and runtime.done and st.seen_done != runtime.run_id:
-            st.seen_done = runtime.run_id
+        if runtime is not None and runtime.done and st.seen_done is not runtime:
+            st.seen_done = runtime
             if runtime.reason == USER_STOP:
                 st.held_by_user = True
             elif runtime.reason not in _QUIET_STOPS:  # failed or ended by itself: back off
@@ -378,7 +389,7 @@ class MonitorService:
                 _log.info("monitor: stopping stream %s (%s)", stream_id, reason)
                 with contextlib.suppress(NotFound):
                     await self.streams.stop(stream_id, reason=reason)
-            self._state(stream_id).seen_done = runtime.run_id if runtime is not None else None
+            self._state(stream_id).seen_done = runtime
 
     async def stop_stream(self, stream_id: str) -> None:
         """The monitor was switched off: stop what it runs."""
