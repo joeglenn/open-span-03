@@ -4,7 +4,8 @@ Closed: requests pass; `failure_threshold` consecutive failures (unreachable or 
 out) open it. Open: requests fail at once with InferenceUnavailable, for
 `reset_after_s`. Then half-open: one trial request passes; its success closes the
 breaker, its failure opens it again. The health monitor also closes it when a probe
-finds the endpoint ready, and opens it when a probe finds it down.
+finds the endpoint ready, and opens it when a probe finds it down (not when a perception
+service answers that its model load failed: only a request makes it try again).
 """
 
 from __future__ import annotations

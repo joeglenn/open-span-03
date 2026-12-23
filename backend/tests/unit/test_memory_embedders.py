@@ -80,12 +80,13 @@ async def test_image_embedder_identity_from_health() -> None:
     texts = await embedder.embed_texts(["a van"])
     assert image.embedder == texts[0].embedder
     assert len(image.values) == 16
-    perception.status = "failed"
-    assert await embedder.identity() is None
+    perception.status = "failed"  # a failed load is tried again only when a request arrives
+    assert (await embedder.embed_image(b"jpeg")).embedder == EmbedderId("fake", 16)
+    absent = PerceptionImageEmbedder(lambda: None)
+    assert await absent.identity() is None
     with pytest.raises(InferenceError):
-        await embedder.embed_image(b"jpeg")
-    assert await PerceptionImageEmbedder(lambda: None).identity() is None
-    assert await PerceptionImageEmbedder(lambda: perception).identity() is None
+        await absent.embed_image(b"jpeg")
+    assert await PerceptionImageEmbedder(lambda: perception).identity() == EmbedderId("fake", 16)
 
 
 async def test_fakes_follow_their_availability() -> None:

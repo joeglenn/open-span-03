@@ -738,7 +738,10 @@ class EndpointRegistry:
                     result = _Probe(EndpointState.READY, "sleeping" if caps.sleeping else None, caps)
         else:
             result = await _probe_perception(endpoint.client, timeout)
-        if result.state is not EndpointState.READY and self._answering(endpoint):
+        # A perception service that reports a failed model load answers: only a request makes it load
+        # again, so its breaker is left to the requests, and it is never called just busy.
+        load_failed = result.state is EndpointState.DOWN and result.report is not None
+        if result.state is not EndpointState.READY and not load_failed and self._answering(endpoint):
             # The server answered a real request a moment ago, so a health check that is slow
             # or failing is the server being busy (the health check shares its process and
             # the GPU with the work), not the server being down. No verdict: it stays ready
@@ -751,7 +754,7 @@ class EndpointRegistry:
             )
         if result.state is EndpointState.READY:
             endpoint.breaker.reset()
-        elif result.state is EndpointState.DOWN:
+        elif result.state is EndpointState.DOWN and not load_failed:
             endpoint.breaker.trip()
         if result.capabilities is not None:
             caps = self._usable_model_name(endpoint.name, result.capabilities)

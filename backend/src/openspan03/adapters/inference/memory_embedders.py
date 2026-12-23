@@ -116,7 +116,8 @@ class PerceptionImageEmbedder:
             health = await client.health()
         except InferenceError:
             return None
-        if health.status == "failed" or not health.embed_dim or not health.model:
+        # "failed" still has an identity: the service loads its model again only when a request arrives.
+        if not health.embed_dim or not health.model:
             return None
         name = safe_model_name(health.model)
         return EmbedderId(name, health.embed_dim) if name else None

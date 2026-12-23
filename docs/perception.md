@@ -256,7 +256,8 @@ Vectors are `f32le-base64` (little-endian float32, base64). Embeddings are unit 
 Open to anyone, but only the key gets the report: without it the answer is `{"status": ...}`
 and nothing else (the report says how the node is used: models, versions, queue, idle time, last
 error). `status` is `ready`, `loading`, `idle-unloaded` (model dropped after idle
-time; the next request loads it again) or `failed` (with `last_error`). With the key also: `model`,
+time; the next request loads it again) or `failed` (with `last_error`; the next request tries the
+load again, so the app shows the service as `down` but keeps sending it requests). With the key also: `model`,
 `revision`, `device`, `dtype`, `torch`, `grid`, `image_size`, `embed_dim`,
 `dark_threshold`, `idle_unload_seconds`, `idle_seconds`, `queue`, cache statistics,
 counters (`requests`, `batches`, `loads`, `unloads`, `text_encodes`, `image_encodes`,
