@@ -132,6 +132,7 @@ function WatchLoaded({
   status,
   windowMs,
   historic,
+  pinned,
   atMs,
   onRunChanged,
   onStreamChanged,
@@ -142,6 +143,8 @@ function WatchLoaded({
   windowMs?: number | undefined;
   /** An earlier run of the stream, opened at a moment (Events, Memory). */
   historic: boolean;
+  /** The address names the run: when another one starts, this one stays and becomes `historic`. */
+  pinned: boolean;
   /** Open paused at this media time instead of following the newest beat. */
   atMs: number | null;
   /** A run was started or stopped here: load the stream's status again. */
@@ -184,6 +187,21 @@ function WatchLoaded({
   const [shownLayers, setShownLayers] = useState<ReadonlySet<string>>(
     () => new Set(initialAsks.filter((a) => a.enabled && a.spec?.target).slice(0, 1).map((a) => a.id)),
   );
+
+  // Another run of the same stream: what belongs to a run starts again (as the initial values above);
+  // what the user is writing (the drawer, the ask box, the settings) stays.
+  const [shownRun, setShownRun] = useState(runId);
+  if (shownRun !== runId) {
+    setShownRun(runId);
+    setAsks([...initialAsks].sort((a, b) => a.position - b.position));
+    setLive(true);
+    setPlaying(true);
+    setPlayhead(status.head_ms);
+    setSeekToken(0);
+    setView(followView({ start: 0, end: DEFAULT_SPAN_MS }, Math.max(status.head_ms, DEFAULT_SPAN_MS)));
+    setMediaProblem(null);
+    setMutationError(null);
+  }
 
   const head = Math.max(store.head, status.head_ms);
   // Live streams pin the playhead to the newest beat while Live is on.
@@ -232,11 +250,13 @@ function WatchLoaded({
   // The live mark (WebSocket status messages of this run) moves every retention pass; marks only
   // move forward, so the later of the loaded one and the live one.
   const socketStatus = store.status?.run_id === status.run_id ? store.status : null;
-  // The stream started another run (its status came over this run's socket): load that one.
-  const otherRun = store.status && store.status.run_id !== status.run_id;
+  // The stream started another run (its status came over this run's socket): load that one, unless
+  // the user has left the newest beat to look at this one; then a note says so and they choose.
+  const otherRun = !historic && store.status !== null && store.status.run_id !== status.run_id;
+  const reading = !pinned && !(live && playing);
   useEffect(() => {
-    if (otherRun) onRunChanged();
-  }, [otherRun, onRunChanged]);
+    if (otherRun && !reading) onRunChanged();
+  }, [otherRun, reading, onRunChanged]);
   const liveKept = socketStatus?.kept_from_ms ?? null;
   const keptFromMs = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? liveKept : (status.kept_from_ms ?? null);
   const keptFrom = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? (socketStatus?.kept_from ?? null) : (status.kept_from ?? null);
@@ -661,6 +681,7 @@ function WatchLoaded({
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex min-w-0 flex-col gap-3">
           <VideoStage
+            key={`stage:${runId ?? "none"}`}
             source={source}
             fallbackFrameUrl={runId ? (t: number) => api.frameUrl(runId, t) : undefined}
             clockLimitMs={head}
@@ -734,6 +755,15 @@ function WatchLoaded({
               <span>{trimmedNote(keptFrom, stream.retention_days)}</span>
             </p>
           ) : null}
+          {otherRun && reading ? (
+            <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text" data-testid="new-run-note">
+              <Info aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>This stream has started a new run. You are looking at the one before it.</span>
+              <Button size="sm" variant="secondary" onClick={onRunChanged}>
+                Go to the new run
+              </Button>
+            </div>
+          ) : null}
           {historic ? (
             <p role="note" className="flex items-center gap-1.5 text-xs text-muted" data-testid="historic-note">
               <History aria-hidden="true" className="size-3.5 shrink-0" />
@@ -762,6 +792,7 @@ function WatchLoaded({
             sources={boxSources}
           />
           <DecisionRibbon
+            key={`ribbon:${runId ?? "none"}`}
             tracks={tracks}
             events={ribbonEvents}
             version={version}
@@ -961,7 +992,7 @@ function WatchLoaded({
           spec={drawer.spec}
           trace={
             drawer.mode === "edit" && drawer.ask && runId ? (
-              <DecisionTrace runId={runId} askId={drawer.ask.id} headMs={store.head} />
+              <DecisionTrace key={runId} runId={runId} askId={drawer.ask.id} headMs={store.head} />
             ) : undefined
           }
           onSave={async (question, spec) => {
@@ -1042,12 +1073,14 @@ export function WatchView({
       ) : null}
       {data.state === "ready" ? (
         <WatchLoaded
-          key={`${stream.id}:${data.data.status.run_id ?? "none"}:${String(atMs)}`}
+          // Not the run: a restart must not discard what the user is writing.
+          key={`${stream.id}:${runId ?? "current"}:${String(atMs)}`}
           stream={stream}
           initialAsks={data.data.asks}
           status={data.data.status}
           windowMs={windowMs}
           historic={data.data.historic}
+          pinned={runId !== null}
           atMs={atMs}
           onRunChanged={data.reload}
           onStreamChanged={onStreamChanged}
