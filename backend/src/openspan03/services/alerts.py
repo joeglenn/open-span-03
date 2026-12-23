@@ -861,6 +861,7 @@ class WebhookDispatcher:
 
     async def _loop(self) -> None:
         while True:
+            self._wake.clear()  # before the pass: a wake during it starts the next one at once
             try:
                 while await self.run_once() >= self.config.batch:
                     pass
@@ -868,7 +869,6 @@ class WebhookDispatcher:
                 raise
             except Exception:
                 _log.exception("webhook dispatcher pass failed")
-            self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self.config.poll_s)
 
