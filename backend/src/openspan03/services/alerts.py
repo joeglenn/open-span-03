@@ -10,6 +10,9 @@ AlertService
     - The alert fires once per incident, when the incident has lasted `min_duration_s`
       and the state is `on`: a timer for live streams, or the media time of the next
       state change (files analysed faster than real time).
+    - Incidents live in memory. When a run goes on in a new process (or its first change
+      arrives), each ask's incident is read back from the stored state changes: how long the
+      state has been on, and whether it has alerted.
     - An alert is an `events` row (kind `alert`, id derived from run, ask and incident
       start, so a replayed run does not alert twice). In the same transaction one
       outbox item per matching webhook is written (transactional outbox). Then it is
@@ -40,8 +43,9 @@ import random
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, Final, Literal
 
 from openspan03.adapters.inference.breaker import CircuitBreaker
@@ -62,8 +66,9 @@ from openspan03.errors import NotFound
 from openspan03.metrics import BreakerState, Metrics
 from openspan03.ports.eventbus import EventBus, Subscription
 from openspan03.ports.notify import DeliveryResult, WebhookSender
-from openspan03.ports.repositories import Store
+from openspan03.ports.repositories import Store, UnitOfWork
 from openspan03.services.stream_runtime import (
+    ASKS_CHANGED,
     EVENTS_TOPIC,
     STATUS_TOPIC,
     TERMINAL,
@@ -96,6 +101,7 @@ class IncidentTracker:
     fired: bool = False
     frame_id: str | None = None
     confirmed: bool | None = None
+    due_at: float = 0.0  # clock.monotonic() when the timer that is set runs out
 
     @property
     def min_ms(self) -> int:
@@ -151,13 +157,32 @@ class IncidentTracker:
 _BOOL_STATE_KEY: Final = {"on": "yes", "off": "no"}
 
 
+STOP_TIMEOUT_S: Final = 2.0  # a stop works off what the bus delivered for at most this long
 HELD_EVENTS_CAP: Final = 2000  # state changes waiting for the database, all streams together
 HELD_ALERTS_CAP: Final = 200  # decided alerts waiting for the database, all streams together
 
 
+RUN_ROW_WAIT_S: Final = 60.0  # an alert waits this long, the database answering, for its run's row
+REPLAY_PAGE: Final = 500  # stored state changes read at once when an incident is read back
+REPLAY_CAP: Final = 5000  # and at most this many
+
+
+@dataclass(frozen=True, slots=True)
+class _Restore:
+    """Read back the incidents of a run that goes on, for the asks not followed yet. `head_ms`: the
+    media time it had reached (None: what its stored stats say)."""
+
+    stream_id: str
+    run_id: str
+    head_ms: int | None = None
+
+
+type _Message = RunEvent | StreamStatus | _Restore  # a StreamStatus: the run ended
+
+
 @dataclass(frozen=True, slots=True)
 class _HeldEvent:
-    message: RunEvent
+    message: _Message
     since: float  # clock.monotonic() when it arrived
 
 
@@ -167,6 +192,7 @@ class _HeldAlert:
     alert: Event
     payload: dict[str, Any]
     delayed: bool = True  # held because the database could not take it (not: waiting for the run row)
+    since: float = 0.0  # clock.monotonic() when it was held
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +201,17 @@ class _AskInfo:
     question: str | None
     stream_name: str | None
     bool_ask: bool = False
+
+    @classmethod
+    def of(cls, ask: Ask | None, stream_name: str | None) -> _AskInfo | None:
+        if ask is None or ask.spec is None:
+            return None
+        rule = ask.spec.alert if ask.enabled else None
+        return cls(rule, ask.question, stream_name, bool_ask=ask.spec.kind == "bool")
+
+    def key_of(self, state: str | None) -> str | None:
+        """The option key of a run's state (runs publish on/off for bool asks)."""
+        return _BOOL_STATE_KEY.get(state, state) if self.bool_ask and state is not None else state
 
 
 class AlertService:
@@ -205,8 +242,12 @@ class AlertService:
         self._trackers: dict[tuple[str, str], IncidentTracker] = {}
         self._info: dict[tuple[str, str], _AskInfo | None] = {}
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self._last: dict[tuple[str, str], Event] = {}  # each ask's newest change: maybe not stored yet
         self._subs: list[Subscription] = []
         self._tasks: list[asyncio.Task[None]] = []
+        self._runs: dict[str, str] = {}  # stream id -> its run that is going on
+        # What the bus said, in the order it was said (both topics): one task works it off.
+        self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
         self.fired = 0
         self.failed_writes = 0
         # While the database cannot be reached, state changes and decided alerts wait here, in
@@ -219,6 +260,7 @@ class AlertService:
         self._retry_s = retry_s
         self._retry_max_s = retry_max_s
         self._drain_task: asyncio.Task[None] | None = None
+        self._away_at = 0.0  # clock.monotonic() when the database last failed a drain
         self.lost_events = 0
         self.lost_alerts = 0
         self.lost_by_stream: dict[str, int] = {}
@@ -233,13 +275,18 @@ class AlertService:
         status = self._bus.subscribe(STATUS_TOPIC, maxsize=self._queue_size)
         self._subs = [events, status]
         self._tasks = [
-            asyncio.create_task(self._consume(events), name="openspan03-alerts"),
-            asyncio.create_task(self._watch_runs(status), name="openspan03-alerts-runs"),
+            asyncio.create_task(self._listen(events), name="openspan03-alerts-events"),
+            asyncio.create_task(self._listen(status), name="openspan03-alerts-runs"),
+            asyncio.create_task(self._work(), name="openspan03-alerts"),
         ]
 
     async def stop(self) -> None:
         for sub in self._subs:
             sub.close()
+        with contextlib.suppress(TimeoutError):  # the last changes of the runs that just stopped
+            async with asyncio.timeout(STOP_TIMEOUT_S):
+                await asyncio.gather(*self._tasks[:2], return_exceptions=True)  # a closed one ends
+                await self._inbox.join()
         drain, self._drain_task = self._drain_task, None
         extra = [drain] if drain is not None else []
         for task in [*self._tasks, *self._timers.values(), *extra]:
@@ -255,7 +302,7 @@ class AlertService:
                 _log.error(
                     "alerts stopped with %d alert(s) and %d change(s) still waiting for the database: lost",
                     len(self._held_alerts),
-                    len(self._held_events),
+                    self._held_changes(),
                 )
 
     # --- while the database is away --------------------------------------------------------------
@@ -263,14 +310,22 @@ class AlertService:
     def held_for(self, stream_id: str) -> tuple[int, int]:
         """(alerts waiting for the database, alerts or changes lost beyond the cap) of one stream."""
         held = sum(1 for h in self._held_alerts if h.stream_id == stream_id)
-        held += sum(1 for h in self._held_events if h.message.stream_id == stream_id)
-        return held, self.lost_by_stream.get(stream_id, 0)
+        return held + self._held_changes(stream_id), self.lost_by_stream.get(stream_id, 0)
+
+    def _held_changes(self, stream_id: str | None = None) -> int:
+        return sum(
+            isinstance(h.message, RunEvent) and stream_id in (None, h.message.stream_id)
+            for h in self._held_events
+        )
 
     def forget_stream(self, stream_id: str) -> None:
         """The stream was deleted: its count of lost alerts is not shown again."""
         self.lost_by_stream.pop(stream_id, None)
+        self._runs.pop(stream_id, None)
 
-    def _lose(self, stream_id: str, *, alert: bool) -> None:
+    def _lose(
+        self, stream_id: str, *, alert: bool, why: str = "the database is away and the hold is full"
+    ) -> None:
         if alert:
             self.lost_alerts += 1
         else:
@@ -279,10 +334,10 @@ class AlertService:
         if self._metrics is not None:
             self._metrics.alerts_lost.inc()
         what = "alert" if alert else "state change"
-        _log.error("the database is away and the hold is full: an %s of stream %s is lost", what, stream_id)
+        _log.error("%s: an %s of stream %s is lost", why, what, stream_id)
 
-    def _hold_event(self, message: RunEvent) -> None:
-        if len(self._held_events) >= self._held_events_cap:
+    def _hold_event(self, message: _Message) -> None:
+        if isinstance(message, RunEvent) and self._held_changes() >= self._held_events_cap:
             self._lose(message.stream_id, alert=False)
             return
         self._held_events.append(_HeldEvent(message, self._clock.monotonic()))
@@ -292,12 +347,12 @@ class AlertService:
         if len(self._held_alerts) >= self._held_alerts_cap:
             self._lose(held.stream_id, alert=True)
             return
-        self._held_alerts.append(held)
+        self._held_alerts.append(replace(held, since=self._clock.monotonic()))
         self._ensure_drain()
 
     def _export_held(self) -> None:
         if self._metrics is not None:
-            self._metrics.alerts_held.set(len(self._held_alerts) + len(self._held_events))
+            self._metrics.alerts_held.set(len(self._held_alerts) + self._held_changes())
 
     def _ensure_drain(self) -> None:
         self._export_held()
@@ -313,6 +368,8 @@ class AlertService:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                if not isinstance(exc, NotFound):
+                    self._away_at = self._clock.monotonic()
                 self.failed_writes += 1
                 wait = min(self._retry_max_s, wait * 2)
                 _log.warning("alerts: the database is still away (%s)", exc)
@@ -327,9 +384,12 @@ class AlertService:
                 try:
                     new = await self._write(held.alert, held.payload)
                 except NotFound:
-                    if not await self._ask_gone(held.alert.ask_id):
+                    if await self._ask_gone(held.alert.ask_id):
+                        _log.info("alert %s dropped: its ask was deleted", held.alert.id)
+                    elif self._clock.monotonic() - max(held.since, self._away_at) < RUN_ROW_WAIT_S:
                         raise  # the run row is not stored yet: wait for it
-                    _log.info("alert %s dropped: its ask was deleted", held.alert.id)
+                    else:  # it never will be, and every later alert waits behind this one
+                        self._lose(held.stream_id, alert=True, why="its run was never stored")
                     new = False
                 if new:
                     self._announce(held.stream_id, held.alert, delayed=held.delayed)
@@ -339,7 +399,7 @@ class AlertService:
                 return
             held_event = self._held_events[0]
             held_s = self._clock.monotonic() - held_event.since
-            await self._apply(held_event.message, held_s=held_s)
+            await self._do(held_event.message, held_s=held_s)
             self._held_events.popleft()
             self._export_held()
 
@@ -348,31 +408,78 @@ class AlertService:
         """Bus messages lost because this service fell behind (should stay 0)."""
         return sum(s.dropped for s in self._subs)
 
-    async def _consume(self, sub: Subscription) -> None:
+    async def _listen(self, sub: Subscription) -> None:
         async for message in sub:
-            if not isinstance(message, RunEvent):
-                continue
-            try:
-                await self.handle(message)
-            except Exception:
-                _log.exception("alert rules failed for an event of stream %s", message.stream_id)
+            if isinstance(message, RunEvent) and self._inbox.qsize() >= self._queue_size:
+                self._lose(message.stream_id, alert=False, why="the alert service is far behind")
+            elif isinstance(message, (RunEvent, StreamStatus)):
+                self._inbox.put_nowait(message)
 
-    async def _watch_runs(self, sub: Subscription) -> None:
-        async for message in sub:
-            if isinstance(message, StreamStatus) and message.state in TERMINAL:
-                self.forget_run(message.run_id)
+    async def _work(self) -> None:
+        while True:
+            message = await self._inbox.get()
+            try:
+                if isinstance(message, StreamStatus):
+                    await self._follow_run(message)
+                elif isinstance(message, _Restore):
+                    if self._runs.get(message.stream_id) == message.run_id:  # not ended meanwhile
+                        await self._take(message)
+                else:
+                    await self.handle(message)
+            except Exception:
+                _log.exception("alert rules failed for a message of stream %s", message.stream_id)
+            finally:
+                self._inbox.task_done()
+
+    async def _follow_run(self, status: StreamStatus) -> None:
+        """A run that goes on gets its incidents back, one that ended is forgotten. A stop for
+        changed asks is neither: the same run resumes at once, and its incidents and timers stay."""
+        known = self._runs.get(status.stream_id)
+        if status.state in TERMINAL:
+            if status.reason != ASKS_CHANGED:
+                if known == status.run_id:
+                    del self._runs[status.stream_id]
+                for key in [k for k in self._timers if k[0] == status.run_id]:
+                    self._timers.pop(key).cancel()  # now: the rest may wait for the database
+                await self._take(status)
+        elif known != status.run_id:
+            if known is not None:
+                self.forget_run(known)
+            self._runs[status.stream_id] = status.run_id
+            head_ms = int(status.stats.get("last_t_media_ms", -1))
+            await self._take(_Restore(status.stream_id, status.run_id, head_ms))
 
     def forget_run(self, run_id: str) -> None:
-        for key in [k for k in self._info if k[0] == run_id]:
+        for key in [k for k in {*self._info, *self._last} if k[0] == run_id]:
             self._forget(key)
+            self._last.pop(key, None)
 
     def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
-        """The run's asks changed (StreamManager.on_asks): what is cached of an ask deleted or
-        whose alert rule changed goes, so its next change reads the ask again."""
-        now = {a.id: (a.spec.alert, a.spec.kind == "bool") for a in asks if a.spec is not None}
+        """The run's asks changed (StreamManager.on_asks). An ask deleted or disabled is forgotten; one
+        whose rule still waits for the same answer keeps its incident; any other is read again."""
+        now = {a.id: a for a in asks}
         for key, info in list(self._info.items()):
-            if key[0] == run_id and (info is None or now.get(key[1]) != (info.rule, info.bool_ask)):
+            if key[0] != run_id:
+                continue
+            ask, tracker = now.get(key[1]), self._trackers.get(key)
+            new = _AskInfo.of(ask, info.stream_name if info is not None else None)
+            if ask is None or new is None or info is None or new.bool_ask != info.bool_ask:
                 self._forget(key)
+            elif new.rule == info.rule:
+                self._info[key] = new
+            elif tracker is not None and new.rule is not None and new.rule.on == tracker.rule.on:
+                self._info[key] = new
+                more_s = new.rule.min_duration_s - tracker.rule.min_duration_s
+                tracker.rule = new.rule
+                timer = self._timers.pop(key, None)
+                if timer is not None:
+                    timer.cancel()
+                    self._arm(tracker.due_at - self._clock.monotonic() + more_s, ask.stream_id, key, tracker)
+            else:
+                self._forget(key)
+        for stream_id in {a.stream_id for a in asks}:
+            if self._runs.get(stream_id) == run_id:
+                self._inbox.put_nowait(_Restore(stream_id, run_id))
 
     def _forget(self, key: tuple[str, str]) -> None:
         self._trackers.pop(key, None)
@@ -389,20 +496,114 @@ class AlertService:
 
     # --- rules -------------------------------------------------------------------------------
 
-    async def _ask_info(self, stream_id: str, ask_id: str) -> _AskInfo | None:
+    async def _load(
+        self, stream_id: str, key: tuple[str, str], now_ms: int, *, held_s: float, until: Event | None = None
+    ) -> None:
+        """Read the ask's rule and, from the state changes stored before `until`, its incident; one
+        that is on and has not alerted gets its timer. `now_ms`: the media time the run is at."""
+        info, tracker = None, None
+        if self._store is not None:
+            async with self._store.unit_of_work() as uow:
+                info = await self._ask_info(uow, stream_id, key[1])
+                if info is not None:
+                    tracker = await self._read_back(uow, stream_id, key, info, now_ms=now_ms, until=until)
+        self._info[key] = info
+        if info is None or tracker is None:
+            return
+        self._trackers[key] = tracker
+        if tracker.in_on and not tracker.fired and tracker.incident_start_ms is not None:
+            lasted_ms = max(0, now_ms - tracker.incident_start_ms)
+            self._arm((tracker.min_ms - lasted_ms) / 1000 - held_s, stream_id, key, tracker)
+
+    async def _ask_info(self, uow: UnitOfWork, stream_id: str, ask_id: str) -> _AskInfo | None:
+        ask = await uow.asks.get(ask_id)
+        stream = await uow.streams.get(stream_id)
+        return _AskInfo.of(ask, stream.name if stream is not None else None)
+
+    async def _read_back(
+        self,
+        uow: UnitOfWork,
+        stream_id: str,
+        key: tuple[str, str],
+        info: _AskInfo,
+        *,
+        now_ms: int,
+        until: Event | None,
+    ) -> IncidentTracker | None:
+        """The tracker as it would be had it seen the run's stored changes, read newest first until
+        the state was away for a cooldown (nothing before that matters)."""
+        rule = info.rule
+        if rule is None:
+            return None
+        tracker = IncidentTracker(rule)
+        run_id, ask_id = key
+        last = self._last.get(key)
+        bound = until or last  # what comes after it is still on its way here
+        changes = [last] if last is not None and (until is None or last.id != until.id) else []
+        run = await uow.runs.get(run_id)
+        if run is None:  # not stored yet: nothing else is
+            for e in changes:
+                tracker.observe(
+                    info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed
+                )
+            return tracker
+        feed = partial(uow.events.feed, stream_ids=[stream_id], ask_id=ask_id, since=run.started_at)
+        trim = (await uow.runs.trims([run_id])).get(run_id)
+        before: tuple[datetime, str] | None = None
+        read, whole, known = 0, False, False  # known: the current incident's start is in `changes`
+        # shortcut: REPLAY_CAP changes without a cooldown between them count as one incident that has
+        # alerted if the run has any alert; raise the cap if min_duration_s ever outlasts that many.
+        while not (whole or known) and read < REPLAY_CAP:
+            rows = await feed(kinds=[EventKind.STATE_CHANGE.value], before=before, limit=REPLAY_PAGE)
+            read, whole = read + len(rows), len(rows) < REPLAY_PAGE
+            changes[:0] = [
+                e
+                for e, _, _ in reversed(rows)
+                if e.run_id == run_id
+                and e.confirmed is not False
+                and (last is None or e.id != last.id)
+                and (bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms))
+            ]
+            away_ms = trim.trimmed_to_ms if whole and trim is not None else None
+            for e in changes:
+                if info.key_of(e.to_state) == rule.on:
+                    known = known or (away_ms is not None and e.start_ms - away_ms >= tracker.cooldown_ms)
+                    away_ms = None
+                elif away_ms is None:
+                    away_ms = e.start_ms
+            if rows:
+                before = (rows[-1][2], rows[-1][0].id)
+        known = known or (whole and trim is None)
+        for e in changes:
+            tracker.observe(info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed)
+        newest = await feed(kinds=[EventKind.ALERT.value], limit=1)
+        alert = newest[0][0] if newest else None
+        if alert is not None and (alert.run_id != run_id or alert.to_state != rule.on):
+            alert = None
+        last_ms = changes[-1].start_ms if changes else -1
+        if alert is not None and not tracker.in_on and alert.start_ms > last_ms:
+            # An alert is stored at once; its state change was lost with the batch a crash cut off.
+            tracker.observe(rule.on, alert.start_ms)
+            tracker.observe(None, max(now_ms, alert.start_ms))
+        if tracker.incident_start_ms is not None:
+            start_ms = tracker.incident_start_ms
+            tracker.fired = (alert is not None and (alert.start_ms >= start_ms or not known)) or (
+                trim is not None and (start_ms <= trim.trimmed_to_ms or not known)  # its alert may be gone
+            )
+        return tracker
+
+    async def _restore(self, item: _Restore, *, held_s: float) -> None:
         if self._store is None:
-            return None
+            return
         async with self._store.unit_of_work() as uow:
-            ask = await uow.asks.get(ask_id)
-            stream = await uow.streams.get(stream_id)
-        if ask is None or ask.spec is None:
-            return None
-        return _AskInfo(
-            ask.spec.alert,
-            ask.question,
-            stream.name if stream is not None else None,
-            bool_ask=ask.spec.kind == "bool",
-        )
+            asks = await uow.asks.list_for_stream(item.stream_id)
+            run = await uow.runs.get(item.run_id)
+        head_ms = item.head_ms
+        if head_ms is None:
+            head_ms, held_s = int(run.stats.get("last_t_media_ms", -1)) if run is not None else -1, 0.0
+        for ask in asks:
+            if (item.run_id, ask.id) not in self._info:
+                await self._load(item.stream_id, (item.run_id, ask.id), head_ms, held_s=held_s)
 
     async def handle(self, message: RunEvent) -> Event | None:
         """Apply the alert rule to one state change; returns the alert if one fired now.
@@ -412,11 +613,14 @@ class AlertService:
         event = message.event
         if event.kind is not EventKind.STATE_CHANGE or event.ask_id is None or event.confirmed is False:
             return None
+        return await self._take(message)
+
+    async def _take(self, message: _Message) -> Event | None:
         if self._held_events:  # keep the order: nothing overtakes what waits
             self._hold_event(message)
             return None
         try:
-            return await self._apply(message, held_s=0.0)
+            return await self._do(message, held_s=0.0)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -425,23 +629,42 @@ class AlertService:
             self._hold_event(message)
             return None
 
+    async def _do(self, message: _Message, *, held_s: float) -> Event | None:
+        if isinstance(message, RunEvent):
+            return await self._apply(message, held_s=held_s)
+        if isinstance(message, _Restore):
+            await self._restore(message, held_s=held_s)
+        else:
+            await self._run_over(message, delayed=held_s > 0)
+        return None
+
+    async def _run_over(self, status: StreamStatus, *, delayed: bool) -> None:
+        """An incident still on that lasted long enough in media time alerts now: a file is analysed
+        faster than its timer runs."""
+        end_ms = int(status.stats.get("last_t_media_ms", -1))
+        for key, tracker in list(self._trackers.items()):
+            info, start_ms = self._info.get(key), tracker.incident_start_ms
+            if key[0] != status.run_id or info is None or start_ms is None:
+                continue
+            if end_ms - start_ms >= tracker.min_ms and tracker.due():
+                await self._fire(status.stream_id, key, tracker, info, delayed=delayed)
+        self.forget_run(status.run_id)
+
     async def _apply(self, message: RunEvent, *, held_s: float) -> Event | None:
         event = message.event
         assert event.ask_id is not None  # noqa: S101 - handle checks
         key = (event.run_id, event.ask_id)
         if key not in self._info:
-            self._info[key] = await self._ask_info(message.stream_id, event.ask_id)
+            await self._load(message.stream_id, key, event.start_ms, held_s=held_s, until=event)
+        self._last[key] = event
         info = self._info[key]
         if info is None or info.rule is None:
             return None
         tracker = self._trackers.get(key)
         if tracker is None:
             tracker = self._trackers[key] = IncidentTracker(info.rule)
-        state = event.to_state
-        if info.bool_ask and state is not None:
-            state = _BOOL_STATE_KEY.get(state, state)  # runs publish on/off for bool asks
         action, wait_ms = tracker.observe(
-            state, event.start_ms, frame_id=event.frame_id, confirmed=event.confirmed
+            info.key_of(event.to_state), event.start_ms, frame_id=event.frame_id, confirmed=event.confirmed
         )
         if action in ("fire", "cancel", "wait"):
             timer = self._timers.pop(key, None)
@@ -450,20 +673,25 @@ class AlertService:
         if action == "fire":
             return await self._fire(message.stream_id, key, tracker, info, delayed=held_s > 0)
         if action == "wait":
-            wait_s = max(0.0, wait_ms / 1000 - held_s)  # the time spent waiting for the database counts
-            self._timers[key] = asyncio.create_task(
-                self._after(wait_s, message.stream_id, key, tracker, info),
-                name=f"openspan03-alert-timer-{event.ask_id}",
-            )
+            # the time spent waiting for the database counts
+            self._arm(wait_ms / 1000 - held_s, message.stream_id, key, tracker)
         return None
 
+    def _arm(self, wait_s: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker) -> None:
+        tracker.due_at = self._clock.monotonic() + wait_s
+        self._timers[key] = asyncio.create_task(
+            self._after(max(0.0, wait_s), stream_id, key, tracker),
+            name=f"openspan03-alert-timer-{key[1]}",
+        )
+
     async def _after(
-        self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker, info: _AskInfo
+        self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker
     ) -> None:
         await self._sleep(seconds)
         if self._timers.get(key) is asyncio.current_task():
             del self._timers[key]
-        if tracker.due():
+        info = self._info.get(key)  # the question as it reads now
+        if info is not None and tracker.due():
             await self._fire(stream_id, key, tracker, info)
 
     async def _fire(
@@ -646,6 +874,7 @@ class WebhookDispatcher:
 
     async def _loop(self) -> None:
         while True:
+            self._wake.clear()  # before the pass: a wake during it starts the next one at once
             try:
                 while await self.run_once() >= self.config.batch:
                     pass
@@ -653,7 +882,6 @@ class WebhookDispatcher:
                 raise
             except Exception:
                 _log.exception("webhook dispatcher pass failed")
-            self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), self.config.poll_s)
 

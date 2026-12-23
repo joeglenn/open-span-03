@@ -48,7 +48,7 @@ from urllib.parse import urlsplit
 from openspan03.adapters.links.scrub import host_label, scrub_resolved
 from openspan03.adapters.sources.ffmpeg import JpegFrame, MjpegError, MjpegParser
 from openspan03.adapters.sources.url_policy import STREAM_SCHEMES, UrlPolicy, UrlRejected, display_url, scrub
-from openspan03.clock import Clock, SystemClock
+from openspan03.clock import Clock, SystemClock, backoff_s
 from openspan03.errors import SourceError
 from openspan03.ports.links import LINK_DETAILS, OFFLINE_CODES, LinkProblem, ResolvedLink
 from openspan03.ports.sources import Frame, SourceStatus, StatusListener
@@ -522,13 +522,13 @@ class NetworkSource:
         o = self._options
         if reason in OFFLINE_CODES or reason in _SLOW_LINK_CODES:  # not live: ask rarely
             self._offline_failures += 1
-            delay = min(o.offline_backoff_max_s, o.offline_backoff_s * 2 ** (self._offline_failures - 1))
+            delay = backoff_s(o.offline_backoff_s, o.offline_backoff_max_s, self._offline_failures - 1)
         elif reason == "auth_failed":  # a wrong password: wait long, do not hammer the camera
             self._auth_failures += 1
-            delay = min(o.auth_backoff_max_s, o.auth_backoff_s * 2 ** (self._auth_failures - 1))
+            delay = backoff_s(o.auth_backoff_s, o.auth_backoff_max_s, self._auth_failures - 1)
         else:
             self._failures += 1
-            delay = min(o.backoff_max_s, o.backoff_base_s * 2 ** (self._failures - 1))
+            delay = backoff_s(o.backoff_base_s, o.backoff_max_s, self._failures - 1)
         delay *= 0.5 + self._rng.random() / 2
         attempt = self._failures + self._auth_failures + self._offline_failures + 1
         self._set_status(SourceStatus("degraded", reason, detail, attempt, round(delay, 2)))

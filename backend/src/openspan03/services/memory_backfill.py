@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from openspan03.clock import Clock
+from openspan03.clock import Clock, backoff_s
 from openspan03.domain.memory import EmbedderId
 from openspan03.errors import EmbedSizePinned, InferenceError, OpenSpan03Error
 from openspan03.ports.memory import MemoryRepository, TextEmbedder
@@ -227,7 +227,7 @@ class VectorBackfill:
         self._state = "backing_off"
         self._reason = reason
         self._last_error = why[:300]
-        delay: float = min(self.config.retry_first_s * 2**self._failures, self.config.retry_max_s)
+        delay = backoff_s(self.config.retry_first_s, self.config.retry_max_s, self._failures)
         self._failures += 1
         self._log_failure(f"{why}; trying again in {delay:.0f} s", exc_info)
         return delay

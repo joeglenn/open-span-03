@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from openspan03.clock import Clock, FakeClock, SystemClock
+from openspan03.clock import Clock, FakeClock, SystemClock, backoff_s
 
 
 def test_system_clock_is_utc_and_monotonic() -> None:
@@ -51,3 +51,9 @@ async def test_fake_sleep_advances_time_without_waiting() -> None:
 def test_fake_clock_satisfies_protocol() -> None:
     clock: Clock = FakeClock()
     assert isinstance(clock, Clock)
+
+
+def test_a_backoff_doubles_up_to_its_cap_and_survives_any_number_of_failures() -> None:
+    assert [backoff_s(5.0, 300.0, n) for n in range(8)] == [5, 10, 20, 40, 80, 160, 300, 300]
+    assert backoff_s(5.0, 300.0, 1024) == 300.0  # 2 ** 1024 does not fit a float
+    assert backoff_s(0.2, 5.0, 10**9) == 5.0

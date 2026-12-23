@@ -13,6 +13,7 @@ from openspan03.clock import FakeClock
 from openspan03.domain.asks import Alert
 from openspan03.domain.models import Ask, EventKind, Run, RunMode, Stream, StreamKind, Webhook
 from openspan03.services.alerts import ALERTS_TOPIC, AlertService, _AskInfo
+from openspan03.services.stream_runtime import RunEvent
 from tests.unit.test_alerts import SECRET, SPEC, T0, change, outbox, seeded
 
 
@@ -213,3 +214,55 @@ async def test_an_alert_held_only_for_the_run_row_is_not_marked_delayed() -> Non
     assert service.delayed == 0
     assert service.fired == 1
     assert service.failed_writes == 0  # not a failure of the database
+
+
+async def test_an_alert_whose_run_is_never_stored_does_not_hold_up_the_other_cameras() -> None:
+    """The database went away just after a run started and the run ended before it was back: its row
+    never comes. After a minute of a database that answers the alert is given up, and counted."""
+    store, bus = InMemoryStore(), InMemoryEventBus()
+    await seeded(store)
+    gate = Gate(store)
+    service = service_for(store, bus)
+    clock = service._clock
+    assert isinstance(clock, FakeClock)
+    healthy = change("yes", 1000, "no")
+    ghost = RunEvent("s1", healthy.event.model_copy(update={"id": "g", "run_id": "ghost"}))
+    await service.handle(ghost)
+    await service.handle(healthy)
+    await asyncio.sleep(0.05)
+    clock.advance(50)
+    gate.down = True  # away again: this time does not count
+    await asyncio.sleep(0.05)
+    clock.advance(500)
+    await asyncio.sleep(0.05)
+    gate.down = False
+    await asyncio.sleep(0.05)
+    assert service.held_for("s1") == (2, 0)
+    clock.advance(59)
+    await asyncio.sleep(0.05)
+    assert service.held_for("s1") == (2, 0)
+    clock.advance(2)
+    await settle(service)
+    assert service.held_for("s1") == (0, 1)
+    assert service.lost_alerts == 1
+    assert [a.start_ms for a in await stored_alerts(store)] == [1000]
+    assert len(await outbox(store)) == 1
+
+
+async def test_the_alert_of_a_run_that_is_stored_late_is_kept() -> None:
+    store, bus = InMemoryStore(), InMemoryEventBus()
+    await _seeded_without_run(store)
+    service = service_for(store, bus)
+    clock = service._clock
+    assert isinstance(clock, FakeClock)
+    await service.handle(change("yes", 4000, "no"))
+    await asyncio.sleep(0.05)
+    clock.advance(45)
+    await asyncio.sleep(0.05)
+    async with store.unit_of_work() as uow:
+        await uow.runs.add(Run(id="r1", stream_id="s1", mode=RunMode.LIVE, started_at=T0))
+        await uow.commit()
+    clock.advance(45)
+    await settle(service)
+    assert len(await stored_alerts(store)) == 1
+    assert service.lost_alerts == 0

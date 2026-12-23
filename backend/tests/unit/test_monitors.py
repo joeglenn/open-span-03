@@ -27,6 +27,7 @@ from openspan03.clock import FakeClock, SystemClock
 from openspan03.config import Settings
 from openspan03.domain.ask_rules import analyse
 from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind, new_id
+from openspan03.errors import FastProviderMissing
 from openspan03.ports.sources import Frame
 from openspan03.services.executors import Executors
 from openspan03.services.inference_scheduler import InferenceScheduler
@@ -72,6 +73,26 @@ def test_daily_window_in_a_time_zone() -> None:
     # summer time: UTC+2
     assert in_schedule(s, at("2026-07-06T06:00:00+00:00"))
     assert not in_schedule(s, at("2026-07-06T16:00:00+00:00"))
+
+
+def test_a_window_that_starts_in_the_hour_the_clocks_skip_opens_when_that_hour_is_over() -> None:
+    # Berlin, 2026-03-29: 02:00 CET is followed by 03:00 CEST (01:00 UTC)
+    s = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="03:15")])
+    assert not in_schedule(s, at("2026-03-29T00:59:00+00:00"))
+    assert in_schedule(s, at("2026-03-29T01:00:00+00:00"))
+    assert in_schedule(s, at("2026-03-29T01:14:00+00:00"))
+    assert not in_schedule(s, at("2026-03-29T01:15:00+00:00"))
+    assert next_change(s, at("2026-03-29T00:00:00+00:00")) == at("2026-03-29T01:00:00+00:00")
+    long = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="06:00")])
+    assert in_schedule(long, at("2026-03-29T01:00:00+00:00"))  # not half an hour late
+
+
+def test_a_window_in_the_hour_the_clocks_repeat_opens_once() -> None:
+    # Berlin, 2026-10-25: 03:00 CEST is followed by 02:00 CET (01:00 UTC), 02:30 comes twice
+    s = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="03:15")])
+    start = at("2026-10-25T00:00:00+00:00")
+    inside = [m for m in range(180) if in_schedule(s, start + timedelta(minutes=m))]
+    assert inside == list(range(30, 135))  # from the first 02:30 to 03:15, without a gap
 
 
 def test_overnight_window_on_given_days() -> None:
@@ -270,6 +291,93 @@ async def test_user_stop_holds_and_failures_back_off() -> None:
         clock.advance(2)
         await rig.monitors.reconcile()
         assert running(rig, stream.id)
+    finally:
+        await rig.close()
+
+
+async def test_the_backoff_stays_at_its_maximum_after_a_thousand_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock(T0)
+    rig = Rig(clock)
+    rig.monitors.backoff_base_s = 5.0  # a float, as in the app
+    try:
+        stream = await camera(rig.store)
+        await rig.monitors.reconcile()
+        await asyncio.sleep(0.2)
+        state = rig.monitors._states[stream.id]
+        state.failures = 1100
+        await rig.manager.stop(stream.id, reason="source failed")  # a run that ended by itself
+        await rig.monitors.reconcile()
+        assert state.retry_at == clock.monotonic() + 300
+        starts = 0
+
+        async def refused(*_: Any, **__: Any) -> StreamStatus:
+            nonlocal starts
+            starts += 1
+            raise FastProviderMissing("no fast model")
+
+        monkeypatch.setattr(rig.manager, "start", refused)
+        clock.advance(300)
+        for _ in range(12):  # a minute of ticks: one attempt, then the wait
+            await rig.monitors.reconcile()
+            clock.advance(5)
+        assert starts == 1
+    finally:
+        await rig.close()
+
+
+async def test_switching_on_a_camera_that_was_started_and_stopped_by_hand_starts_it() -> None:
+    rig = Rig(FakeClock(T0))
+    try:
+        stream = await camera(rig.store, enabled=False)
+        async with rig.store.unit_of_work() as uow:
+            asks = await uow.asks.list_for_stream(stream.id)
+        await rig.manager.start(stream, asks, mode=RunMode.LIVE, source_factory=EndlessSource)
+        await asyncio.sleep(0.2)
+        await rig.manager.stop(stream.id)
+        on = stream.model_copy(update={"schedule": MonitorConfig(enabled=True).stored()})
+        async with rig.store.unit_of_work() as uow:
+            await uow.streams.update(on)
+            await uow.commit()
+        rig.monitors.changed(stream.id)  # PATCH enabled=true
+        await rig.monitors.reconcile([stream.id])
+        assert running(rig, stream.id)
+        await asyncio.sleep(0.2)
+        await rig.manager.stop(stream.id)  # and a stop after that holds
+        await rig.monitors.reconcile()
+        assert not running(rig, stream.id)
+    finally:
+        await rig.close()
+
+
+async def test_a_user_stop_holds_after_the_run_was_resumed() -> None:
+    """Disabling the only ask ends the run and enabling it resumes the same run: the stop of the
+    resumed run is a new one, though its run id was seen before."""
+    clock = FakeClock(T0)
+    rig = Rig(clock)
+    try:
+        rig.manager._sources = lambda *_: EndlessSource  # what a resume opens
+        stream = await camera(rig.store)
+        await rig.monitors.reconcile()
+        await asyncio.sleep(0.2)
+        first = run_of(rig, stream.id)
+        async with rig.store.unit_of_work() as uow:
+            asks = await uow.asks.list_for_stream(stream.id)
+        for enabled in (False, True):
+            changed = [a.model_copy(update={"enabled": enabled}) for a in asks]
+            async with rig.store.unit_of_work() as uow:
+                await uow.asks.update(changed[0])
+                await uow.commit()
+            await rig.manager.apply_asks(stream, changed, first)
+            await rig.monitors.reconcile()  # the 5 s tick
+        await asyncio.sleep(0.2)
+        assert run_of(rig, stream.id) == first
+        clock.advance(600)  # no backoff is left
+        await rig.manager.stop(stream.id)
+        await rig.monitors.reconcile()
+        assert not running(rig, stream.id)
+        assert rig.monitors.health(stream, None, asks).state == "stopped"
     finally:
         await rig.close()
 
