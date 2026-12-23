@@ -77,12 +77,12 @@ describe("a run that is restarted elsewhere", () => {
   type Opened = Awaited<ReturnType<typeof openLive>>;
 
   /** The stream starts another run: its status comes over the old run's socket. */
-  async function restart({ api, box }: Opened) {
+  async function restart({ api, box }: Opened, headMs = 1_000) {
     const getStatus = api.getStatus.bind(api);
     const [stream] = await api.listStreams();
     if (!stream || !box.handlers) throw new Error("no stream or socket");
     const old = await getStatus(stream.id);
-    const next = { ...old, run_id: "run-next", state: "running" as const, head_ms: 1_000 };
+    const next = { ...old, run_id: "run-next", state: "running" as const, head_ms: headMs };
     api.getStatus = () => Promise.resolve(next);
     // The mock server knows one run per stream: the new one has nothing yet, and an open socket.
     api.getDecisions = (runId, query) => Promise.resolve({ run_id: runId, from_ms: query.from_ms, to_ms: query.to_ms, step_ms: 0, series: [] });
@@ -107,6 +107,26 @@ describe("a run that is restarted elsewhere", () => {
     await restart(opened);
     expect(typed()).toHaveValue("Is the gate wide open?");
     expect(opened.box.runs.at(-1)).toBe("run-next");
+  });
+
+  it("the decision trace of an open ask starts near the head of the new run", async () => {
+    const opened = await openLive();
+    const asked: string[] = [];
+    const answered = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (url.includes("/decisions/rows")) asked.push(url);
+      return answered(url, init);
+    });
+    const menu = within(screen.getByRole("list", { name: "Asks" })).getAllByRole("button").find((b) => b.getAttribute("aria-haspopup") === "menu");
+    if (!menu) throw new Error("no ask menu");
+    fireEvent.keyDown(menu, { key: "Enter" });
+    await wait(100);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Edit in Advanced/ }));
+    await wait(200);
+    await restart(opened, 7_200_000);
+    const ofNew = asked.filter((url) => url.includes("run-next"));
+    expect(ofNew).toHaveLength(1);
+    expect(ofNew[0]).toContain("from_ms=7190000");
   });
 
   it("keeps the text in the ask box", async () => {
