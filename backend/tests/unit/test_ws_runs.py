@@ -332,6 +332,21 @@ def test_deleting_a_token_closes_its_sockets_with_4401(api: Api, clip: Path) -> 
     assert time.monotonic() - begun < 2
 
 
+def test_logout_closes_a_ping_socket_with_4401(api: Api) -> None:
+    with api.client.websocket_connect("/ws/ping") as ws:
+        ws.send_text("ping")
+        assert ws.receive_text() == "pong"
+        assert api.client.post("/api/v1/auth/logout").status_code == 204
+        assert close_code(ws, timeout_s=5) == 4401
+
+
+def test_ping_ignores_a_binary_message(api: Api) -> None:
+    with api.client.websocket_connect("/ws/ping") as ws:
+        ws.send_bytes(b"\x00")
+        ws.send_text("ping")
+        assert ws.receive_text() == "pong"
+
+
 # --- replay to live handover (M6) ------------------------------------------------------------
 
 

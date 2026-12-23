@@ -151,7 +151,7 @@ docker compose -f deploy/compose.yaml -p openspan03 --env-file "$OPENSPAN03_ENV_
 | `/readyz` | none | the API reaches the database |
 | `/metrics` | session or token | Prometheus metrics |
 | `/api/v1/auth/status` | none | `{"setup_required": true}` until the admin exists |
-| `/ws/ping` | session or token | diagnostic WebSocket: answers each message with `pong` (closed with 4401 without credentials) |
+| `/ws/ping` | session or token | diagnostic WebSocket: answers each text message with `pong` (closed with 4401 without credentials, or when the session or token ends) |
 
 Metric labels do not pile up over the life of an install. The labels that come from your own data are `stream`
 (`openspan03_effective_hz`, `openspan03_dropped_beats`, `openspan03_source_reconnects`) and, for

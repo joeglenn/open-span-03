@@ -525,6 +525,7 @@ def test_apply_runs_under_the_watch_lock_of_its_target(api: Api, monkeypatch: py
     """Two applies to one stream (or two new streams) must be one after the other: the lock is what makes the
     ask limit and the unique name hold. This fails if the lock is taken away or changes key."""
     from openspan03.api.routers import camera_templates as module  # noqa: PLC0415
+    from openspan03.api.routers import streams as streams_module  # noqa: PLC0415
     from openspan03.api.routers.streams import watch_lock as real  # noqa: PLC0415
 
     seen: list[str] = []
@@ -534,6 +535,7 @@ def test_apply_runs_under_the_watch_lock_of_its_target(api: Api, monkeypatch: py
         return real(request, key)
 
     monkeypatch.setattr(module, "watch_lock", spy)
+    monkeypatch.setattr(streams_module, "watch_lock", spy)  # stream_lock's, for an existing stream
     api.client.post(f"{URL}/front-door/apply", json={"uri": RTSP, "name": "Front"})
     stream = api.client.post("/api/v1/streams", json={"name": "Door", "kind": "rtsp", "uri": RTSP}).json()[
         "id"

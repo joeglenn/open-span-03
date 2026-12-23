@@ -221,6 +221,19 @@ def test_a_start_that_waits_while_the_stream_is_deleted_is_a_404_and_starts_noth
     assert api.client.get("/api/v1/streams").json() == []
 
 
+def test_requests_for_a_stream_that_does_not_exist_leave_no_lock(api: Api) -> None:
+    app: Any = api.client.app
+    calls = [
+        ("PATCH", "/api/v1/streams/nope1/asks/a", {"enabled": False}),
+        ("DELETE", "/api/v1/streams/nope2/asks/a", None),
+        ("DELETE", "/api/v1/streams/nope3", None),
+        ("POST", "/api/v1/camera-templates/t/apply", {"stream_id": "nope4"}),
+    ]
+    for method, url, body in calls:
+        assert_problem(api.client.request(method, url, json=body), 404, "resource.not_found")
+    assert not {"nope1", "nope2", "nope3", "nope4"} & set(getattr(app.state, "watch_locks", {}))
+
+
 async def _release(lock: asyncio.Lock) -> None:
     lock.release()
 

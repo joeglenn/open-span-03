@@ -259,9 +259,17 @@ class UploadRepository(Protocol):
 class LocalizationRepository(Protocol):
     async def add(self, localization: Localization) -> None: ...
     async def list_for_run(
-        self, run_id: str, *, ask_id: str | None = None, start_ms: int = 0, end_ms: int | None = None
+        self,
+        run_id: str,
+        *,
+        ask_id: str | None = None,
+        start_ms: int = 0,
+        end_ms: int | None = None,
+        after: tuple[int, str, str] | None = None,
+        limit: int | None = None,
     ) -> list[Localization]:
-        """start_ms <= t_media_ms < end_ms, ordered by t_media_ms then ask_id."""
+        """start_ms <= t_media_ms < end_ms, ordered by t_media_ms, ask_id, id; at most `limit`
+        rows after the (t_media_ms, ask_id, id) `after` of the previous page's last row."""
         ...
 
 

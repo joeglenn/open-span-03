@@ -48,6 +48,7 @@ from openspan03.api.routers.streams import (
     follow_asks,
     load_stream,
     new_stream,
+    stream_lock,
     stream_out,
     watch_lock,
 )
@@ -322,7 +323,12 @@ async def apply_camera_template(  # one request, one transaction
     nothing behind (409 `limit.streams`, `limit.asks`, `resource.conflict`)."""
     if body.uri is not None:
         check_uri(_kind_of(body.uri), body.uri, policy)
-    async with watch_lock(request, body.stream_id or NEW_STREAM_LOCK):
+    lock = (
+        watch_lock(request, NEW_STREAM_LOCK)
+        if body.stream_id is None
+        else await stream_lock(request, store, body.stream_id)
+    )
+    async with lock:
         async with store.unit_of_work() as uow:
             template = await _find(uow, template_id)
             if body.if_updated_at is not None and body.if_updated_at != template.updated_at:

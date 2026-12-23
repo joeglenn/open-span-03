@@ -604,6 +604,8 @@ class RepositoryContract:
             assert {x.id for x in got} == {x.id for x in rows}
             assert got[0] == rows[1]
             assert len(await u.localizations.list_for_run(r.id, ask_id=a.id, start_ms=150, end_ms=300)) == 1
+            after = (got[0].t_media_ms, got[0].ask_id, got[0].id)
+            assert await u.localizations.list_for_run(r.id, after=after, limit=1) == [got[1]]
 
     async def test_localization_tracks_and_count_round_trip(self, uow: Callable[[], UnitOfWork]) -> None:
         async with uow() as u:

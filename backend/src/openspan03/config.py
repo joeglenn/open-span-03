@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     unattached_upload_hours: float = Field(default=6.0, ge=0)
     # File holding the database password (a mounted secret), read instead of PGPASSWORD.
     database_password_file: Path | None = None
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # How long an API request waits for the database before it answers 503
     # `database.unavailable` with Retry-After (docs/operations.md). The engine's own
     # writes and the housekeeping (rollups, retention, backups, migrations) are not limited.
@@ -221,6 +221,11 @@ class Settings(BaseSettings):
                 "<= OPENSPAN03_DISK_WARN_MAX_GB"
             )
         return self
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
 
     @field_validator("database_url", mode="after")
     @classmethod
