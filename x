@@ -85,7 +85,8 @@ usage: ./x <command> [args]
   actions-pinned        every `uses:` in .github/ is pinned to a commit SHA
   aio [test]            build the all-in-one image openspan03-aio (deploy/aio.Dockerfile, from
                         the API and web images); `aio test` also starts it on a throwaway volume,
-                        runs deploy/smoke.sh, restarts it (data kept) and checks a clean stop
+                        runs deploy/smoke.sh, restarts it (data kept), checks a clean stop, a
+                        start after a power loss and that a second container is refused
   ffmpeg-check          the FFmpeg licence check on the dev and API images (deploy/ffmpeg/check-image.sh)
   gate                  the local gate: most of what CI runs (not the secret scan, gitleaks over the
                         full history, or `audit`: both need the network) plus the heavy checks CI
@@ -855,6 +856,19 @@ cmd_aio() {
     && docker logs "$name" 2>&1 | tail -n 1 | grep 'database system is shut down' >/dev/null; } || rc=1
   # -v: the postgres base image declares a VOLUME this image does not use.
   docker rm -fv "$name" >/dev/null 2>&1 || :
+  # A power loss leaves PostgreSQL's lock files with a PID that another process may have at the next
+  # start: PID 1 here, which with --init is neither PostgreSQL nor its parent.
+  docker run -d --init --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" openspan03-aio:latest >/dev/null
+  { aio_wait && docker exec "$name" sh -c \
+      'echo 1 > /data/postgres/pgdata/postmaster.pid && echo 1 > /var/run/postgresql/.s.PGSQL.5432.lock' \
+    && docker kill "$name" >/dev/null && docker start "$name" >/dev/null && aio_wait; } \
+    || { echo "x: aio test: no start after a power loss" >&2; rc=1; }
+  # A second container on the same /data must refuse and leave the first one alone.
+  { { timeout 60 docker run --rm --name "$name-2" -v "$name:/data" openspan03-aio:latest 2>&1 || :; } \
+      | grep 'in use by another container' >/dev/null \
+    && deploy/smoke.sh "http://127.0.0.1:$port" >/dev/null; } \
+    || { echo "x: aio test: a second container opened the same /data" >&2; rc=1; }
+  docker rm -fv "$name" "$name-2" >/dev/null 2>&1 || :
   docker volume rm "$name" >/dev/null 2>&1 || :
   [ "$rc" = 0 ] && echo "x: aio test passed" || echo "x: aio test FAILED" >&2
   return "$rc"

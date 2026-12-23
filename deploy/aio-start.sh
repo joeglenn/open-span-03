@@ -19,6 +19,13 @@ mkdir -p /data/app /data/postgres /data/secrets
   || head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > /data/secrets/db_password
 [ -e /data/secrets/inference_key ] || : > /data/secrets/inference_key
 
+# One container per /data. PostgreSQL's own check compares PIDs, which mean nothing in another
+# container: two would write the same files. The kernel drops this lock with the last process.
+exec 9> /data/.lock
+flock -n 9 || { echo "openspan03-aio-start: /data is in use by another container (or cannot be locked)" >&2; exit 1; }
+# So these are left from a crash, and their PID may now be another process: PostgreSQL would not start.
+rm -f /data/postgres/pgdata/postmaster.pid /var/run/postgresql/.s.PGSQL.5432.lock
+
 # The pgvector image's own entrypoint: initdb, the role and the database on first start,
 # then postgres. It works as any non-root user.
 POSTGRES_USER=openspan03 POSTGRES_DB=openspan03 \

@@ -77,7 +77,10 @@ to publish. If any of the three exits, the others are stopped and the container 
 `--restart` starts it again. On `docker stop` the API is stopped first, so its pending writes
 reach the database, then Caddy, then PostgreSQL with a clean shutdown, all within Docker's default
 stop timeout of 10 s (open responses such as a video download are cut after 5 s). Never
-`docker kill` it. If the very first start is interrupted while the database is being created, the
+`docker kill` it. After a power loss the next start removes PostgreSQL's stale lock files and the
+database recovers. Only one container can use a `/data` at a time: it holds a lock on `/data/.lock`,
+and a second one says so and exits. (Images built before this lock do not take it: stop such a container
+before you start a newer one on its `/data`.) If the very first start is interrupted while the database is being created, the
 next start can fail to connect: remove `/data/postgres` (it holds nothing yet) and start again.
 
 The base image declares a volume for its own database directory, which this image does not use:
