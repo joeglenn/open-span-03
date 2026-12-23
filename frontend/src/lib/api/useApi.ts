@@ -9,6 +9,9 @@ export type Loadable<T> =
   /** `refreshError`: the last refresh failed, so `data` may be out of date. */
   | { state: "ready"; data: T; refreshError?: ApiError };
 
+/** A poll without an answer for this long is given up. The server bounds its own work far below it. */
+const POLL_LIMIT_MS = 60_000;
+
 const LOADING = { state: "loading" } as const;
 
 function asApiError(error: unknown): ApiError {
@@ -41,33 +44,42 @@ export function useApi<T>(
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
+    let limit: number | undefined;
     // Counted from the answer, not the request: a reload aborts what is in flight, so an answer
     // slower than the interval would never arrive.
     const next = (ms: number | undefined) => {
       if (ms) timer = window.setTimeout(reload, ms);
     };
-    load(controller.signal).then(
-      (data) => {
-        if (controller.signal.aborted) return;
-        setHeld({ load, value: { state: "ready", data } });
-        next(pollMs);
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        const failure = asApiError(error);
-        const databaseAway = failure.code === DATABASE_UNAVAILABLE;
-        setHeld((old) => {
-          if (old.load !== load || old.value.state !== "ready" || isRefusal(failure)) return { load, value: { state: "error", error: failure } };
-          // The database being away has its own notice for the whole app.
-          return databaseAway ? old : { load, value: { ...old.value, refreshError: failure } };
-        });
-        // Asked again when the server says (every page, polling or not).
-        next(databaseAway ? retryDelayMs(failure.retryAfterS) : pollMs);
-      },
-    );
+    const failed = (error: unknown) => {
+      if (controller.signal.aborted) return;
+      window.clearTimeout(limit);
+      const failure = asApiError(error);
+      const databaseAway = failure.code === DATABASE_UNAVAILABLE;
+      setHeld((old) => {
+        if (old.load !== load || old.value.state !== "ready" || isRefusal(failure)) return { load, value: { state: "error", error: failure } };
+        // The database being away has its own notice for the whole app.
+        return databaseAway ? old : { load, value: { ...old.value, refreshError: failure } };
+      });
+      // Asked again when the server says (every page, polling or not).
+      next(databaseAway ? retryDelayMs(failure.retryAfterS) : pollMs);
+    };
+    // The next poll waits for this one, so one that never settles (a dead connection) must end.
+    if (pollMs) {
+      limit = window.setTimeout(() => {
+        failed(new ApiError({ status: 0, code: "network.unreachable", title: "Cannot reach the server" }));
+        controller.abort();
+      }, POLL_LIMIT_MS);
+    }
+    load(controller.signal).then((data) => {
+      if (controller.signal.aborted) return;
+      window.clearTimeout(limit);
+      setHeld({ load, value: { state: "ready", data } });
+      next(pollMs);
+    }, failed);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(limit);
     };
   }, [load, pollMs, reload, tick]);
 

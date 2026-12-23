@@ -154,3 +154,49 @@ describe("the poll timer", () => {
     expect(started).toBe(4);
   });
 });
+
+describe("a poll request that never settles", () => {
+  const silent = () => new Promise<string>(() => undefined);
+
+  it("is given up after a minute: the data stays, marked, and polling goes on", async () => {
+    let started = 0;
+    const signals: AbortSignal[] = [];
+    const load = (signal: AbortSignal) => {
+      signals.push(signal);
+      return ++started === 2 ? silent() : Promise.resolve(`v${String(started)}`);
+    };
+    const { result } = renderHook(() => useApi(load, { pollMs: 5000 }));
+    await wait(0);
+    await wait(5000); // on its own: the second request starts when this step has rendered
+    expect(started).toBe(2);
+    await wait(59_000);
+    expect(result.current).not.toHaveProperty("refreshError");
+    expect(signals[1]?.aborted).toBe(false);
+    await wait(1000);
+    expect(result.current).toMatchObject({ state: "ready", data: "v1", refreshError: { code: "network.unreachable" } });
+    expect(signals[1]?.aborted).toBe(true); // its connection is free again
+    await wait(5000);
+    expect(result.current).toMatchObject({ state: "ready", data: "v3" });
+    expect(result.current).not.toHaveProperty("refreshError");
+  });
+
+  it("an answer that takes most of the minute still arrives", async () => {
+    const load = () =>
+      new Promise<string>((resolve) => {
+        setTimeout(() => {
+          resolve("slow");
+        }, 55_000);
+      });
+    const { result } = renderHook(() => useApi(load, { pollMs: 5000 }));
+    await wait(55_000);
+    expect(result.current).toMatchObject({ state: "ready", data: "slow" });
+    await wait(10_000); // the limit of the first request is gone with it
+    expect(result.current).not.toHaveProperty("refreshError");
+  });
+
+  it("a page that is loaded once has no limit", async () => {
+    const { result } = renderHook(() => useApi(silent));
+    await wait(120_000);
+    expect(result.current.state).toBe("loading");
+  });
+});
