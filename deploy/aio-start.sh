@@ -28,12 +28,21 @@ db=$!
 
 stop() {
   trap - TERM INT
-  # The API first (it flushes its writes to the database), then the proxy, then the database.
+  # The API first (it flushes its writes to the database), then the proxy, then the database,
+  # all inside Docker's default 10 s: uvicorn closes open responses after 5 s
+  # (UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN below) and is killed at 7 s if its shutdown hangs.
   [ -z "${api:-}" ] || kill -TERM "$api" 2>/dev/null || :
   [ -z "${web:-}" ] || kill -TERM "$web" 2>/dev/null || :
-  [ -z "${api:-}" ] || wait "$api" 2>/dev/null || :
+  if [ -n "${api:-}" ]; then
+    (sleep 7; kill -KILL "$api") 2>/dev/null &
+    local guard=$!
+    wait "$api" 2>/dev/null || :
+    kill "$guard" 2>/dev/null || :
+  fi
   [ -z "${web:-}" ] || wait "$web" 2>/dev/null || :
-  kill -INT "$db" 2>/dev/null || :
+  # TERM, not INT: during the first start the entrypoint is still a bash script, and a
+  # background job of a non-interactive bash ignores INT. For postgres TERM is a smart shutdown.
+  kill -TERM "$db" 2>/dev/null || :
   wait "$db" 2>/dev/null || :
 }
 trap 'stop; exit 0' TERM INT
@@ -48,7 +57,8 @@ OPENSPAN03_DATA_DIR=/data/app \
   OPENSPAN03_DATABASE_URL=postgresql+asyncpg://openspan03@127.0.0.1:5432/openspan03 \
   OPENSPAN03_DATABASE_PASSWORD_FILE=/data/secrets/db_password \
   OPENSPAN03_INFERENCE_KEY_FILE=/data/secrets/inference_key \
-  OPENSPAN03_FORWARDED_ALLOW_IPS=127.0.0.1 OPENSPAN03_API_HOST=127.0.0.1 \
+  OPENSPAN03_FORWARDED_ALLOW_IPS=127.0.0.1 OPENSPAN03_API_HOST=127.0.0.1 OPENSPAN03_API_PORT=8000 \
+  UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=5 \
   openspan03-api-start &
 api=$!
 

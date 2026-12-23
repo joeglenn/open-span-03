@@ -826,8 +826,8 @@ cmd_actions_pinned() {
     | grep -vE '@[0-9a-f]{40}( |$)'
 }
 
-# The FFmpeg inside the dev and API images: LGPL, no GPL flag (CI runs the same script).
-# The API image gets the tag the production compose file gives it, so the e2e-stack step reuses it.
+# The all-in-one image from this checkout's API and web images; `test` proves it on a throwaway
+# volume with Docker's default stop timeout (the database must log its clean shutdown last).
 cmd_aio() {
   local api="$COMPOSE_PROJECT_NAME-api:latest" web="$COMPOSE_PROJECT_NAME-web:latest"
   docker build --quiet -f backend/Dockerfile -t "$api" . >/dev/null
@@ -844,21 +844,24 @@ cmd_aio() {
     done
     docker logs --tail 50 "$name" >&2; return 1
   }
-  docker rm -f "$name" >/dev/null 2>&1 || :
+  docker rm -fv "$name" >/dev/null 2>&1 || :
   docker volume rm "$name" >/dev/null 2>&1 || :
   docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$name:/data" openspan03-aio:latest >/dev/null
   { aio_wait && deploy/smoke.sh "http://127.0.0.1:$port" \
     && docker exec "$name" test -s /data/app/setup-code \
     && docker restart "$name" >/dev/null && aio_wait && deploy/smoke.sh "http://127.0.0.1:$port" \
-    && docker stop -t 30 "$name" >/dev/null \
+    && docker stop "$name" >/dev/null \
     && [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ] \
-    && docker logs "$name" 2>&1 | grep 'database system is shut down' >/dev/null; } || rc=1
-  docker rm -f "$name" >/dev/null 2>&1 || :
+    && docker logs "$name" 2>&1 | tail -n 1 | grep 'database system is shut down' >/dev/null; } || rc=1
+  # -v: the postgres base image declares a VOLUME this image does not use.
+  docker rm -fv "$name" >/dev/null 2>&1 || :
   docker volume rm "$name" >/dev/null 2>&1 || :
   [ "$rc" = 0 ] && echo "x: aio test passed" || echo "x: aio test FAILED" >&2
   return "$rc"
 }
 
+# The FFmpeg inside the dev and API images: LGPL, no GPL flag (CI runs the same script).
+# The API image gets the tag the production compose file gives it, so the e2e-stack step reuses it.
 cmd_ffmpeg_check() {
   "${DEV[@]}" build --quiet dev >/dev/null
   docker build --quiet -f backend/Dockerfile -t "$COMPOSE_PROJECT_NAME-api:latest" . >/dev/null

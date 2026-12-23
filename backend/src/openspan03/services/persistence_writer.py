@@ -272,14 +272,16 @@ class PersistenceWriter:
     async def _drop_deleted_asks(self) -> bool:
         """Drop buffered rows of asks deleted while the run goes on (their rows are erased
         anyway); True when any went, so the batch can be retried at once."""
+        # Only asks buffered before the read can be judged: one created meanwhile is not in it.
+        seen = {d.ask_id for d in self._decisions} | {e.ask_id for e in self._events.values() if e.ask_id}
         try:
             async with self._store.unit_of_work() as uow:
-                alive = {a.id for a in await uow.asks.list_for_stream(self._run.stream_id)}
+                deleted = seen - {a.id for a in await uow.asks.list_for_stream(self._run.stream_id)}
         except Exception:  # the database is away: the normal retry handles it
             return False
         async with self._changed:
-            kept = deque(d for d in self._decisions if d.ask_id in alive)
-            gone = [k for k, e in self._events.items() if e.ask_id is not None and e.ask_id not in alive]
+            kept = deque(d for d in self._decisions if d.ask_id not in deleted)
+            gone = [k for k, e in self._events.items() if e.ask_id in deleted]
             dropped = len(self._decisions) - len(kept)
             self._decisions = kept
             for key in gone:

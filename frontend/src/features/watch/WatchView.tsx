@@ -934,7 +934,7 @@ function WatchLoaded({
               stream={stream}
               highDetail={system.state === "ready" ? system.data.high_detail : "loading"}
               frameSize={system.state === "ready" ? (system.data.frame_size ?? undefined) : undefined}
-              status={store.status ?? status}
+              status={socketStatus ?? status}
               onItems={setSettingsItems}
               handle={settingsHandle}
               usage={system.state === "ready" ? usageOf(system.data, stream.id) : undefined}

@@ -27,7 +27,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN pip install --index-url "https://download.pytorch.org/whl/${TORCH_INDEX}" \
         "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}"
 COPY requirements.txt /opt/perception/requirements.txt
-# requirements.txt is the hashed lock of requirements.in (torch is not in it: its index varies)
+# requirements.txt is the hashed lock of requirements.in (torch is not in it: its index varies).
+# shortcut: torch's own dependencies (numpy, pillow, filelock, fsspec, typing-extensions) come
+# unhashed from the PyTorch index above and pass the hashed step when the versions match; lock the
+# torch install too (a per-index lock file) if supply-chain pinning of those matters.
 RUN pip install --require-hashes -r /opt/perception/requirements.txt
 
 FROM base AS dev

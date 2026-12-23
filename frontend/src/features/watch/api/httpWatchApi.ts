@@ -70,7 +70,8 @@ export function createHttpWatchApi(): WatchApi {
     getEvents: (runId, query, signal) => call("GET", `/runs/${enc(runId)}/events?${range(query)}`, { signal }),
     mediaUrl: (id) => `${BASE}/streams/${enc(id)}/media`,
     // The server serves the frame of the nearest beat (200 ms, 5 fps): one URL per beat, so a
-    // playhead moving in 100 ms steps reuses the cached picture instead of asking again.
+    // playhead moving in 100 ms steps reuses the cached picture instead of asking again. An exact
+    // half (100, 300 ms...) rounds up here and to even on the server: at most one beat apart.
     frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs / 200) * 200)}`,
     connectRun: (runId, sinceMs, handlers: RunSocketHandlers) => {
       const query = sinceMs === null ? "" : `?since_ms=${sinceMs}`;

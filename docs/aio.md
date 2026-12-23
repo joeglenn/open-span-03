@@ -36,8 +36,9 @@ ready; the first start takes about half a minute while the database is created.
 
 Settings from [settings.md](settings.md) are passed as environment variables, one by one with
 `-e` or from a file with `--env-file` (the API settings of `deploy/env.example`), for example
-`-e OPENSPAN03_FAST_URL=http://inference.example:8101`. The paths, the database address and
-`OPENSPAN03_FORWARDED_ALLOW_IPS` are set by the image and cannot be changed. Behind a TLS proxy,
+`-e OPENSPAN03_FAST_URL=http://inference.example:8101`. The paths, the database address, the
+API's address and port, and `OPENSPAN03_FORWARDED_ALLOW_IPS` are set by the image and cannot be
+changed. Behind a TLS proxy,
 set `OPENSPAN03_COOKIE_SECURE=true` as in [operations.md](operations.md).
 
 A hardened run, as the compose stack does it (read-only root, no capabilities, your own user
@@ -69,12 +70,19 @@ addresses and webhook secrets.
 the API (its migrations first, then uvicorn on 127.0.0.1:8000) and Caddy on :8080, the only port
 to publish. If any of the three exits, the others are stopped and the container exits, so
 `--restart` starts it again. On `docker stop` the API is stopped first, so its pending writes
-reach the database, then Caddy, then PostgreSQL with a clean shutdown; keep the default stop
-timeout (10 s) or raise it with `-t`, never kill the container.
+reach the database, then Caddy, then PostgreSQL with a clean shutdown, all within Docker's default
+stop timeout of 10 s (open responses such as a video download are cut after 5 s). Never
+`docker kill` it. If the very first start is interrupted while the database is being created, the
+next start can fail to connect: remove `/data/postgres` (it holds nothing yet) and start again.
 
-All three run as one user, so there is no boundary between them inside the container: a camera
-or webhook address still cannot reach the database or the API, because the address policy blocks
-loopback ([threat-model.md](threat-model.md)). Setting `OPENSPAN03_ALLOW_LOOPBACK_SOURCES` or
+The base image declares a volume for its own database directory, which this image does not use:
+each container gets an empty anonymous volume. Remove it with the container (`docker rm -v`).
+
+All three run as one user, so there is no boundary between them inside the container. The
+database and the API listen on loopback, which the address policy refuses for camera and webhook
+addresses ([threat-model.md](threat-model.md)); Caddy's :8080 is also on the container's own
+network address, a private one the policy allows, so a stored address can reach the app the same
+blind way it can reach the web container under compose (its routes still need credentials). Setting `OPENSPAN03_ALLOW_LOOPBACK_SOURCES` or
 `OPENSPAN03_ALLOW_LOOPBACK_WEBHOOKS` lifts that for this container's own database and API too.
 
 ## Upgrade
@@ -101,6 +109,8 @@ Restore into a new, empty volume, then start a container on it:
 docker volume create openspan03-restored
 docker run --rm -i -v openspan03-restored:/data --entrypoint tar openspan03-aio:latest \
   -xzf - -C /data < openspan03-data.tar.gz
+docker run -d --name openspan03 --restart unless-stopped \
+  -p 8600:8080 -v openspan03-restored:/data openspan03-aio:latest
 ```
- The archive holds
-`secret.key` and the database password: keep it as private as the install.
+
+The archive holds `secret.key` and the database password: keep it as private as the install.
