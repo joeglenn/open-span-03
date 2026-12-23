@@ -21,7 +21,9 @@
 #      command brings the older release back, answering /readyz with the data of before the
 #      upgrade; a deploy that ran no migration prints the code-only rollback;
 #   7. the release that ran before a deploy is never pruned, also after two rollbacks to it, and
-#      the printed code-only rollback works.
+#      the printed code-only rollback works;
+#   8. the first deploy over an install started from a checkout (docs/install.md) prints commands
+#      that go back to that checkout, without and with a migration.
 set -euo pipefail
 
 WORK="${1:?work dir}"; PROJECT="${2:?project}"; PORT="${3:?port}"
@@ -99,7 +101,7 @@ step_back() { dc stop api web >/dev/null 2>&1; dc run --rm --no-deps api alembic
 
 cleanup() {
   dc down --volumes --remove-orphans >/dev/null 2>&1 || true
-  for tag in "$SHA" "$NEW" "$B" "$C" "$D"; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
+  for tag in "$SHA" "$NEW" "$B" "$C" "$D" local; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
   rm -rf "$WORK/git"
 }
 trap cleanup EXIT
@@ -107,6 +109,7 @@ trap cleanup EXIT
 echo "deploy-test: 1. first deploy, no database yet"
 out="$(deploy --local "$SHA")" || { echo "$out"; bad "the first deploy failed"; exit 1; }
 grep -q "no database yet" <<<"$out" && ok "no backup before the first migration" || bad "first deploy: expected 'no database yet'"
+if grep -q "<sha>" <<<"$out"; then bad "the first deploy prints a rollback with a literal <sha>"; else ok "no rollback command where there is nothing to go back to"; fi
 expect "no archive after the first deploy" test "$(archives)" = 0
 HEAD_REV="$(revision)"
 
@@ -215,5 +218,20 @@ expect "three releases are kept" test "$(wc -l < "$BASE/releases/HISTORY")" = 3
 expect "the printed rollback to it runs" run_printed "$out"
 expect "it answers /readyz" ready
 expect "on its own images" test "$(api_image)" = "$PREFIX-api:$OLD"
+
+echo "deploy-test: 8. the first deploy over an install started from a checkout"
+mkdir "$WORK/checkout"; git archive "$OLD" | tar -x -C "$WORK/checkout"
+rm "$BASE/releases/current"
+OPENSPAN03_RELEASE=local docker compose -f "$WORK/checkout/deploy/compose.yaml" -p "$PROJECT" --env-file "$ENVF" up -d --build --wait >/dev/null 2>&1 \
+  || { bad "the install from a checkout did not start"; exit 1; }
+for next in "$B" "$NEW"; do
+  out="$(deploy --local "$next")" || { echo "$out"; bad "the deploy over the checkout failed"; exit 1; }
+  if grep -q "<sha>" <<<"$out"; then bad "it prints a rollback with a literal <sha>"; else ok "no literal <sha>"; fi
+  expect "the printed rollback runs" run_printed "$out"
+  expect "the checkout's images run again" test "$(api_image)" = "$PREFIX-api:local"
+  expect "and answer /readyz" ready
+  expect "no release is current" test ! -L "$BASE/releases/current"
+  expect "the database is at the checkout's revision ($OLD_HEAD)" test "$(revision)" = "$OLD_HEAD"
+done
 
 [ "$failed" = 0 ] && echo "deploy-test: passed" || { echo "deploy-test: FAILED" >&2; exit 1; }

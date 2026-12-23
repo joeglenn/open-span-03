@@ -116,6 +116,16 @@ files=(-f "$release/deploy/compose.yaml")
 compose=(docker compose "${files[@]}" -p "$project" --env-file "$env_file")
 previous="$(basename "$(readlink "$base/releases/current" 2>/dev/null || true)")"
 [ -d "$base/releases/$previous" ] || previous=""
+# What a rollback goes back to: the previous release, or on the first deploy over an install that was
+# started from a checkout (docs/install.md) the compose file and image tag its API container has.
+target="$previous"; old_files="$base/releases/$previous/deploy/compose.yaml"
+link="ln -sfn $target $base/releases/current"
+old_api="$("${compose[@]}" ps -aq api | head -n 1)"
+if [ -z "$previous" ] && [ -n "$old_api" ]; then
+  old_files="$(docker inspect -f "{{index .Config.Labels \"com.docker.compose.project.config_files\"}}" "$old_api")"
+  target="$(docker inspect -f "{{.Config.Image}}" "$old_api")"; target="${target##*:}"
+  link="rm $base/releases/current"
+fi
 
 log "building images $prefix-api:$sha and $prefix-web:$sha"
 "${compose[@]}" build --quiet
@@ -210,17 +220,22 @@ for dir in */; do
 done
 
 log "deployed $sha (previous: ${previous:-none})"
-dc() { echo "OPENSPAN03_ENV_FILE=$env_file OPENSPAN03_RELEASE=$1 docker compose -f $base/releases/$1/deploy/compose.yaml -p $project --env-file $env_file"; }
-target="${previous:-<sha>}"
-[ "$target" != "$sha" ] || target="<sha>"
+if [ "$previous" = "$sha" ]; then
+  target="<sha>"; old_files="$base/releases/<sha>/deploy/compose.yaml"; link="ln -sfn <sha> $base/releases/current"
+elif [ "$target" = "$sha" ] || [ ! -f "${old_files%%,*}" ]; then
+  target=""  # the first deploy here, or a repeat of one that did not finish
+fi
+old_root="${old_files%%,*}"; old_root="${old_root%/deploy/*}"
 echo >&2
 echo "Kept releases, oldest first: $(tr "\n" " " < "$history")" >&2
-if [ "$migrated" = 0 ]; then
+if [ -z "$target" ]; then
+  echo "No earlier release of this install was found on this host, so there is none to roll back to.${backup:+ The archive from before the migration: $backup}" >&2
+elif [ "$migrated" = 0 ]; then
   cat >&2 <<EOF
 No migration ran in this deploy, so the database still fits the previous release.
 To roll back to it (its images are kept):
-  $(dc "$target") up --detach --wait
-  ln -sfn $target $base/releases/current
+  OPENSPAN03_ENV_FILE=$env_file OPENSPAN03_RELEASE=$target docker compose -f ${old_files//,/ -f } -p $project --env-file $env_file up --detach --wait
+  $link
 EOF
 else
   cat >&2 <<EOF
@@ -230,8 +245,8 @@ database and files from before the upgrade (what was saved since is lost), start
 EOF
   if [ -n "$backup" ]; then
     cat >&2 <<EOF
-  OPENSPAN03_RELEASE=$target $base/releases/$target/tools/openspan03-backup restore --force $backup --env-file $env_file --project $project
-  ln -sfn $target $base/releases/current
+  OPENSPAN03_RELEASE=$target $old_root/tools/openspan03-backup restore --force $backup --env-file $env_file --project $project
+  $link
 EOF
   else
     echo "  (--no-backup: no archive was taken, so there is nothing to restore from here; use one you made yourself)" >&2
