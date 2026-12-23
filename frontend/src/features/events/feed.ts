@@ -4,6 +4,8 @@ import type { FeedEvent } from "@/lib/api/types";
 
 /** Rows have one height, so only the rows in view are rendered. */
 export const FEED_ROW_PX = 88;
+/** Below the desktop header's width a row has its text above its buttons. */
+export const FEED_ROW_NARROW_PX = 172;
 export const OVERSCAN = 4;
 
 /** How a state reads as an answer: counts are numbers, on/off are yes/no. */
