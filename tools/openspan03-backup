@@ -326,6 +326,7 @@ do_backup() {
   # 4. one tar, optionally encrypted
   local name="openspan03-backup-$ts-r$rev.tar" final
   tar -cf "$WORK/$name" -C "$WORK" manifest.json "${parts[@]}"
+  verify_plain "$WORK/$name"  # before step 5 removes older archives
   if [ -n "$AGE_RECIPIENT$AGE_RECIPIENTS_FILE" ]; then
     command -v age >/dev/null || die "age is not installed: encrypt by piping instead (docs/operations.md)" 2
     local a=(); [ -z "$AGE_RECIPIENT" ] || a+=(-r "$AGE_RECIPIENT"); [ -z "$AGE_RECIPIENTS_FILE" ] || a+=(-R "$AGE_RECIPIENTS_FILE")

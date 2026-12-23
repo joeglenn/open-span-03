@@ -57,7 +57,7 @@ new file is on disk without a row, and every other file's checksum is unchanged.
 | Option | Meaning |
 |---|---|
 | `--out <dir>` | where archives go (default `<data dir>/backups`) |
-| `--keep <n>` | after a good backup keep the newest `n` archives (default 7, `0` keeps all) |
+| `--keep <n>` | after a backup that verifies keep the newest `n` archives (default 7, `0` keeps all) |
 | `--with-demos`, `--no-ring`, `--no-secret-key`, `--include-env` | see above |
 | `--age-recipient <r>`, `--age-recipients-file <f>` | encrypt with `age`, if `age` is on the host |
 | `--gpg-recipient <id>` | encrypt with `gpg`, if `gpg` is on the host |
