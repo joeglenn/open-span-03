@@ -49,7 +49,7 @@ services:
       timeout: 3s
       retries: 30
     ports:
-      - "${OPENSPAN03_PORT_API:-8690}:8000"
+      - "127.0.0.1:${OPENSPAN03_PORT_API:-8690}:8000"
 
   devdb:
     image: pgvector/pgvector:1.0.0-pg17
@@ -66,7 +66,7 @@ services:
       timeout: 3s
       retries: 30
     ports:
-      - "${OPENSPAN03_PORT_DB:-8692}:5432"
+      - "127.0.0.1:${OPENSPAN03_PORT_DB:-8692}:5432"
 
   # Frontend tooling (./x fe <script>). pnpm comes from corepack; the pnpm store and
   # corepack's cache live in frontend/.pnpm-store so installs are fast and stay local.
