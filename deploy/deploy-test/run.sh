@@ -8,6 +8,7 @@
 # The compose project and the image prefix are the test's own, so the stack that runs
 # under the name `openspan03` is never touched. What it proves:
 #   1. a first deploy (no database yet) takes no backup;
+#      and its API stops cleanly within Docker's 10 s while a request is still open;
 #   2. a deploy with nothing to migrate takes no backup;
 #   3. a deploy with a pending migration (the schema stepped one revision back) takes a
 #      full archive, verifies it, then migrates;
@@ -112,6 +113,16 @@ grep -q "no database yet" <<<"$out" && ok "no backup before the first migration"
 if grep -q "<sha>" <<<"$out"; then bad "the first deploy prints a rollback with a literal <sha>"; else ok "no rollback command where there is nothing to go back to"; fi
 expect "no archive after the first deploy" test "$(archives)" = 0
 HEAD_REV="$(revision)"
+
+echo "deploy-test: 1b. the API stops cleanly while a request is still open"
+api="$(dc ps -q api)"
+exec 9<>"/dev/tcp/127.0.0.1/$PORT"
+printf 'POST /api/v1/auth/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"pass' >&9
+sleep 2
+t0=$SECONDS; docker stop "$api" >/dev/null; took=$((SECONDS - t0))
+exec 9>&-
+expect "a half-sent POST does not hold the API until Docker kills it (exit $(docker inspect -f '{{.State.ExitCode}}' "$api"), ${took}s)" \
+  test "$(docker inspect -f '{{.State.ExitCode}}' "$api") $((took < 10))" = "0 1"
 
 echo "deploy-test: 2. deploy again, nothing to migrate"
 out="$(deploy --local "$SHA")" || { echo "$out"; bad "the second deploy failed"; exit 1; }

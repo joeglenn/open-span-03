@@ -30,7 +30,7 @@ stop() {
   trap - TERM INT
   # The API first (it flushes its writes to the database), then the proxy, then the database,
   # all inside Docker's default 10 s: uvicorn closes open responses after 5 s
-  # (UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN below) and is killed at 7 s if its shutdown hangs.
+  # (deploy/api-start.sh) and is killed at 7 s if its shutdown hangs.
   [ -z "${api:-}" ] || kill -TERM "$api" 2>/dev/null || :
   [ -z "${web:-}" ] || kill -TERM "$web" 2>/dev/null || :
   if [ -n "${api:-}" ]; then
@@ -58,7 +58,6 @@ OPENSPAN03_DATA_DIR=/data/app \
   OPENSPAN03_DATABASE_PASSWORD_FILE=/data/secrets/db_password \
   OPENSPAN03_INFERENCE_KEY_FILE=/data/secrets/inference_key \
   OPENSPAN03_FORWARDED_ALLOW_IPS=127.0.0.1 OPENSPAN03_API_HOST=127.0.0.1 OPENSPAN03_API_PORT=8000 \
-  UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=5 \
   openspan03-api-start &
 api=$!
 
