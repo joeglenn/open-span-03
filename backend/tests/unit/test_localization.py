@@ -15,6 +15,7 @@ from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.clock import FakeClock
 from openspan03.domain.asks import AskSpec, Localize
 from openspan03.domain.models import Beat, BeatLocalization, Localization, RunMode
+from openspan03.errors import InferenceUnavailable
 from openspan03.ports.perception import ScoredBox
 from openspan03.services.executors import Executors
 from openspan03.services.localization import (
@@ -472,3 +473,37 @@ async def test_a_slow_perception_call_does_not_slow_the_beats(executors: Executo
     assert runtime.stats.dropped_beats == 0
     assert runtime.stats.failed_beats == 0
     assert runtime.status().limited_by != "model"
+
+
+class NoHeat(FakePerceptionClient):
+    """The heatmap model cannot be loaded; the detector is fine."""
+
+    no_heat = True
+
+    async def heatmaps(self, *args: Any, **kw: Any) -> Any:
+        if self.no_heat:
+            raise InferenceUnavailable("the model could not be loaded")
+        return await super().heatmaps(*args, **kw)
+
+
+async def test_a_failing_heatmap_model_does_not_take_the_boxes_away(executors: Executors) -> None:
+    clock = FakeClock()
+    client = NoHeat(scene=moving)
+    loc = make(executors, client, clock=clock, config=LocalizationConfig(retry_after_s=5.0, detect_hz=5.0))
+    for t_ms in (0, 400, 800):
+        await process(loc, LocJob(t_ms=t_ms, jpeg=frame(t_ms), changed=True, targets=(TARGET,)))
+        beat = loc.beat_loc("a1", t_ms)
+        assert beat is not None
+        assert beat.boxes
+    assert loc.stats.detect_calls == 3
+    assert loc.stats.heatmap_calls == 1  # then it waits out retry_after_s
+    assert loc.problem is not None
+    assert "heatmaps unavailable" in loc.problem
+    client.no_heat = False
+    clock.advance(6.0)
+    await process(loc, LocJob(t_ms=1200, jpeg=frame(1200), changed=True, targets=(TARGET,)))
+    beat = loc.beat_loc("a1", 1200)
+    assert beat is not None
+    assert beat.grid
+    assert loc.problem is None
+    await loc.close()

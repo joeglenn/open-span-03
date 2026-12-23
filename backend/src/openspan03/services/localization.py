@@ -288,6 +288,7 @@ class Localizer:
         self._tracker_cfg = self.config.tracker or TrackerConfig()
         self._health_at: float | None = None
         self._retry_at: float | None = None
+        self._heat_retry_at = 0.0  # heatmaps alone wait this long; boxes go on
         self._rows: deque[Localization] = deque()
         self._flushed_at = clock.monotonic()
         self._closing = False
@@ -579,7 +580,7 @@ class Localizer:
             heat = [
                 t
                 for t in targets
-                if (t.heatmap or not self._has_detector)
+                if ((t.heatmap and now >= self._heat_retry_at) or not self._has_detector)
                 and self._due(states[t.ask_id].last_heat_ms, job.t_ms, t.detect_hz or cfg.detect_hz)
             ]
             dets, heats = await asyncio.gather(
@@ -711,11 +712,23 @@ class Localizer:
         if not targets:
             return {}
         self.stats.heatmap_calls += 1
-        batch = await client.heatmaps(
-            job.jpeg,
-            [HeatmapTarget(id=t.ask_id, target=t.target, small=t.small) for t in targets],
-            embedding=False,
-        )
+        try:
+            batch = await client.heatmaps(
+                job.jpeg,
+                [HeatmapTarget(id=t.ask_id, target=t.target, small=t.small) for t in targets],
+                embedding=False,
+            )
+        except InferenceError as exc:
+            if not self._has_detector:
+                raise
+            # The detectors are models of their own: one that cannot load must not take the boxes away.
+            self.stats.failures += 1
+            self._heat_retry_at = self._clock.monotonic() + self.config.retry_after_s
+            self.problem = f"heatmaps unavailable: {exc}"
+            _log.info("run %s: heatmaps paused for %.0f s: %s", self.run_id, self.config.retry_after_s, exc)
+            return {}
+        if self.problem and self.problem.startswith("heatmaps unavailable"):
+            self.problem = None
         return {r.id: r for r in batch.results}
 
     async def _apply(
