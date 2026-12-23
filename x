@@ -89,7 +89,7 @@ usage: ./x <command> [args]
   ffmpeg-check          the FFmpeg licence check on the dev and API images (deploy/ffmpeg/check-image.sh)
   gate                  the local gate: most of what CI runs (not the secret scan, gitleaks over the
                         full history, or `audit`: both need the network) plus the heavy checks CI
-                        leaves out (perception, backup, deploy and fault tests)
+                        leaves out (perception, backup, deploy, all-in-one and fault tests)
   up | down | logs      dev stack
   bench <args>          spanbench
   lock                  regenerate backend/uv.lock inside a container
@@ -1059,6 +1059,8 @@ cmd_gate() {
     echo "==> gate: deploy-test (tools/deploy --local: backup before a migration)"
     cmd_deploy_test
   fi
+  echo "==> gate: aio test (the all-in-one image: smoke, restart, clean stop)"
+  cmd_aio test
   if [ -f deploy/fault-test/compose.yml ]; then
     if ls "${OPENSPAN03_BENCH_DIR:-./test-media}"/security/clips/*.mp4 >/dev/null 2>&1; then
       echo "==> gate: fault-smoke (a 60 s camera cut and a 30 s database freeze on the production images)"
