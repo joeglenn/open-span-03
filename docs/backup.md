@@ -163,7 +163,7 @@ tools/openspan03-backup restore <archive>            # --force to overwrite a no
    the schema and no rows: fix the cause and run the restore again), then `ANALYZE`. What was
    changed in the database by hand outside the migrations (an extra index, a column) is not
    restored.
-5. Empties the data dir and unpacks `data.tar` and `secret.key` in a container, then sets
+5. Empties the data dir (an archive without `secret.key` keeps the install's own) and unpacks `data.tar` and `secret.key` in a container, then sets
    the owner to `OPENSPAN03_UID:OPENSPAN03_GID` of the env file (10001 by default) and
    `secret.key` to mode 0600. The ids of the machine the archive came from do not matter.
 6. Starts the stack and runs `deploy/smoke.sh` (the existing smoke check).

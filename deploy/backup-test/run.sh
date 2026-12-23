@@ -154,6 +154,12 @@ expect "SQL hidden in a non-row entry did not run (no marker file in the databas
 expect "the user restored from it can still sign in data-wise (users: $(sql 'select count(*) from users'))" test "$(sql 'select count(*) from users')" != 0
 rm -f "$WORK"/hostile-*.tar
 
+# ---- an archive without secret.key keeps the install's key (A2 is --no-secret-key)
+KEY_SUM="$(sha256sum < "$DATA/app/secret.key")"
+"${bak[@]}" restore "$A2" "${common[@]}" --force --no-smoke >"$WORK/nokey.out" 2>&1 \
+  || { cat "$WORK/nokey.out" >&2; bad "restore of the archive without secret.key"; }
+expect "a restore from an archive without secret.key keeps the install's secret.key" test "$(sha256sum < "$DATA/app/secret.key")" = "$KEY_SUM"
+
 # ---- destroy everything, bring up a fresh install, restore
 echo "backup-test: destroying the stack's containers, volumes and data dir"
 "${COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1
