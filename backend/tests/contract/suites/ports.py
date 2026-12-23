@@ -21,7 +21,6 @@ from openspan03.ports.inference import (
     DecisionBackend,
     DecisionRequest,
     EmbeddingClient,
-    Grounder,
 )
 from openspan03.ports.perception import (
     MAX_TARGETS,
@@ -178,19 +177,6 @@ class EmbeddingClientContract:
         (q,) = await embedder.embed_query(["which car was red?"])
         assert len(q) == embedder.dimensions
         assert math.isclose(math.sqrt(sum(x * x for x in q)), 1.0, abs_tol=1e-3)
-
-
-class GrounderContract:
-    @pytest.fixture
-    def grounder(self) -> Grounder:
-        raise NotImplementedError  # pragma: no cover
-
-    async def test_box_is_normalised_and_ordered(self, grounder: Grounder) -> None:
-        box = await grounder.locate(TINY_JPEG, "a person")
-        assert box is not None
-        x0, y0, x1, y1 = box
-        assert 0.0 <= x0 < x1 <= 1.0
-        assert 0.0 <= y0 < y1 <= 1.0
 
 
 class PerceptionContract:

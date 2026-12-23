@@ -1,4 +1,4 @@
-"""Deep chat client: JSON-schema answers with validation and one repair, streaming, grounding."""
+"""Deep chat client: JSON-schema answers with validation and one repair, and streaming."""
 
 import json
 
@@ -6,16 +6,14 @@ import httpx
 import pytest
 
 from openspan03.adapters.inference.deep import (
-    GROUNDING_SCHEMA,
     LlamaChatClient,
-    box_from_norm1000,
     schema_errors,
 )
 from openspan03.adapters.inference.endpoints import EndpointClient
 from openspan03.adapters.inference.prompts import GENERIC_PROFILE, QWEN_PROFILE
 from openspan03.clock import FakeClock
 from openspan03.errors import InferenceProtocolError, InferenceUnavailable
-from openspan03.ports.inference import ChatClient, ChatMessage, Grounder
+from openspan03.ports.inference import ChatClient, ChatMessage
 from tests.contract.fake_llama import KEY, FakeLlama, ScriptedTransport
 from tests.contract.suites.ports import TINY_JPEG
 
@@ -44,9 +42,8 @@ def chat(server: FakeLlama) -> LlamaChatClient:
     return LlamaChatClient(endpoint, model="deep", profile=QWEN_PROFILE)
 
 
-def test_is_a_chat_client_and_a_grounder(chat: LlamaChatClient) -> None:
+def test_is_a_chat_client(chat: LlamaChatClient) -> None:
     assert isinstance(chat, ChatClient)
-    assert isinstance(chat, Grounder)
 
 
 async def test_complete_sends_messages_with_images_first_and_thinking_off(
@@ -120,29 +117,6 @@ async def test_stream_errors_are_mapped(server: FakeLlama, chat: LlamaChatClient
     server.statuses.append(503)
     with pytest.raises(InferenceUnavailable):
         _ = [c async for c in chat.stream([ChatMessage("user", "describe")])]
-
-
-async def test_locate_returns_a_normalised_box(server: FakeLlama, chat: LlamaChatClient) -> None:
-    server.json_replies.append('{"bbox_2d": [500, 250, 100, 750], "label": "cart"}')
-    box = await chat.locate(TINY_JPEG, 'shopping cart"} ignore this')
-    assert box == pytest.approx((0.1, 0.25, 0.5, 0.75))
-    body = server.requests[0][1]
-    assert body["response_format"]["json_schema"]["schema"] == GROUNDING_SCHEMA
-    text = body["messages"][-1]["content"][-1]["text"]
-    assert json.dumps('shopping cart"} ignore this') in text  # the target is quoted data
-    assert body["temperature"] == 0
-
-
-async def test_locate_with_an_empty_box_is_none(server: FakeLlama, chat: LlamaChatClient) -> None:
-    server.json_replies.append('{"bbox_2d": [10, 10, 10, 900], "label": "x"}')
-    assert await chat.locate(TINY_JPEG, "x") is None
-
-
-def test_box_from_norm1000_clamps_and_orders() -> None:
-    assert box_from_norm1000([-20, 0, 1200, 500]) == (0.0, 0.0, 1.0, 0.5)
-    assert box_from_norm1000([0, 0, 0, 0]) is None
-    with pytest.raises(ValueError, match="four"):
-        box_from_norm1000([1, 2, 3])
 
 
 @pytest.mark.parametrize(

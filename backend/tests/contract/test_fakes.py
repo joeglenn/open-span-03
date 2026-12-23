@@ -13,7 +13,7 @@ from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.sources.fake import FakeFrameSource
 from openspan03.adapters.storage.fake import InMemoryFrameStore
 from openspan03.ports.eventbus import EventBus
-from openspan03.ports.inference import ChatClient, DecisionBackend, EmbeddingClient, Grounder
+from openspan03.ports.inference import ChatClient, DecisionBackend, EmbeddingClient
 from openspan03.ports.perception import PerceptionClient
 from openspan03.ports.repositories import Store
 from openspan03.ports.sources import FrameSource
@@ -25,7 +25,6 @@ from tests.contract.suites.ports import (
     EventBusContract,
     FrameSourceContract,
     FrameStoreContract,
-    GrounderContract,
     PerceptionContract,
 )
 from tests.contract.suites.repositories import RepositoryContract
@@ -50,12 +49,6 @@ class TestDecisionBackend(DecisionBackendContract):
 class TestChatClient(ChatClientContract):
     @pytest.fixture(params=["fake"])
     def chat(self) -> ChatClient:
-        return FakeChatClient()
-
-
-class TestGrounder(GrounderContract):
-    @pytest.fixture(params=["fake"])
-    def grounder(self) -> Grounder:
         return FakeChatClient()
 
 
