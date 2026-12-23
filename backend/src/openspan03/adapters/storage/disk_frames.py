@@ -334,11 +334,11 @@ class DiskFrameStore:
 
     def _scan(self, only: frozenset[str] | None, skip: frozenset[str]) -> list[FrameFile]:
         found: list[FrameFile] = []
-        for run_dir in self._root.iterdir():
+        # Named runs: just their dirs (retention scans one run at a time; listing all is O(runs^2)).
+        run_dirs = self._root.iterdir() if only is None else (self._root / r for r in only if _RUN_ID.fullmatch(r))
+        for run_dir in run_dirs:
             run_id = run_dir.name
             if not run_dir.is_dir() or not _RUN_ID.fullmatch(run_id) or run_id in skip:
-                continue
-            if only is not None and run_id not in only:
                 continue
             for area in (_RING, _PINNED):
                 try:
