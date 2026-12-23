@@ -39,7 +39,7 @@ import logging
 import random
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -113,6 +113,14 @@ def _hm(text: str) -> time:
     return time(int(hours), int(minutes))
 
 
+def _opens(day: date, start: time, zone: ZoneInfo) -> datetime:
+    """`start` on `day` in UTC; one in the hour the clocks skip is the first local time after it."""
+    local = datetime.combine(day, start, zone)
+    while (utc := local.astimezone(UTC)).astimezone(zone).replace(tzinfo=None) != local.replace(tzinfo=None):
+        local += timedelta(minutes=1)
+    return utc
+
+
 def _intervals(schedule: MonitorSchedule, around: datetime) -> list[tuple[datetime, datetime]]:
     """The windows' open intervals (aware, UTC) for the local days around `around`, sorted."""
     zone = schedule.zone()
@@ -125,9 +133,8 @@ def _intervals(schedule: MonitorSchedule, around: datetime) -> list[tuple[dateti
             if name not in w.days:
                 continue
             start, end = _hm(w.start), _hm(w.end)
-            opens = datetime.combine(day, start, zone)
             closes = datetime.combine(day + timedelta(days=1 if end <= start else 0), end, zone)
-            out.append((opens.astimezone(ZoneInfo("UTC")), closes.astimezone(ZoneInfo("UTC"))))
+            out.append((_opens(day, start, zone), closes.astimezone(UTC)))
     return sorted(out)
 
 

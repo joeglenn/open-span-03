@@ -268,7 +268,8 @@ A monitor is a camera stream (`rtsp`, `http`) switched on with `PATCH
 | switched off | stops the stream |
 
 Schedules: `always`, or daily windows (days, `HH:MM` start and end, in an IANA time
-zone; an end at or before the start ends the next day; daylight saving follows the zone).
+zone; an end at or before the start ends the next day; daylight saving follows the zone, and a
+start in the hour the clocks skip opens when that hour is over).
 
 Health per monitor: state, `reason` (a stable code), `detail` (a sentence), `raw` (scrubbed
 error text, 500 characters at most), `notes` (endpoint facts), `last_frame_age_s` (newest analysis frame),

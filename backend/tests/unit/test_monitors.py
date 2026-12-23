@@ -75,6 +75,26 @@ def test_daily_window_in_a_time_zone() -> None:
     assert not in_schedule(s, at("2026-07-06T16:00:00+00:00"))
 
 
+def test_a_window_that_starts_in_the_hour_the_clocks_skip_opens_when_that_hour_is_over() -> None:
+    # Berlin, 2026-03-29: 02:00 CET is followed by 03:00 CEST (01:00 UTC)
+    s = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="03:15")])
+    assert not in_schedule(s, at("2026-03-29T00:59:00+00:00"))
+    assert in_schedule(s, at("2026-03-29T01:00:00+00:00"))
+    assert in_schedule(s, at("2026-03-29T01:14:00+00:00"))
+    assert not in_schedule(s, at("2026-03-29T01:15:00+00:00"))
+    assert next_change(s, at("2026-03-29T00:00:00+00:00")) == at("2026-03-29T01:00:00+00:00")
+    long = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="06:00")])
+    assert in_schedule(long, at("2026-03-29T01:00:00+00:00"))  # not half an hour late
+
+
+def test_a_window_in_the_hour_the_clocks_repeat_opens_once() -> None:
+    # Berlin, 2026-10-25: 03:00 CEST is followed by 02:00 CET (01:00 UTC), 02:30 comes twice
+    s = MonitorSchedule(mode="windows", timezone=BERLIN, windows=[TimeWindow(start="02:30", end="03:15")])
+    start = at("2026-10-25T00:00:00+00:00")
+    inside = [m for m in range(180) if in_schedule(s, start + timedelta(minutes=m))]
+    assert inside == list(range(30, 135))  # from the first 02:30 to 03:15, without a gap
+
+
 def test_overnight_window_on_given_days() -> None:
     s = MonitorSchedule.model_validate(
         {"mode": "windows", "windows": [{"days": ["fri"], "start": "22:00", "end": "06:00"}]}
