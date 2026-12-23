@@ -10,9 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from sqlalchemy import text
 
 from openspan03.adapters.persistence.repositories import SqlStore
-from openspan03.ports.repositories import Store
+from openspan03.ports.repositories import Store, UnitOfWork
+from tests.unit.api_support import RED_Q, Api
 from tests.unit.test_api_answers import *  # noqa: F403
 from tests.unit.test_api_asks_polish import *  # noqa: F403
 from tests.unit.test_api_memory import *  # noqa: F403
@@ -44,3 +46,25 @@ for _name in (
 def postgres_store(sql_store: SqlStore) -> Callable[[], Store]:
     """Every app in a test shares the one migrated, emptied database."""
     return lambda: sql_store
+
+
+def test_an_install_that_stored_an_infinite_cooldown_can_read_and_delete_the_ask(api: Api) -> None:
+    """Before such numbers were refused, Infinity was stored as null and every read of it failed."""
+    c = api.client
+    sid = c.post(
+        "/api/v1/streams", json={"name": "cam", "kind": "rtsp", "uri": "rtsp://cam.example/x"}
+    ).json()["id"]
+    ask = api.add_ask(sid, RED_Q)
+
+    async def poison(uow: UnitOfWork) -> None:
+        rule = '{"on": "yes", "min_duration_s": null, "cooldown_s": null}'
+        await uow.connection.execute(  # type: ignore[attr-defined]  # the SQL unit of work
+            text("UPDATE asks SET spec = jsonb_set(spec, '{alert}', CAST(:rule AS jsonb))"), {"rule": rule}
+        )
+
+    api.write(poison)
+    for path in ("/monitors", "/streams?include=asks", f"/streams/{sid}/asks", f"/streams/{sid}/answers"):
+        assert c.get(f"/api/v1{path}").status_code == 200, path
+    read = c.get(f"/api/v1/streams/{sid}/asks/{ask['id']}").json()["spec"]["alert"]
+    assert read == {"on": "yes", "min_duration_s": 0.0, "cooldown_s": 60.0}
+    assert c.delete(f"/api/v1/streams/{sid}/asks/{ask['id']}").status_code == 204

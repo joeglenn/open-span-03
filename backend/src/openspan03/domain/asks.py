@@ -35,7 +35,7 @@ ContextPolicy = Literal["frame", "pair", "strip"]
 
 
 class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
 
 class AskOption(_Frozen):
@@ -194,6 +194,14 @@ class Alert(_Frozen):
     on: str  # option key that raises the alert
     min_duration_s: Annotated[float, Field(ge=0)] = 0.0
     cooldown_s: Annotated[float, Field(ge=0)] = 60.0
+
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_infinity(cls, data: object) -> object:
+        # Infinity was accepted once and is stored as null: read it as the default.
+        if not isinstance(data, dict):
+            return data
+        return {k: v for k, v in data.items() if v is not None or k not in ("min_duration_s", "cooldown_s")}
 
 
 class Localize(_Frozen):

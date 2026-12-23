@@ -1150,3 +1150,28 @@ def test_concurrent_ask_adds_get_distinct_positions(
     runtime = api.client.app.state.streams.runtime(sid)  # type: ignore[attr-defined]
     if runtime is not None and not runtime.done:
         assert set(runtime.ask_ids) == {a["id"] for a in added}
+
+
+# --- numbers JSON cannot hold ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("number", ["1e999", "-1e999", "Infinity", "NaN"])
+@pytest.mark.parametrize("field", ["cooldown_s", "min_duration_s"])
+def test_an_alert_rule_with_a_number_that_is_not_finite_is_refused(api: Api, field: str, number: str) -> None:
+    sid = api.client.post("/api/v1/streams", json={"name": "cam", "kind": "push"}).json()["id"]
+    asks = f"/api/v1/streams/{sid}/asks"
+    headers = {"Content-Type": "application/json"}
+    rule = f'"alert": {{"on": "yes", "{field}": {number}}}'
+    assert_problem(
+        api.client.post(asks, content=f'{{"question": "{RED_Q}", {rule}}}', headers=headers),
+        422,
+        "request.invalid",
+    )
+    assert api.client.get(asks).json() == []
+    ask = api.add_ask(sid, RED_Q)
+    assert_problem(
+        api.client.patch(f"{asks}/{ask['id']}", content=f"{{{rule}}}", headers=headers),
+        422,
+        "request.invalid",
+    )
+    assert api.client.get(asks).json() == [ask]
