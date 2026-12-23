@@ -369,3 +369,61 @@ async def test_resume_reattaches_only_events_without_an_end(executors: Executors
     assert reattached is not None
     assert reattached.id == f"e-{b.id}"
     await manager.shutdown()
+
+
+async def test_resume_and_priming_take_the_open_change_not_an_alert_of_the_same_moment(
+    executors: Executors,
+) -> None:
+    store = InMemoryStore()
+    stream, (a,) = stream_and_asks((RED,))
+    await seed(store, stream, [a])
+    run = await stopped_run(store, stream, {a.id: [0, 3000]})
+    change = Event(
+        id="e-change", run_id=run.id, ask_id=a.id, kind=EventKind.STATE_CHANGE,
+        from_state="off", to_state="on", start_ms=1000,
+    )  # fmt: skip
+    alert = Event(
+        id="z-alert", run_id=run.id, ask_id=a.id, kind=EventKind.ALERT, to_state="on", start_ms=1000
+    )
+    async with store.unit_of_work() as uow:  # same start, the alert's id sorts after the change's
+        await uow.events.add(change)
+        await uow.events.add(alert)
+        await uow.commit()
+    manager = manager_for(executors, store)
+    primed = await manager._priming(stream, run.id, manager._runtime_asks([a]))
+    assert primed[a.id].open_event == change
+    await manager.resume(stream, [a], run.id, source_factory=capture([], frames=[]))
+    runtime = manager.runtime(stream.id)
+    assert runtime is not None
+    assert runtime._asks[a.id].open_event == change
+    await manager.shutdown()
+
+
+async def test_a_stored_unknown_state_resumes_from_the_open_change(executors: Executors) -> None:
+    # The last decision was stored while stale ("unknown"); the ask was ON (its change is open).
+    store = InMemoryStore()
+    stream, (a,) = stream_and_asks((RED,))
+    await seed(store, stream, [a])
+    run = await stopped_run(store, stream, {})
+    async with store.unit_of_work() as uow:
+        await uow.decisions.add_many([decision(run.id, a.id, 30_000).model_copy(update={"state": "unknown"})])
+        await uow.events.add(
+            Event(
+                id="e-on",
+                run_id=run.id,
+                ask_id=a.id,
+                kind=EventKind.STATE_CHANGE,
+                from_state="off",
+                to_state="on",
+                start_ms=1000,
+            )
+        )
+        await uow.commit()
+    manager = manager_for(executors, store)
+    primed = await manager._priming(stream, run.id, manager._runtime_asks([a]))
+    assert primed[a.id].state == "on"
+    await manager.resume(stream, [a], run.id, source_factory=capture([], frames=[]))
+    runtime = manager.runtime(stream.id)
+    assert runtime is not None
+    assert runtime._asks[a.id].core_state() == "on"
+    await manager.shutdown()

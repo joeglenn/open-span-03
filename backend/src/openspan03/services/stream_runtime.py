@@ -641,7 +641,8 @@ class StreamRuntime:
 
     def _prime_from_history(self, history: Mapping[str, str], resume: ResumeState | None) -> None:
         """Task 4.8: states the stored events imply (services.memory.event_history). A
-        latched ask that fired stays ON; other asks take it only without a stored decision."""
+        latched ask that fired stays ON; other asks take it only without a stored decision
+        state (one stored while stale, "unknown", says nothing)."""
         for ask_id, state in history.items():
             ask = self._asks.get(ask_id)
             if ask is None:
@@ -649,7 +650,8 @@ class StreamRuntime:
             if (
                 (is_latched(ask.spec) and state == BoolState.ON.value)
                 or resume is None
-                or ask_id not in resume.last
+                or (stored := resume.last.get(ask_id)) is None
+                or stored.state in (None, BoolState.UNKNOWN.value)  # stored while stale
             ):
                 ask.prime(state)
 
