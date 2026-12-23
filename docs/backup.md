@@ -127,7 +127,7 @@ tools/openspan03-backup verify <archive>
 Checks the `.sha256` file, reads the manifest, recomputes the sha256 and size of every
 part, lets `pg_restore --list` read the dump and `tar -t` the data part. It also refuses what a
 restore will not take (below). Nothing is restored and the stack is not touched. Run it on the copy that is off the host, after
-every copy. It proves the archive is intact, not that the app starts from it: do a
+every copy: it needs Docker and a checkout of this repository there, not the install or its env file. It proves the archive is intact, not that the app starts from it: do a
 restore into a scratch install now and then (`./x backup-test` does it on throwaway
 volumes).
 

@@ -95,7 +95,9 @@ while [ $# -gt 0 ]; do
 done
 case "$KEEP" in '' | *[!0-9]*) die "--keep must be a number" 2 ;; esac
 
-[ -f "$ENV_FILE" ] || die "no env file at $ENV_FILE (--env-file, see deploy/env.example)" 2
+# verify reads only the archive: it works on a machine without the install
+[ -f "$ENV_FILE" ] || { [ "$cmd" = verify ] && ENV_FILE=/dev/null; } \
+  || die "no env file at $ENV_FILE (--env-file, see deploy/env.example)" 2
 [ -f "$COMPOSE_FILE" ] || die "no compose file at $COMPOSE_FILE" 2
 command -v docker >/dev/null || die "docker not found" 2
 command -v sha256sum >/dev/null || die "sha256sum not found" 2
@@ -104,7 +106,7 @@ setting() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
 DATA_DIR="$(setting OPENSPAN03_DATA_DIR)"
 SECRETS_DIR="$(setting OPENSPAN03_SECRETS_DIR)"
 PORT="$(setting OPENSPAN03_HTTP_PORT)"; PORT="${PORT:-8600}"
-[ -n "$DATA_DIR" ] && [ -n "$SECRETS_DIR" ] || die "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $ENV_FILE" 2
+[ "$cmd" = verify ] || { [ -n "$DATA_DIR" ] && [ -n "$SECRETS_DIR" ]; } || die "set OPENSPAN03_DATA_DIR and OPENSPAN03_SECRETS_DIR in $ENV_FILE" 2
 UID_="$(setting OPENSPAN03_UID)"; UID_="${UID_:-$(id -u)}"
 GID_="$(setting OPENSPAN03_GID)"; GID_="${GID_:-$(id -g)}"
 DB_IMAGE="$(setting OPENSPAN03_DB_IMAGE)"; DB_IMAGE="${DB_IMAGE:-pgvector/pgvector:1.0.0-pg17}"

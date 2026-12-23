@@ -94,6 +94,9 @@ expect "secret.key travels by default (mode 0600 in the archive)" bash -c "tar -
 
 # ---- verify
 expect "verify passes" "${bak[@]}" verify "$ARCHIVE" "${common[@]}"
+expect "verify needs no install" "${bak[@]}" verify "$ARCHIVE" --env-file "$WORK/no-such.env"
+rc=0; "${bak[@]}" restore "$ARCHIVE" --env-file "$WORK/no-such.env" >/dev/null 2>&1 || rc=$?
+expect "restore does (exit 2, got $rc)" test "$rc" = 2
 cp "$ARCHIVE" "$WORK/broken.tar"
 printf '\xff' | dd of="$WORK/broken.tar" bs=1 seek=$((SIZE / 2)) conv=notrunc status=none
 rc=0; "${bak[@]}" verify "$WORK/broken.tar" "${common[@]}" >/dev/null 2>&1 || rc=$?
