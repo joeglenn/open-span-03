@@ -9,7 +9,7 @@ from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, version
 from typing import Literal
 
-from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST
 
@@ -396,16 +396,3 @@ def _retention(request: Request) -> RetentionPassOut | None:
 def _memory_vectors(request: Request) -> MemoryVectorsOut | None:
     backfill: VectorBackfill | None = getattr(request.app.state, "memory_backfill", None)
     return None if backfill is None else MemoryVectorsOut.model_validate(asdict(backfill.status()))
-
-
-@router.websocket("/ws/ping")
-async def ws_ping(ws: WebSocket) -> None:
-    """Diagnostic: answers each text message with "pong". Needs a session or token like every
-    WebSocket, so it shows that WebSockets work end to end (proxy, server, auth)."""
-    await ws.accept()
-    try:
-        while True:
-            await ws.receive_text()
-            await ws.send_text("pong")
-    except WebSocketDisconnect:
-        return
