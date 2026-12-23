@@ -6,10 +6,13 @@ import hmac
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import replace
 
 import uvicorn
+from mcp.server.fastmcp import FastMCP
+from starlette.applications import Starlette
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from openspan03_mcp import __version__
@@ -141,6 +144,26 @@ async def token_is_read_scoped(config: Config) -> bool:
     return bool(me.get("scope") == "read")
 
 
+async def run_stdio(server: FastMCP, api: ApiClient) -> None:
+    async with aclosing(api):
+        await server.run_stdio_async()
+
+
+def http_app(server: FastMCP, api: ApiClient) -> Starlette:
+    """The streamable HTTP app. All its sessions share `api`, which is closed when the app shuts down."""
+    app = server.streamable_http_app()
+    sessions = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        # Here and not after uvicorn.run(): the signal that stops uvicorn ends the process before it returns.
+        async with aclosing(api), sessions(app):
+            yield
+
+    app.router.lifespan_context = lifespan
+    return app
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
@@ -173,11 +196,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "openspan03-mcp: the API token has the read scope: only the reading tools are offered",
             file=sys.stderr,
         )
-    server = build_server(config)
+    api = ApiClient(config)
+    server = build_server(config, api)
     if config.transport == "stdio":
-        server.run("stdio")
+        asyncio.run(run_stdio(server, api))
         return 0
-    app: ASGIApp = server.streamable_http_app()
+    app: ASGIApp = http_app(server, api)
     if config.http_token:
         app = BearerGuard(app, config.http_token.reveal())
     print(

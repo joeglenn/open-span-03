@@ -378,7 +378,6 @@ async def test_progress_ticks_keep_a_long_wait_alive(fake: FakeApi, monkeypatch:
             tick=tick,
         )
     finally:
-        svc.close()
         await api.aclose()
         server.close()
     assert out["result"] == "timed_out" and len(ticks) >= 3 and ticks[-1][1] == 1.1

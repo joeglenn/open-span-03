@@ -83,9 +83,6 @@ class Service:
             self._polished = isinstance(status, dict) and "server_time" in status
         return self._polished
 
-    def close(self) -> None:
-        self.pool.shutdown(wait=False, cancel_futures=True)
-
     async def _gather(self, *calls: Any) -> list[Any]:
         async def bounded(call: Any) -> Any:
             async with self._gate:
