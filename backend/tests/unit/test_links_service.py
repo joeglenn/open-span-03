@@ -336,6 +336,18 @@ async def test_the_same_key_is_not_looked_up_again_within_the_minimum_interval(
     assert len(resolver.calls) == 3
 
 
+async def test_lookups_are_forgotten_once_the_interval_passed(
+    sniffs: dict[str, SniffResult | Exception],
+) -> None:
+    # The preview resolves under a per-link key: the memory must not grow with every link.
+    clock = FakeClock(datetime(2026, 12, 9, tzinfo=UTC))
+    svc = service(FakeResolver(), clock=clock, min_interval_s=10)
+    for n in range(5):
+        await svc.resolve(f"{YT}{n}", wait=False)
+        clock.advance(4)
+    assert len(svc._last) == 3  # the last 10 s: the only ones the interval still reads
+
+
 async def test_a_failed_lookup_also_counts_for_the_interval(
     sniffs: dict[str, SniffResult | Exception],
 ) -> None:

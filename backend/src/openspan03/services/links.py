@@ -225,6 +225,8 @@ class LinkService:
             raise LinkProblem("resolver_busy", retry_after_s=2.0)
         async with self._slots:
             self.resolves += 1
+            # Entries are read only within the interval: drop older ones (preview keys never repeat).
+            self._last = {k: c for k, c in self._last.items() if mono - c.at < self.settings.min_interval_s}
             self._last[key] = _Cached(None, mono)
             try:
                 found = await resolver.resolve(link)
