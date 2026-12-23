@@ -14,6 +14,7 @@ export type LinkCheckState =
   /** The check could not run (the server or the network): adding is still allowed, with a warning. */
   | { kind: "unavailable"; message: string };
 
+const NO_ENTRY: { forLink: string; state: LinkCheckState } = { forLink: "", state: { kind: "idle" } };
 const LINK_SCHEME = /^(rtsps?|https?):\/\/\S+$/i;
 
 /** Is this worth sending to the server at all? (Scheme and no spaces; the server judges the rest.) */
@@ -31,7 +32,7 @@ export const DEBOUNCE_MS = 800;
 export function useLinkCheck(uri: string, options: { debounceMs?: number } = {}) {
   const debounceMs = options.debounceMs ?? DEBOUNCE_MS;
   const link = uri.trim();
-  const [entry, setEntry] = useState<{ forLink: string; state: LinkCheckState }>({ forLink: "", state: { kind: "idle" } });
+  const [entry, setEntry] = useState(NO_ENTRY);
   const controller = useRef<AbortController | null>(null);
   const current = useRef(link);
   const pending = useRef<{ forLink: string; promise: Promise<LinkCheckState> } | null>(null);
@@ -57,7 +58,10 @@ export function useLinkCheck(uri: string, options: { debounceMs?: number } = {})
         return { kind: "unavailable", message: m.detail ? `${m.title}. ${m.detail}` : m.title };
       })
       .then((state) => {
-        if (!abort.signal.aborted && current.current === target) setEntry({ forLink: target, state });
+        // Kept also while the box holds another link (`state` below filters by link): it may come back.
+        if (!abort.signal.aborted) setEntry({ forLink: target, state });
+        // Stopped with no newer check: forgotten, so that the same link is checked again.
+        else if (controller.current === abort) setEntry(NO_ENTRY);
         return state;
       });
     pending.current = { forLink: target, promise };
