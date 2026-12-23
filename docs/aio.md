@@ -116,8 +116,8 @@ container really has, so this is the same for the plain and the hardened run:
 
 ```sh
 docker stop openspan03
-docker run --rm --user 0 --volumes-from openspan03:ro --entrypoint tar openspan03-aio:latest \
-  -czf - -C /data . > openspan03-data.tar.gz
+(umask 077; docker run --rm --user 0 --volumes-from openspan03:ro --entrypoint tar \
+  openspan03-aio:latest -czf - -C /data . > openspan03-data.tar.gz)
 docker start openspan03
 tar -tzf openspan03-data.tar.gz | grep pgdata/PG_VERSION
 ```
@@ -156,4 +156,5 @@ docker run -d --name openspan03 --restart unless-stopped -p 8600:8080 \
 An archive of either run can be restored into the other. From then on the app lives in
 `openspan03-restored` (or `open-span-03-restored`): use that name in the run command of an upgrade.
 
-The archive holds `secret.key` and the database password: keep it as private as the install.
+The archive holds `secret.key` and the database password, so it is made readable by you only
+(`umask 077`): keep it as private as the install.
