@@ -14,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from openspan03.adapters.persistence.memory_repo import SqlMemoryRepository
 from openspan03.adapters.persistence.repositories import SqlStore
+from openspan03.domain.asks import AskSpec
 from openspan03.ports.repositories import UnitOfWork
 from openspan03.ports.storage import frame_key
+from openspan03.services.memory import event_history
 
 BEATS = 20_000
 
@@ -116,6 +118,30 @@ async def test_the_newest_row_of_each_ask_is_not_found_by_reading_the_run(
     async with long_runs.unit_of_work() as uow:
         assert await read(uow)
     assert await touched(engine, statements) < 500  # of 120 000
+
+
+async def test_a_resume_does_not_read_every_event_of_the_run(
+    long_runs: SqlStore, engine: AsyncEngine, statements: list[tuple[str, Any]]
+) -> None:
+    plain, latched = (
+        AskSpec.model_validate(
+            {
+                "kind": "bool",
+                "probe": "Is the door open?",
+                "options": [{"label": "A", "key": "yes"}, {"label": "B", "key": "no"}],
+                "aggregate": {"type": "hysteresis", "latch": latch},
+            }
+        )
+        for latch in (False, True)
+    )
+    asks = [("a1on", plain), ("a1off", latched), ("a1seldom", latched)]
+    # n = 19 999 is the last one that stands: (ARRAY[on, off, unknown])[1 + 19 999 % 3]
+    assert await event_history(long_runs, "s1", asks, run_id="r1") == {
+        "a1on": "off",
+        "a1off": "on",
+        "a1seldom": "on",
+    }
+    assert await touched(engine, statements) < 500  # of 60 000
 
 
 async def test_the_newest_rows_are_those_of_every_ask_archived_or_not(long_runs: SqlStore) -> None:

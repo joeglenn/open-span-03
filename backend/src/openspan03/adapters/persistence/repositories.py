@@ -523,7 +523,7 @@ _LATEST_STATE_CHANGES = text(
     "SELECT s.run_id, s.ask_id, (SELECT min(e.to_state) FROM events e WHERE e.run_id = s.run_id "
     "AND e.ask_id = s.ask_id AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE "
     "AND e.to_state > s.state) FROM states s WHERE s.state IS NOT NULL) "
-    "SELECT DISTINCT ON (s.run_id, s.ask_id) n.* FROM states s JOIN LATERAL ("
+    "SELECT n.* FROM states s JOIN LATERAL ("
     "SELECT * FROM events e WHERE e.run_id = s.run_id AND e.ask_id = s.ask_id AND e.to_state = s.state "
     "AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE "
     "ORDER BY e.start_ms DESC, e.id DESC LIMIT 1) n ON true "
@@ -576,11 +576,17 @@ class SqlEvents(_Repo):
         q = q.order_by(c.start_ms, c.id).limit(limit)
         return [Event.model_validate(r) for r in await self._rows(q)]
 
-    async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
+    async def latest_state_changes(self, run_ids: Sequence[str], *, each_state: bool = False) -> list[Event]:
         if not run_ids:
             return []
         rows = await self._conn.execute(_LATEST_STATE_CHANGES, {"runs": list(run_ids)})
-        return [Event.model_validate(dict(row._mapping)) for row in rows]
+        events = [Event.model_validate(dict(row._mapping)) for row in rows]
+        if each_state:
+            return events
+        newest: dict[tuple[str, str | None], Event] = {}
+        for e in events:  # newest first within an ask
+            newest.setdefault((e.run_id, e.ask_id), e)
+        return list(newest.values())
 
     async def acknowledge(self, event_id: str) -> Event:
         # The one column: the run's writer may store the end or the confirmation at the same moment.

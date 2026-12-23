@@ -187,10 +187,10 @@ class EventRepository(Protocol):
         """Mark the event as seen, change nothing else, and return it as stored."""
         ...
 
-    async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
+    async def latest_state_changes(self, run_ids: Sequence[str], *, each_state: bool = False) -> list[Event]:
         """In one query: per (run, ask) the newest `state_change` event the deep model did not
         reject (`confirmed` is not false) and that names a state (`to_state`): the ask
-        is in that state, since `start_ms`."""
+        is in that state, since `start_ms`. `each_state`: the newest one to each state instead."""
         ...
 
     async def feed(

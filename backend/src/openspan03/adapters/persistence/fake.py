@@ -460,15 +460,15 @@ class _Events:
         result: Event | None = self._tx.get("events", event_id)
         return result
 
-    async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
+    async def latest_state_changes(self, run_ids: Sequence[str], *, each_state: bool = False) -> list[Event]:
         wanted = set(run_ids)
-        best: dict[tuple[str, str], Event] = {}
+        best: dict[tuple[str, ...], Event] = {}
         for e in self._tx.rows("events"):
             if e.run_id not in wanted or e.ask_id is None or e.kind is not EventKind.STATE_CHANGE:
                 continue
             if e.confirmed is False or e.to_state is None:
                 continue
-            key = (e.run_id, e.ask_id)
+            key = (e.run_id, e.ask_id, e.to_state) if each_state else (e.run_id, e.ask_id)
             if key not in best or (e.start_ms, e.id) > (best[key].start_ms, best[key].id):
                 best[key] = e
         return [best[k] for k in sorted(best)]
