@@ -43,7 +43,7 @@ import random
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, Final, Literal
@@ -162,6 +162,7 @@ HELD_EVENTS_CAP: Final = 2000  # state changes waiting for the database, all str
 HELD_ALERTS_CAP: Final = 200  # decided alerts waiting for the database, all streams together
 
 
+RUN_ROW_WAIT_S: Final = 60.0  # an alert waits this long, the database answering, for its run's row
 REPLAY_PAGE: Final = 500  # stored state changes read at once when an incident is read back
 REPLAY_CAP: Final = 5000  # and at most this many
 
@@ -191,6 +192,7 @@ class _HeldAlert:
     alert: Event
     payload: dict[str, Any]
     delayed: bool = True  # held because the database could not take it (not: waiting for the run row)
+    since: float = 0.0  # clock.monotonic() when it was held
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +260,7 @@ class AlertService:
         self._retry_s = retry_s
         self._retry_max_s = retry_max_s
         self._drain_task: asyncio.Task[None] | None = None
+        self._away_at = 0.0  # clock.monotonic() when the database last failed a drain
         self.lost_events = 0
         self.lost_alerts = 0
         self.lost_by_stream: dict[str, int] = {}
@@ -320,7 +323,9 @@ class AlertService:
         self.lost_by_stream.pop(stream_id, None)
         self._runs.pop(stream_id, None)
 
-    def _lose(self, stream_id: str, *, alert: bool) -> None:
+    def _lose(
+        self, stream_id: str, *, alert: bool, why: str = "the database is away and the hold is full"
+    ) -> None:
         if alert:
             self.lost_alerts += 1
         else:
@@ -329,7 +334,7 @@ class AlertService:
         if self._metrics is not None:
             self._metrics.alerts_lost.inc()
         what = "alert" if alert else "state change"
-        _log.error("the database is away and the hold is full: an %s of stream %s is lost", what, stream_id)
+        _log.error("%s: an %s of stream %s is lost", why, what, stream_id)
 
     def _hold_event(self, message: _Message) -> None:
         if isinstance(message, RunEvent) and self._held_changes() >= self._held_events_cap:
@@ -342,7 +347,7 @@ class AlertService:
         if len(self._held_alerts) >= self._held_alerts_cap:
             self._lose(held.stream_id, alert=True)
             return
-        self._held_alerts.append(held)
+        self._held_alerts.append(replace(held, since=self._clock.monotonic()))
         self._ensure_drain()
 
     def _export_held(self) -> None:
@@ -363,6 +368,8 @@ class AlertService:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                if not isinstance(exc, NotFound):
+                    self._away_at = self._clock.monotonic()
                 self.failed_writes += 1
                 wait = min(self._retry_max_s, wait * 2)
                 _log.warning("alerts: the database is still away (%s)", exc)
@@ -377,9 +384,12 @@ class AlertService:
                 try:
                     new = await self._write(held.alert, held.payload)
                 except NotFound:
-                    if not await self._ask_gone(held.alert.ask_id):
+                    if await self._ask_gone(held.alert.ask_id):
+                        _log.info("alert %s dropped: its ask was deleted", held.alert.id)
+                    elif self._clock.monotonic() - max(held.since, self._away_at) < RUN_ROW_WAIT_S:
                         raise  # the run row is not stored yet: wait for it
-                    _log.info("alert %s dropped: its ask was deleted", held.alert.id)
+                    else:  # it never will be, and every later alert waits behind this one
+                        self._lose(held.stream_id, alert=True, why="its run was never stored")
                     new = False
                 if new:
                     self._announce(held.stream_id, held.alert, delayed=held.delayed)
@@ -401,7 +411,7 @@ class AlertService:
     async def _listen(self, sub: Subscription) -> None:
         async for message in sub:
             if isinstance(message, RunEvent) and self._inbox.qsize() >= self._queue_size:
-                self._lose(message.stream_id, alert=False)
+                self._lose(message.stream_id, alert=False, why="the alert service is far behind")
             elif isinstance(message, (RunEvent, StreamStatus)):
                 self._inbox.put_nowait(message)
 

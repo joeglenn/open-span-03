@@ -132,6 +132,9 @@ memory, in order,** and written when it is back:
   dropped and counted: `openspan03_alerts_lost` (Prometheus), `openspan03_alerts_held` shows what
   waits now, and while the database is down each stream's `database_down` detail says how many
   are held and how many were lost.
+- **A run that was never stored** (the database went away just as it started, and it ended before the
+  database was back) cannot have an alert: its alert is given up and counted as lost once the database
+  has answered for 60 s without the run's row, so the alerts behind it go on.
 - **A restart loses what is held.** The hold is memory only: if the app process dies (or is
   stopped while the database is still away) the held alerts and changes are gone, the log says
   how many, and their webhooks never fire. There is no durability beyond the database itself.
