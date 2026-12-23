@@ -3,6 +3,7 @@ import { useCallback, useId, useRef, useState, type SyntheticEvent } from "react
 import { Link, useNavigate } from "react-router";
 
 import { Page, PageHeader } from "@/app/PageHeader";
+import { RefreshNotice } from "@/app/PageStatus";
 import { sectionFor } from "@/app/sections";
 import { OnboardingEmpty } from "@/components/OnboardingEmpty";
 import { ErrorState, LoadingState } from "@/components/states";
@@ -188,6 +189,7 @@ export function LibraryPage() {
         <h2 id={`${formId}-streams`} className="text-base font-semibold text-text">
           Streams and runs
         </h2>
+        <RefreshNotice of={streams} />
         {streams.state === "loading" ? <LoadingState label="Loading the library" /> : null}
         {streams.state === "error" ? (
           <ErrorState title={describeError(streams.error).title} onRetry={streams.reload}>

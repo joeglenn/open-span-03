@@ -4,6 +4,9 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 
+import type { Loadable } from "@/lib/api/useApi";
+import { describeError } from "@/lib/api/messages";
+
 import { inferenceSummary } from "./inference";
 import { useOnline } from "./useOnline";
 import { useSystemStatus } from "./useSystemStatus";
@@ -38,11 +41,38 @@ export function PageNotice({
   );
 }
 
+type Loaded = Loadable<unknown> & { reload: () => void };
+
+function errorOf(of: Loaded | undefined) {
+  if (of?.state === "error") return of.error;
+  return of?.state === "ready" ? of.refreshError : undefined;
+}
+
+/** The data on screen stays when a refresh fails; this says that it is not the newest. */
+export function RefreshNotice({ of }: { of: Loaded }) {
+  if (of.state !== "ready" || !of.refreshError) return null;
+  return (
+    <PageNotice
+      tone="offline"
+      testId="notice-refresh"
+      title={describeError(of.refreshError).title}
+      action={
+        <Button size="sm" variant="secondary" onClick={of.reload}>
+          Try again
+        </Button>
+      }
+    >
+      What is on screen may be out of date.
+    </PageNotice>
+  );
+}
+
 /**
- * The page-wide states every data view shares: this device offline, or the decision
- * model unavailable (`paused`; what still works is said per page in `pausedText`).
+ * The page-wide states every data view shares: this device offline, the page's own data (`of`)
+ * not refreshed, or the decision model unavailable (`paused`; what still works is said per page
+ * in `pausedText`).
  */
-export function PageStatus({ pausedText }: { pausedText: string }) {
+export function PageStatus({ pausedText, of }: { pausedText: string; of?: Loaded }) {
   const online = useOnline();
   const status = useSystemStatus();
   if (!online) {
@@ -52,13 +82,20 @@ export function PageStatus({ pausedText }: { pausedText: string }) {
       </PageNotice>
     );
   }
-  if (status.state === "error" && status.error.code === "network.unreachable") {
+  if (errorOf(status)?.code === "network.unreachable" || (of?.state === "ready" && of.refreshError?.code === "network.unreachable")) {
     return (
       <PageNotice
         tone="offline"
         title="Cannot reach Open-Span-03"
         action={
-          <Button size="sm" variant="secondary" onClick={status.reload}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              status.reload();
+              of?.reload();
+            }}
+          >
             Try again
           </Button>
         }
@@ -67,9 +104,10 @@ export function PageStatus({ pausedText }: { pausedText: string }) {
       </PageNotice>
     );
   }
+  if (of?.state === "ready" && of.refreshError) return <RefreshNotice of={of} />;
   const summary = inferenceSummary(status);
   if (summary.label === "Inference not set up") return null; // the shell's banner says it (NoModelNotice)
-  if (status.state === "ready" && summary.tone === "down") {
+  if (status.state === "ready" && !status.refreshError && summary.tone === "down") {
     return (
       <PageNotice
         tone="paused"

@@ -220,7 +220,7 @@ export function MonitorsPage() {
   return (
     <Page>
       <PageHeader title={section.label} summary={section.summary} actions={addButton} />
-      <PageStatus pausedText="Monitors keep their schedule and keep recording; answers resume by themselves when the decision model is back." />
+      <PageStatus of={monitors} pausedText="Monitors keep their schedule and keep recording; answers resume by themselves when the decision model is back." />
       {error ? (
         <p role="alert" className="text-sm text-alert-fg">
           {error}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link } from "react-router";
 
 import { inferenceSummary } from "@/app/inference";
+import { RefreshNotice } from "@/app/PageStatus";
 import { useOnline } from "@/app/useOnline";
 import { onlyHighDetailTrouble } from "@/features/detail/highDetail";
 import type { SettingsItem } from "@/features/detail/highDetail";
@@ -1032,6 +1033,7 @@ export function WatchView({
   const data = useApi(load);
   return (
     <div className={cn("flex flex-col", className)}>
+      <RefreshNotice of={data} />
       {data.state === "loading" ? <LoadingState label="Loading the stream" /> : null}
       {data.state === "error" ? (
         <ErrorState title={describeError(data.error).title} onRetry={data.reload}>

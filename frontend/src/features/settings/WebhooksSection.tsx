@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Inbox, Pencil, Plus, RefreshCw, RotateCcw, Send, Trash2, Webhook as WebhookIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type SyntheticEvent } from "react";
 
+import { RefreshNotice } from "@/app/PageStatus";
 import { StatusPill, type StatusTone } from "@/components/StatusPill";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api/client";
 import { describeError, fieldErrors } from "@/lib/api/messages";
 import type { Delivery, DeliveryResult, Webhook, WebhookWithSecret } from "@/lib/api/types";
-import { useApi } from "@/lib/api/useApi";
+import { useApi, type Loadable } from "@/lib/api/useApi";
 import { formatWhen } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -489,15 +490,11 @@ function WebhookRow({
   );
 }
 
-function DeadLetters({ hooks, version, onRequeued }: { hooks: Webhook[]; version: number; onRequeued: () => void }) {
+const loadLetters = (signal: AbortSignal) => api.get("/api/v1/dead-letters", { query: { limit: 50 }, signal });
+type Letters = Awaited<ReturnType<typeof loadLetters>>;
+
+function DeadLetters({ hooks, letters, onRequeued }: { hooks: Webhook[]; letters: Loadable<Letters> & { reload: () => void }; onRequeued: () => void }) {
   const id = useId();
-  const load = useCallback(
-    (signal: AbortSignal) => api.get("/api/v1/dead-letters", { query: { limit: 50 }, signal }),
-    // version: reload after a change elsewhere on the page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [version],
-  );
-  const letters = useApi(load);
   const names = new Map(hooks.map((h) => [h.id, h.name]));
   const [message, setMessage] = useState<string | null>(null);
 
@@ -505,7 +502,6 @@ function DeadLetters({ hooks, version, onRequeued }: { hooks: Webhook[]; version
     try {
       await api.post("/api/v1/dead-letters/{delivery_id}/requeue", { path: { delivery_id: d.id } });
       setMessage("Put back in the queue; it is tried again within a few seconds.");
-      letters.reload();
       onRequeued();
     } catch (err) {
       setMessage(errorText(err));
@@ -515,7 +511,6 @@ function DeadLetters({ hooks, version, onRequeued }: { hooks: Webhook[]; version
     try {
       const r = await api.post("/api/v1/webhooks/{webhook_id}/requeue-failed", { path: { webhook_id: webhookId } });
       setMessage(`${String(r.requeued)} put back in the queue.`);
-      letters.reload();
       onRequeued();
     } catch (err) {
       setMessage(errorText(err));
@@ -550,6 +545,7 @@ function DeadLetters({ hooks, version, onRequeued }: { hooks: Webhook[]; version
       <p role="status" className="text-sm text-muted">
         {message ?? ""}
       </p>
+      <RefreshNotice of={letters} />
       {letters.state === "loading" ? <LoadingState label="Loading dead letters" className="py-6" /> : null}
       {letters.state === "error" ? (
         <ErrorState title={describeError(letters.error).title} onRetry={letters.reload} className="py-8">
@@ -594,10 +590,10 @@ export function WebhooksSection() {
   const hooks = useApi(load);
   const [form, setForm] = useState<{ key: number; hook: Webhook | null } | null>(null);
   const [secret, setSecret] = useState<WebhookWithSecret | null>(null);
-  const [version, setVersion] = useState(0);
+  const letters = useApi(loadLetters);
   const changed = () => {
     hooks.reload();
-    setVersion((v) => v + 1);
+    letters.reload();
   };
   const list = hooks.state === "ready" ? hooks.data : [];
 
@@ -619,6 +615,7 @@ export function WebhooksSection() {
           <Plus aria-hidden="true" /> Add a webhook
         </Button>
       </div>
+      <RefreshNotice of={hooks} />
       {hooks.state === "loading" ? <LoadingState label="Loading webhooks" /> : null}
       {hooks.state === "error" ? (
         <ErrorState title={describeError(hooks.error).title} onRetry={hooks.reload}>
@@ -646,7 +643,7 @@ export function WebhooksSection() {
           ))}
         </ul>
       ) : null}
-      {hooks.state === "ready" ? <DeadLetters hooks={list} version={version} onRequeued={changed} /> : null}
+      {hooks.state === "ready" ? <DeadLetters hooks={list} letters={letters} onRequeued={changed} /> : null}
       {form ? (
         <WebhookForm
           key={form.key}

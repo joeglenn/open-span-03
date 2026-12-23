@@ -27,7 +27,8 @@ export function endpointView(endpoint: EndpointStatus): EndpointView {
 /** What the nav pill says about the fast endpoint, which every answer depends on. */
 export function inferenceSummary(status: Loadable<SystemStatus>): EndpointView & { detail?: string } {
   if (status.state === "loading") return { tone: "idle", label: "Checking inference" };
-  if (status.state === "error") return { tone: "down", label: "Status unavailable" };
+  // Old data must not claim "ready" for a server that stopped answering.
+  if (status.state === "error" || status.refreshError) return { tone: "down", label: "Status unavailable" };
   const fast = status.data.endpoints.find((e) => e.name === "fast");
   if (!fast?.configured) return { tone: "down", label: "Inference not set up" };
   const view = endpointView(fast);

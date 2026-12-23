@@ -2,6 +2,7 @@ import { Radio, Upload } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
+import { RefreshNotice } from "@/app/PageStatus";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -151,6 +152,7 @@ export function LivePage() {
           {notPlayable.codec ? ` (it is encoded as ${notPlayable.codec})` : ""}. Analysis works as usual and the answers appear below; only the picture is missing here.
         </p>
       ) : null}
+      <RefreshNotice of={streams} />
       {streams.state === "loading" ? <LoadingState label="Loading streams" /> : null}
       {streams.state === "error" ? (
         <ErrorState title={describeError(streams.error).title} onRetry={streams.reload}>
