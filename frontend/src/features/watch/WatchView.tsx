@@ -236,6 +236,11 @@ function WatchLoaded({
   // The live mark (WebSocket status messages of this run) moves every retention pass; marks only
   // move forward, so the later of the loaded one and the live one.
   const socketStatus = store.status?.run_id === status.run_id ? store.status : null;
+  // The stream started another run (its status came over this run's socket): load that one.
+  const otherRun = store.status && store.status.run_id !== status.run_id;
+  useEffect(() => {
+    if (otherRun) onRunChanged();
+  }, [otherRun, onRunChanged]);
   const liveKept = socketStatus?.kept_from_ms ?? null;
   const keptFromMs = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? liveKept : (status.kept_from_ms ?? null);
   const keptFrom = liveKept !== null && liveKept > (status.kept_from_ms ?? -1) ? (socketStatus?.kept_from ?? null) : (status.kept_from ?? null);
