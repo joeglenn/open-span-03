@@ -43,6 +43,23 @@ per run:
 - **Publishing.** The alert goes out on `ALERTS_TOPIC` and on the run's events topic,
   and the dispatcher is woken.
 
+### After a restart
+
+Incidents live in memory. When a run goes on in a new process (a deploy, a crash), the service reads
+each ask's incident back from the stored state changes before the run's next change is looked at:
+
+- **A state that is on and has not alerted** still does: at once if it has been on for
+  `min_duration_s`, else when the rest of that time is up. The time counts in the run's media time,
+  so the time the app was away does not count.
+- **An incident that has alerted** stays the same incident: a state that flickers within the
+  cooldown after the restart gives no second alert. So does an alert whose state change a crash cut off.
+- An incident that was over before the restart is never raised afterwards.
+- At most the newest 5000 state changes of an ask are read. A state that flapped through all of them
+  without one cooldown in between counts as one incident, which has alerted if the run has any alert.
+- Where retention removed the start of an incident, it counts as alerted.
+
+A run that restarts to take an ask change keeps its incidents in memory.
+
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
 
@@ -236,6 +253,7 @@ the outbox and without retries. It returns a `DeliveryResult` (`ok`, `status`, `
 | two dispatchers with their own connection pools drain 300 items: no item twice (the old read-then-update claim delivered all 300 twice) | `tests/integration/test_outbox_concurrency.py`, PostgreSQL | synthetic rows |
 | a row is `delivered` only after a 2xx (status table, resets while the answer is read, a raising sender), a crash between the answer and the stored result retries after the lease with the same id, an open breaker loses no row, a requeue cannot touch a delivered row | `tests/unit/test_alert_delivery_guarantees.py`; the requeue also on PostgreSQL in `tests/integration/test_outbox_requeue.py` | synthetic |
 | the fault suite (scenarios 5, 7, 8) checks every stored alert against a receiver that records each request and keeps what a reset removed (`GET /receiver/archive`) | `backend/tests/fault/` | real clip as the camera |
+| a restart in the middle of an incident: the wait goes on, no second alert, a history of 200 000 changes | `tests/unit/test_alerts_restart.py`; PostgreSQL in `tests/integration/test_webhooks_postgres.py` | drawn frames, synthetic rows |
 | rules, retries, breaker, API routes | `tests/unit/test_alerts.py`, `tests/unit/test_api_live.py` | synthetic |
 
 ## Not done here
