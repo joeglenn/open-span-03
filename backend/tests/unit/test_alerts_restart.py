@@ -308,6 +308,48 @@ async def test_a_stop_while_the_database_is_away_ends_the_wait() -> None:
     await app.alerts.stop()
 
 
+@pytest.mark.parametrize("case", ["new run", "resumed run", "same run again"])
+async def test_changes_stored_before_the_incident_is_read_back_are_not_skipped(case: str) -> None:
+    """The database blips as the run starts: its first changes are stored before the read-back, which
+    must not start with the last of them. Those before it were never judged."""
+    store = await ruled()
+    gate = Gate(store)
+    app = App(store, retry_s=0.01, retry_max_s=0.01, sleep=asyncio.sleep)
+    head = -1
+    if case != "new run":
+        head = 500
+        await store_events(store, [change("off", 0).event])
+    if case == "same run again":
+        await app.resume(400)
+    gate.down = True
+    if case == "same run again":
+        app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, head, "no enabled asks"))
+    await app.resume(head)
+    news = [change("on", 1000, "off"), change("off", 5000, "on"), change("on", 200_000, "off")]
+    for m in news:
+        app.bus.publish(EVENTS_TOPIC, m)
+    await asyncio.sleep(0.03)
+    gate.down = False
+    await store_events(store, [m.event for m in news])
+    await asyncio.sleep(0.1)
+    assert await starts(store) == [1000, 200_000]
+    await app.alerts.stop()
+
+
+@pytest.mark.parametrize("head_ms", [-1, 500])
+async def test_a_change_stored_after_the_last_stats_before_a_crash_is_read_back(head_ms: int) -> None:
+    """The stats of a run are written once a second, also after its first changes: they are no limit
+    to what was stored. The resumed run knows the state and does not say it again."""
+    store = await ruled(min_s=600)
+    await store_events(store, [change("on", 1000, "off").event])
+    app = App(store)
+    await app.resume(head_ms)
+    app.waits.over.set()
+    await app.idle()
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
 async def test_a_state_that_flaps_for_weeks_is_read_back_in_part_and_does_not_alert_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

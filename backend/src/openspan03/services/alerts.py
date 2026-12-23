@@ -180,6 +180,10 @@ class _Restore:
 type _Message = RunEvent | StreamStatus | _Restore  # a StreamStatus: the run ended
 
 
+class _Inbox(asyncio.Queue[_Message]):
+    _queue: deque[_Message]  # asyncio's own: read to see what still waits
+
+
 @dataclass(frozen=True, slots=True)
 class _HeldEvent:
     message: _Message
@@ -247,7 +251,7 @@ class AlertService:
         self._tasks: list[asyncio.Task[None]] = []
         self._runs: dict[str, str] = {}  # stream id -> its run that is going on
         # What the bus said, in the order it was said (both topics): one task works it off.
-        self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
+        self._inbox = _Inbox()
         self.fired = 0
         self.failed_writes = 0
         # While the database cannot be reached, state changes and decided alerts wait here, in
@@ -556,6 +560,7 @@ class AlertService:
         while not (whole or known) and read < REPLAY_CAP:
             rows = await feed(kinds=[EventKind.STATE_CHANGE.value], before=before, limit=REPLAY_PAGE)
             read, whole = read + len(rows), len(rows) < REPLAY_PAGE
+            bound = bound or self._first_waiting(key)  # after the read: it may be stored already
             changes[:0] = [
                 e
                 for e, _, _ in reversed(rows)
@@ -591,6 +596,17 @@ class AlertService:
                 trim is not None and (start_ms <= trim.trimmed_to_ms or not known)  # its alert may be gone
             )
         return tracker
+
+    def _first_waiting(self, key: tuple[str, str]) -> Event | None:
+        """The ask's oldest change that this service got but has not applied yet."""
+        for message in (*(h.message for h in self._held_events), *self._inbox._queue):
+            if (
+                isinstance(message, RunEvent)
+                and (message.event.run_id, message.event.ask_id) == key
+                and message.event.confirmed is not False
+            ):
+                return message.event
+        return None
 
     async def _restore(self, item: _Restore, *, held_s: float) -> None:
         if self._store is None:

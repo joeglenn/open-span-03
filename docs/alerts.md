@@ -55,6 +55,8 @@ each ask's incident back from the stored state changes before the run's next cha
 - **An incident that has alerted** stays the same incident: a state that flickers within the
   cooldown after the restart gives no second alert. So does an alert whose state change a crash cut off.
 - An incident that was over before the restart is never raised afterwards.
+- Only what was stored before the first change this process has yet to look at is read back, so
+  changes stored while the service was behind, or the database away, are judged one by one.
 - At most the newest 5000 state changes of an ask are read. A state that flapped through all of them
   without one cooldown in between counts as one incident, which has alerted if the run has any alert.
 - Where retention removed the start of an incident, it counts as alerted.
