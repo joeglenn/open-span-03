@@ -133,6 +133,35 @@ describe("LiveStore", () => {
     expect(store.effectiveHz).toBe(2);
   });
 
+  it("keeps the status of another run (the stream's next one) but not as this run's state", () => {
+    const store = new LiveStore({ runId: "r1" });
+    const status = (run_id: string, state: "running" | "stopped", followable: boolean, head_ms: number) => ({
+      type: "status" as const,
+      stream_id: "s1",
+      run_id,
+      mode: "live" as const,
+      state,
+      reason: null,
+      reason_code: null,
+      detail: null,
+      raw: null,
+      notes: [],
+      source_kind: "rtsp" as const,
+      followable,
+      stats: {},
+      demand_hz: 4,
+      effective_hz: 2,
+      answers_hz: 2,
+      capacity_hz: null,
+      dropped_rows: 0,
+      head_ms,
+    });
+    store.ingest(status("r1", "stopped", false, 5000));
+    store.ingest(status("r2", "running", true, 90_000));
+    expect(store.status?.run_id).toBe("r2");
+    expect(store).toMatchObject({ runState: "stopped", followable: false, head: 5000 });
+  });
+
   it("keeps window asks waiting until their window is full", () => {
     const store = new LiveStore();
     const waiting = (t: number) =>

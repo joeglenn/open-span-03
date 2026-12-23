@@ -1,6 +1,5 @@
 /** High detail (docs/models.md, "High detail (per stream)"): what it is, and how to say what is in effect. */
 import type { StatusTone } from "@/components/StatusPill";
-import type { Loadable } from "@/lib/api/useApi";
 import type { SystemStatus } from "@/lib/api/types";
 
 export type HighDetail = NonNullable<SystemStatus["high_detail"]>;
@@ -50,12 +49,6 @@ export function highDetailItems(p: { highDetail: HighDetail | undefined | "loadi
   return out;
 }
 
-/** Can a stream be switched to High detail on this install? (The setting is accepted either way.) */
-export function highDetailConfigured(status: Loadable<SystemStatus>): boolean | null {
-  if (status.state !== "ready") return null;
-  return status.data.high_detail?.configured ?? false;
-}
-
 /**
  * The label for a stream: nothing for standard; "High detail" when it is in effect;
  * "High detail (not available: using standard)" when it is set but running on standard.
@@ -73,4 +66,3 @@ export function onlyHighDetailTrouble(code: string | null | undefined, notes: re
   return code === "high_detail_unavailable" && notes.every((n) => n.code === "high_detail_unavailable" || n.code === "high_detail_not_configured");
 }
 
-export const HIGH_DETAIL_CODES: ReadonlySet<string> = new Set(["high_detail_unavailable", "high_detail_not_configured"]);

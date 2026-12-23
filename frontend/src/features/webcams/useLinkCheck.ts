@@ -21,11 +21,6 @@ export function looksLikeLink(text: string): boolean {
   return LINK_SCHEME.test(text.trim());
 }
 
-/** Adding is allowed when the check passes, or could not run (with a warning). */
-export function canAdd(state: LinkCheckState): boolean {
-  return (state.kind === "result" && state.result.ok) || state.kind === "unavailable" || state.kind === "limited";
-}
-
 export const DEBOUNCE_MS = 800;
 
 /**

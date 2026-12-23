@@ -1,9 +1,8 @@
 /*
  * The Watch API over HTTP and WebSocket, on the routes in
- * docs/design/watch-api-contract.md. Not selected yet (the backend routes do not
- * exist); `index.ts` switches to it with one line once they do. The paths are not in
- * docs/openapi.json yet, so this uses fetch directly with the shared error mapping.
+ * docs/design/watch-api-contract.md. It uses fetch directly with the shared error mapping.
  */
+import { socketUrl } from "@/features/live/previewClient";
 import { ApiError, toApiError } from "@/lib/api/client";
 
 import type { DecisionQuery, RunSocketHandlers, WatchApi } from "./WatchApi";
@@ -70,11 +69,12 @@ export function createHttpWatchApi(): WatchApi {
       (await call<{ to_ms: number }>("GET", `/runs/${enc(runId)}/decisions?from_ms=0&max_points=1`, { signal })).to_ms,
     getEvents: (runId, query, signal) => call("GET", `/runs/${enc(runId)}/events?${range(query)}`, { signal }),
     mediaUrl: (id) => `${BASE}/streams/${enc(id)}/media`,
-    frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs))}`,
+    // The server serves the frame of the nearest beat (200 ms, 5 fps): one URL per beat, so a
+    // playhead moving in 100 ms steps reuses the cached picture instead of asking again.
+    frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs / 200) * 200)}`,
     connectRun: (runId, sinceMs, handlers: RunSocketHandlers) => {
-      const origin = window.location.origin.replace(/^http/, "ws");
       const query = sinceMs === null ? "" : `?since_ms=${sinceMs}`;
-      const ws = new WebSocket(`${origin}/ws/runs/${enc(runId)}${query}`);
+      const ws = new WebSocket(socketUrl(`/ws/runs/${enc(runId)}${query}`));
       ws.onopen = () => {
         handlers.onOpen();
       };
