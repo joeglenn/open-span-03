@@ -9,8 +9,6 @@ export const DEFAULT_BACKOFF_MS = [500, 1_000, 2_000, 5_000, 10_000];
 export const MAX_RETRY_MS = 15_000;
 /** How much recent data is fetched over REST before the socket opens. */
 export const DEFAULT_WINDOW_MS = 10 * 60_000;
-/** WebSocket close code for "the session ended": do not retry. */
-export const CLOSE_UNAUTHORIZED = 4401;
 
 /**
  * Close codes the server sends when a retry cannot help (docs/api.md): a bad query,
