@@ -236,6 +236,21 @@ def test_cookie_post_from_another_port_on_the_host_is_403_and_the_session_surviv
     assert env.client.get("/api/v1/auth/me").status_code == 200
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "http://["},
+        {"Origin": "http://testserver", "Host": "["},
+        {"Origin": "http://testserver:x"},
+        {"Origin": "http://[", "Host": "["},
+    ],
+)
+def test_cookie_post_with_a_malformed_origin_or_host_is_403(env: Env, headers: dict[str, str]) -> None:
+    env.do_setup()
+    assert_problem(env.client.post("/api/v1/auth/logout", headers=headers), 403, "auth.forbidden")
+    assert env.client.get("/api/v1/auth/me").status_code == 200
+
+
 @pytest.mark.parametrize("site", ["same-site", "cross-site"])
 def test_cookie_post_marked_by_the_browser_as_not_same_origin_is_403(env: Env, site: str) -> None:
     env.do_setup()
