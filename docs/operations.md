@@ -591,7 +591,8 @@ the column statistics did (`VACUUM ANALYZE`), which is the size of the "about".
 
 An API request must not wait out a database that is frozen or overloaded. The API has its own
 connection pool with limits; the engine's own writes (decisions, events, alerts, note writers),
-the housekeeping (partitions, rollups, retention, sessions) and everything that runs outside
+the housekeeping (partitions, rollups, retention, sessions), deleting a camera or a question (its
+whole history goes in one statement, seconds after weeks of use) and everything that runs outside
 the app use a pool **without** limits, because they must wait, not give up.
 
 | Limit | Default | What happens at the limit |
