@@ -92,7 +92,9 @@ export function MonitorForm({
   const [scheduleErrors, setScheduleErrors] = useState<ReturnType<typeof validateSchedule>>({ windows: {} });
   const [busy, setBusy] = useState(false);
   const [anyway, setAnyway] = useState(false);
-  const [high, setHigh] = useState(streamDetail === "high");
+  // null: not moved. The stream may load after the form opened, so its setting is not copied.
+  const [chosenHigh, setHigh] = useState<boolean | null>(null);
+  const high = chosenHigh ?? streamDetail === "high";
   const [size, setSize] = useState<number | null>(monitor?.frame_max_side ?? null);
   // A save that removes history waits for a second, explicit step (RemovalConfirm).
   const [confirm, setConfirm] = useState<RemovalNotice | null>(null);
@@ -178,6 +180,7 @@ export function MonitorForm({
         streamId = created.id;
       } else {
         const patch: { name?: string; uri?: string; detail?: DetailChoice } = {};
+        // Follows `streamDetail` until the switch is moved, so an untouched one is never sent.
         if ((high ? "high" : "standard") !== streamDetail) patch.detail = high ? "high" : "standard";
         if (name.trim() !== monitor.name) patch.name = name.trim();
         if (uri.trim()) patch.uri = uri.trim();

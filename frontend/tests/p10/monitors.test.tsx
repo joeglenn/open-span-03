@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Monitor } from "@/lib/api/types";
 import { p5Routes, type FakeRoute } from "@/stories/fixtures/fakeApi";
-import { SAMPLE_MONITORS } from "@/stories/fixtures/p5-data";
+import { SAMPLE_MONITORS, SAMPLE_STREAMS } from "@/stories/fixtures/p5-data";
 
 import { mockApi, renderApp } from "../helpers";
 
@@ -115,5 +115,48 @@ describe("the switch after a click", () => {
     await wait(2_000);
     expect(screen.getByRole("switch")).toBeChecked();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("High detail in a form opened before the streams have loaded", () => {
+  function slowStreams() {
+    const log = { ready: false };
+    const calls = serve((method, url) => {
+      if (method === "PATCH") return { status: 200, body: {} };
+      if (url.endsWith("/api/v1/monitors")) return { status: 200, body: [yard(true, "running")] };
+      if (url.endsWith("/api/v1/streams")) return log.ready ? { status: 200, body: SAMPLE_STREAMS.map((s) => ({ ...s, detail: "high" })) } : { status: 500, body: {} };
+      return undefined;
+    });
+    return { log, calls };
+  }
+
+  it("shows the setting once it is known, and saving without touching it does not send it", async () => {
+    const { log, calls } = slowStreams();
+    renderApp("/monitors");
+    await wait(50);
+    const form = await openForm();
+    log.ready = true;
+    await wait(5_100);
+    expect(form.getByRole("switch", { name: /High detail/ })).toBeChecked();
+    fireEvent.change(form.getByRole("textbox", { name: "Name" }), { target: { value: "Renamed" } });
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/s-yard")).toEqual([{ name: "Renamed" }]);
+  });
+
+  it("sends what the user chose, and saving before it is known sends nothing", async () => {
+    const { log, calls } = slowStreams();
+    renderApp("/monitors");
+    await wait(50);
+    fireEvent.click((await openForm()).getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/s-yard")).toEqual([]);
+    log.ready = true;
+    await wait(5_100);
+    const form = await openForm();
+    fireEvent.click(form.getByRole("switch", { name: /High detail/ }));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/s-yard")).toEqual([{ detail: "standard" }]);
   });
 });
