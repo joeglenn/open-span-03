@@ -142,12 +142,22 @@ done
 mkdir "$WORK/scratch"; host_arc sparse "$WORK/scratch"
 rc=0; "${bak[@]}" restore "$WORK/hostile-sparse.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-sparse.out" 2>&1 || rc=$?
 expect "restore refuses a 100 GiB sparse member (exit 3, got $rc)" test "$rc" = 3
+host_arc many "$WORK/scratch"
+rc=0; "${bak[@]}" restore "$WORK/hostile-many.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-many.out" 2>&1 || rc=$?
+expect "restore refuses files that together do not fit the disk, each under 8 GiB (exit 3, got $rc)" \
+  bash -c "[ $rc = 3 ] && grep -q 'add up to' '$WORK/hostile-many.out'"
+expect "verify does not judge this machine's disk" "${bak[@]}" verify "$WORK/hostile-many.tar" "${common[@]}"
 expect "the refused restores left the stack serving" curl -fsS "$BASE/readyz" -o /dev/null
 expect "the refused restores left the data in place (users: $(sql 'select count(*) from users'))" test "$(sql 'select count(*) from users')" != 0
 rm -rf "$WORK/scratch"
+# A nearly full disk (a stand-in df: 1000 bytes free): a backup is not refused for the size of the
+# data it already holds, nor a restore that replaces as much as it brings.
+mkdir "$WORK/bin"; printf '#!/bin/sh\nprintf " Avail\\n1000\\n"\n' > "$WORK/bin/df"; chmod +x "$WORK/bin/df"
+expect "a backup of more data than the free space works" \
+  env PATH="$WORK/bin:$PATH" "${bak[@]}" backup "${common[@]}" --out "$WORK/nearly-full" --keep 0
 # SQL in an entry that is not table rows is never run: the archive restores, the marker is not made
 host_arc comment-sql
-"${bak[@]}" restore "$WORK/hostile-comment-sql.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-comment-sql.out" 2>&1 \
+PATH="$WORK/bin:$PATH" "${bak[@]}" restore "$WORK/hostile-comment-sql.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-comment-sql.out" 2>&1 \
   || { cat "$WORK/hostile-comment-sql.out" >&2; bad "restore of the archive with SQL in a comment entry"; }
 expect "SQL hidden in a non-row entry did not run (no marker file in the database container)" \
   bash -c "! \"${COMPOSE[*]}\" exec -T db ls /tmp/openspan03-pwned >/dev/null 2>&1"

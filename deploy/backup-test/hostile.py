@@ -5,8 +5,9 @@
 what: copy-program (a table's COPY statement in db.dump becomes COPY ... FROM PROGRAM),
 comment-sql (a COMMENT entry's SQL becomes COPY ... TO PROGRAM: not row data, so it must be
 ignored), symlink (data.tar holds a link to /etc), traversal (data.tar holds ../x), sparse (a
-100 GiB sparse member; `extra` = a directory for the scratch file), part-name (the manifest
-names a part ../evil). Every part's size and sha256 in the manifest are made to match, as
+100 GiB sparse member; `extra` = a directory for the scratch file), many (7 GiB sparse members,
+together more than the free space of the disk that holds the directory `extra`), part-name (the
+manifest names a part ../evil). Every part's size and sha256 in the manifest are made to match, as
 whoever made such an archive would.
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -83,6 +85,14 @@ def main() -> None:
             ["tar", "--sparse", "-C", str(scratch), "-c", "huge.bin"], check=True, capture_output=True
         ).stdout
         big.unlink()
+    elif what == "many":
+        scratch, size = Path(sys.argv[4]), 7 * 1024**3
+        for i in range(shutil.disk_usage(scratch).free // size + 20):
+            with (scratch / f"{i}.bin").open("wb") as fh:
+                fh.truncate(size)
+        parts["data.tar"] = subprocess.run(
+            ["tar", "--sparse", "-C", str(scratch), "-c", "."], check=True, capture_output=True
+        ).stdout
     elif what == "part-name":
         parts["../evil"] = b"x"
         parts["manifest.json"] = parts["manifest.json"].replace(

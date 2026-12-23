@@ -142,7 +142,8 @@ tools/openspan03-backup restore <archive>            # --force to overwrite a no
    its checksums), so the content itself is checked, before anything is written: exit 3 for
    a part name other than `db.dump`, `data.tar`, `secret.key` and `env`; for a `data.tar` with a
    link, device or other special file, a path that is absolute or has `..`, a file over 8 GiB, or
-   files that add up to more than the data disk holds free (a sparse file counts its full size);
+   files that add up to more than the data disk has room for (its free space plus the present files,
+   which the restore replaces; a sparse file counts its full size; `verify` and `backup` do not check this);
    for a `db.dump` with an entry type this schema does not have (functions, triggers, rules,
    roles, ...), or SQL other than table rows (a COPY that is not a plain `COPY public.<table>
    (...) FROM stdin`). Only restore archives you made or got from someone you trust: the rows
