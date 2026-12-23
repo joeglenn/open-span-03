@@ -101,8 +101,10 @@ protects, from whom, and what it does not protect. Operations details are in
   unspecified, multicast and reserved addresses are always refused. Loopback is refused
   unless `OPENSPAN03_ALLOW_LOOPBACK_SOURCES` (cameras) or `OPENSPAN03_ALLOW_LOOPBACK_WEBHOOKS`
   (receivers) is on. Turning it on lets anyone who can add a stream make ffmpeg connect
-  to any port of the app host (its database, the API): only for a camera relay
-  (restreamer) on the same host, on an instance whose users are trusted.
+  to any port of the app host (the API, and a database on the same host or in the same
+  container): only for a camera relay (restreamer) on the same host, on an instance whose
+  users are trusted. Under compose the other containers (PostgreSQL as `db:5432`, Caddy) sit
+  on a private network, which the policy allows like the LAN: see below.
 - Egress proxy (docs/sources.md): ffmpeg's HTTP(S) connections, which include every redirect
   target, HLS playlist, segment and key, go through a proxy on the API's own loopback that
   resolves each name once, applies the same URL policy to every address and connects to the
@@ -273,7 +275,13 @@ other web services on the same host; the API logs a warning at start while it is
   address. The caps bound the load, not that.
 - A hostile camera server can still make the API fetch any address the policy allows,
   including the private LAN (that is where cameras are): the policy protects the app's own
-  host and the cloud metadata services, not the rest of the LAN from a stream URL.
+  host and the cloud metadata services, not the rest of the LAN from a stream URL. That LAN
+  includes the compose network: anyone who may add a stream or a webhook can make the API
+  connect to the other containers (`db:5432`, the web container) and to the API on its own
+  compose-network address without any loopback setting. Such a connection is blind (ffmpeg
+  or the webhook sender speaks RTSP or HTTP, and only the camera's health or the delivery's
+  status comes back) and PostgreSQL still wants its password. They are not blocked because a camera relay or a webhook receiver in
+  another container on the same host (go2rtc, MediaMTX, Home Assistant) is a common setup.
 - The app's database role is the database's superuser (the image's default `POSTGRES_USER`).
   Anything that runs SQL as the app, such as a bug that lets a request reach the database, has
   the file and program access of that role. The restore no longer depends on it; the compose
