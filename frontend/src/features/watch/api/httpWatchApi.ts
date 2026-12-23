@@ -1,8 +1,6 @@
 /*
  * The Watch API over HTTP and WebSocket, on the routes in
- * docs/design/watch-api-contract.md. Not selected yet (the backend routes do not
- * exist); `index.ts` switches to it with one line once they do. The paths are not in
- * docs/openapi.json yet, so this uses fetch directly with the shared error mapping.
+ * docs/design/watch-api-contract.md. It uses fetch directly with the shared error mapping.
  */
 import { socketUrl } from "@/features/live/previewClient";
 import { ApiError, toApiError } from "@/lib/api/client";
