@@ -265,6 +265,55 @@ async def test_storage_failure_holds_the_alert_until_the_database_is_back() -> N
     assert service.held_for("s1") == (0, 0)
 
 
+async def test_an_alert_of_a_deleted_ask_is_dropped_and_does_not_hold_later_ones() -> None:
+    store, bus, clock = InMemoryStore(), InMemoryEventBus(), FakeClock(T0)
+    await seeded(store)
+    async with store.unit_of_work() as uow:
+        await uow.asks.add(Ask(id="a2", stream_id="s1", question="Other?", spec=SPEC, created_at=T0))
+        await uow.commit()
+
+    async def fast_sleep(_: float) -> None:
+        await asyncio.sleep(0)
+
+    service = AlertService(
+        bus=bus, store=store, clock=clock, sleep=fast_sleep, retry_s=0.001, retry_max_s=0.001
+    )
+    await service.handle(change("off", 0, "unknown"))  # caches a1's rule
+    async with store.unit_of_work() as uow:
+        await uow.asks.delete("a1")  # hard delete while the run goes on
+        await uow.commit()
+    await service.handle(change("on", 1000, "off"))  # the in-flight beat's change of a1
+    other = change("on", 2000, "off")
+    other = RunEvent(stream_id="s1", event=other.event.model_copy(update={"ask_id": "a2", "id": "e-a2"}))
+    await service.handle(other)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert service.held_for("s1")[0] == 0
+    assert [item.payload["ask"]["id"] for item in await outbox(store)] == ["a2"]
+    await service.stop()
+
+
+async def test_an_ask_change_on_a_running_stream_reads_its_alert_rule_again() -> None:
+    store, bus, clock = InMemoryStore(), InMemoryEventBus(), FakeClock(T0)
+    await seeded(store, spec=SPEC.model_copy(update={"alert": None}))
+    service = AlertService(bus=bus, store=store, clock=clock)
+    assert await service.handle(change("off", 0, "unknown")) is None  # caches "no rule"
+    async with store.unit_of_work() as uow:  # PATCH alert: the run goes on (swap)
+        ask = await uow.asks.get("a1")
+        assert ask is not None
+        assert ask.spec is not None
+        edited = ask.model_copy(update={"spec": ask.spec.model_copy(update={"alert": Alert(on="yes")})})
+        await uow.asks.update(edited)
+        await uow.commit()
+    service.follow_asks("r1", [edited])  # what StreamManager.apply_asks calls
+    assert await service.handle(change("on", 120_000, "off")) is not None
+    service.follow_asks("r1", [edited])  # unchanged rule: the incident is kept
+    assert await service.handle(change("on", 121_000, "off")) is None
+    service.follow_asks("r1", [])  # deleted: nothing of it is kept
+    assert not service._info
+    assert not service._trackers
+
+
 # ---- signatures -----------------------------------------------------------------------------
 
 

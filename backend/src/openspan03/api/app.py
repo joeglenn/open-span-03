@@ -602,6 +602,7 @@ def _start_memory(
     state.streams.note_stats = memory.note_stats  # a run's stats show what its note writer skipped
     state.streams.on_forget.append(memory.forget_stream)
     state.streams.on_forget.append(state.alerts.forget_stream)
+    state.streams.on_asks.append(state.alerts.follow_asks)
     state.text_embedder = (
         deps.text_embedder
     )  # the embedder in use (Settings > Models says what a change means)

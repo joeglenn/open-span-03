@@ -338,6 +338,9 @@ class StreamManager:
         # Called with the stream id when a deleted stream is forgotten: services that keep a
         # per-stream entry of their own drop it (the app adds the memory service and the alerts).
         self.on_forget: list[Callable[[str], None]] = []
+        # Called with (run id, the stream's asks) on every ask change: the alerts drop what they
+        # cached of an ask deleted or edited while the run goes on.
+        self.on_asks: list[Callable[[str, Sequence[Ask]], None]] = []
         self._perception = perception  # boxes, tracks and counts for asks with a target
         self._sources = sources or default_source_factory  # a stream's frames unless a call passes some
         self._scheduler = scheduler
@@ -647,6 +650,8 @@ class StreamManager:
         "resumed" (the run was not running), or "idle" (nothing to run)."""
         enabled = any(a.enabled and a.spec is not None for a in asks)
         runtime = self._runtimes.get(stream.id)
+        for hook in self.on_asks:
+            hook(runtime.run_id if runtime is not None else run_id, asks)
         if runtime is not None and not runtime.done and enabled:
             runtime_asks = self._runtime_asks(asks)
             blocker = runtime.swap_blocker(runtime_asks)

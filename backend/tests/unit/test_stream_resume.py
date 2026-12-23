@@ -221,7 +221,10 @@ async def test_an_ask_edit_on_a_live_stream_is_swapped_in_without_a_restart(exec
     statuses = bus.subscribe(f"stream.{stream.id}.status", maxsize=1000)
     await asyncio.sleep(0.6)
     edited = a.model_copy(update={"spec": RED.model_copy(update={"probe": "Is a red square in view?"})})
+    told: list[tuple[str, list[str]]] = []
+    manager.on_asks.append(lambda run_id, asks: told.append((run_id, [x.id for x in asks])))
     assert await manager.apply_asks(stream, [edited, disabled(b)], status.run_id) == "swapped"
+    assert told == [(status.run_id, [a.id, b.id])]  # the alerts drop what they cached of an edited ask
     swapped_at = time.monotonic()
     backend = manager._backend
     assert isinstance(backend, TruthBackend)
