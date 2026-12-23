@@ -5,7 +5,9 @@
  * docs/sources.md). Acks and rejections are counted; close codes that a retry cannot
  * help stop it with a reason, anything else reconnects like the run socket.
  */
-import { backoffDelay, browserSocket, socketUrl, type SocketFactory, type SocketLike } from "./previewClient";
+import { backoffDelay } from "@/features/watch/store/liveClient";
+
+import { browserSocket, socketUrl, type SocketFactory, type SocketLike } from "./previewClient";
 
 export type PushLimits = {
   max_bytes: number;

@@ -3,7 +3,7 @@
  * binary message (docs/api.md): "OSPF", t_ms (u64 BE), wall_ms (u64 BE), then the JPEG.
  * Reconnects like the run socket (same backoff, same close codes that stop it).
  */
-import { DEFAULT_BACKOFF_MS, MAX_RETRY_MS, TERMINAL_CLOSE } from "@/features/watch/store/liveClient";
+import { backoffDelay, TERMINAL_CLOSE } from "@/features/watch/store/liveClient";
 import type { CloseReason } from "@/features/watch/store/liveStore";
 
 export const PREVIEW_HEADER_BYTES = 20;
@@ -41,12 +41,6 @@ export const browserSocket: SocketFactory = (url) => new WebSocket(url);
 /** ws(s)://<this origin><path> */
 export function socketUrl(path: string): string {
   return `${window.location.origin.replace(/^http/, "ws")}${path}`;
-}
-
-/** Wait before reconnect attempt `attempt` (0-based): the backoff step x 0.5-1.5, capped. */
-export function backoffDelay(attempt: number, random: () => number = Math.random, steps = DEFAULT_BACKOFF_MS): number {
-  const base = steps[Math.min(attempt, steps.length - 1)] ?? 1_000;
-  return Math.min(MAX_RETRY_MS, Math.round(base * (0.5 + random())));
 }
 
 export type DecodedFrame<I> = { image: I; width: number; height: number };

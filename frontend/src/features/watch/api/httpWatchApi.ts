@@ -4,6 +4,7 @@
  * exist); `index.ts` switches to it with one line once they do. The paths are not in
  * docs/openapi.json yet, so this uses fetch directly with the shared error mapping.
  */
+import { socketUrl } from "@/features/live/previewClient";
 import { ApiError, toApiError } from "@/lib/api/client";
 
 import type { DecisionQuery, RunSocketHandlers, WatchApi } from "./WatchApi";
@@ -74,9 +75,8 @@ export function createHttpWatchApi(): WatchApi {
     // playhead moving in 100 ms steps reuses the cached picture instead of asking again.
     frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs / 200) * 200)}`,
     connectRun: (runId, sinceMs, handlers: RunSocketHandlers) => {
-      const origin = window.location.origin.replace(/^http/, "ws");
       const query = sinceMs === null ? "" : `?since_ms=${sinceMs}`;
-      const ws = new WebSocket(`${origin}/ws/runs/${enc(runId)}${query}`);
+      const ws = new WebSocket(socketUrl(`/ws/runs/${enc(runId)}${query}`));
       ws.onopen = () => {
         handlers.onOpen();
       };
