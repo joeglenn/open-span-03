@@ -466,7 +466,7 @@ class _Events:
         for e in self._tx.rows("events"):
             if e.run_id not in wanted or e.ask_id is None or e.kind is not EventKind.STATE_CHANGE:
                 continue
-            if e.confirmed is False:
+            if e.confirmed is False or e.to_state is None:
                 continue
             key = (e.run_id, e.ask_id)
             if key not in best or (e.start_ms, e.id) > (best[key].start_ms, best[key].id):
@@ -500,8 +500,13 @@ class _Events:
             rows = [e for e in rows if (e.start_ms, e.id) > after]
         return rows[:limit]
 
-    async def update(self, event: Event) -> None:
-        self._tx.replace("events", event.id, self._keeping_ack(event))
+    async def acknowledge(self, event_id: str) -> Event:
+        event = await self.get(event_id)
+        if event is None:
+            raise NotFound(f"event {event_id}")
+        event = event.model_copy(update={"acknowledged": True})
+        self._tx.put("events", event_id, event)
+        return event
 
     async def feed(
         self,

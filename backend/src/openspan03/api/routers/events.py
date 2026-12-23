@@ -14,8 +14,8 @@ from fastapi import APIRouter, Query
 
 from openspan03.api.deps import AppStore, decode_cursor, encode_cursor, problem_responses
 from openspan03.api.schemas import EventFeedItemOut, EventFeedPage, EventOut
-from openspan03.domain.models import Event, EventKind
-from openspan03.errors import NotFound, ValidationFailed
+from openspan03.domain.models import EventKind
+from openspan03.errors import ValidationFailed
 
 router = APIRouter(prefix="/api/v1", tags=["events"], responses=problem_responses(401, 403))
 
@@ -85,11 +85,6 @@ async def event_feed(  # one query parameter per filter
 async def acknowledge_event(event_id: str, store: AppStore) -> EventOut:
     """Mark an event (an alert, say) as seen. Acknowledging twice is fine."""
     async with store.unit_of_work() as uow:
-        event: Event | None = await uow.events.get(event_id)
-        if event is None:
-            raise NotFound(f"event {event_id}")
-        if not event.acknowledged:
-            event = event.model_copy(update={"acknowledged": True})
-            await uow.events.update(event)
-            await uow.commit()
+        event = await uow.events.acknowledge(event_id)
+        await uow.commit()
     return EventOut.of(event)

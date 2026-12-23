@@ -15,6 +15,7 @@ read in a bounded way and the connection is closed: nothing is downloaded.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -98,36 +99,39 @@ async def sniff(
     client: httpx.AsyncClient | None = None,
 ) -> SniffResult:
     """GET `url` (first `MAX_BYTES` only) and say what it is. Raises UrlRejected when the
-    policy refuses the address or a redirect target; network errors raise httpx.HTTPError."""
+    policy refuses the address or a redirect target; network errors raise httpx.HTTPError, and
+    TimeoutError when all of it together takes longer than `timeout_s`."""
     own = client is None
     http = client or pinned_client(
         policy, verify=verify_tls, timeout=timeout_s, headers={"User-Agent": USER_AGENT}
     )
     try:
-        current = url
-        for hop in range(MAX_REDIRECTS + 1):
-            await policy.check(current)
-            async with http.stream("GET", current) as resp:
-                if resp.is_redirect and resp.headers.get("location"):
-                    if hop == MAX_REDIRECTS:
-                        raise UrlRejected("too many redirects", reason="redirects")
-                    current = urljoin(current, resp.headers["location"])
-                    continue
-                ctype = resp.headers.get("content-type", "")
-                if resp.status_code >= 400:
-                    return SniffResult("error", current, resp.status_code, ctype, hop)
-                head = b""
-                async for chunk in resp.aiter_bytes():
-                    head += chunk
-                    if len(head) >= MAX_BYTES:
-                        break
-                    if classify_body(ctype, head) != "hls" and len(head) >= 1024:
-                        break  # not a playlist: a page or a feed is not read further
-                kind = classify_body(ctype, head)
-                if kind in ("hls", "dash"):
-                    await _check_playlist(current, head.decode("utf-8", "replace"), policy)
-                return SniffResult(kind, current, resp.status_code, ctype, hop)
-        raise UrlRejected("too many redirects", reason="redirects")  # pragma: no cover
+        # httpx's timeout is per read: a server that sends one byte at a time never trips it.
+        async with asyncio.timeout(timeout_s):
+            current = url
+            for hop in range(MAX_REDIRECTS + 1):
+                await policy.check(current)
+                async with http.stream("GET", current) as resp:
+                    if resp.is_redirect and resp.headers.get("location"):
+                        if hop == MAX_REDIRECTS:
+                            raise UrlRejected("too many redirects", reason="redirects")
+                        current = urljoin(current, resp.headers["location"])
+                        continue
+                    ctype = resp.headers.get("content-type", "")
+                    if resp.status_code >= 400:
+                        return SniffResult("error", current, resp.status_code, ctype, hop)
+                    head = b""
+                    async for chunk in resp.aiter_bytes():
+                        head += chunk
+                        if len(head) >= MAX_BYTES:
+                            break
+                        if classify_body(ctype, head) != "hls" and len(head) >= 1024:
+                            break  # not a playlist: a page or a feed is not read further
+                    kind = classify_body(ctype, head)
+                    if kind in ("hls", "dash"):
+                        await _check_playlist(current, head.decode("utf-8", "replace"), policy)
+                    return SniffResult(kind, current, resp.status_code, ctype, hop)
+            raise UrlRejected("too many redirects", reason="redirects")  # pragma: no cover
     finally:
         if own:
             await http.aclose()

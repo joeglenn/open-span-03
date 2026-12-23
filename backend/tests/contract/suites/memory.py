@@ -290,6 +290,34 @@ class MemoryRepositoryContract:
         assert await env.repo.referenced_frame_paths(paths) == {by_event.path, by_note.path}
         assert await env.repo.referenced_frame_paths([]) == set()
 
+    async def test_a_used_frame_with_an_odd_name_is_told_too(self, env: MemoryEnv) -> None:
+        """Whatever the path looks like: a frame that is not named here is deleted."""
+        _, run_id = await seed_stream(env.store)
+        usual = keyframe(run_id, 1000, T0)
+        odd = [
+            keyframe(run_id, t, T0).model_copy(update={"path": path})
+            for t, path in ((2000, f"{run_id}/2000.jpg"), (3000, "old layout/3.jpg"), (4000, "4"))
+        ]
+        frames = [usual, *odd]
+        async with env.store.unit_of_work() as u:
+            for f in frames:
+                await u.frames.put(f)
+                await u.events.put(
+                    Event(
+                        id=f"ev{f.t_media_ms}",
+                        run_id=run_id,
+                        ask_id=None,
+                        kind=EventKind.ALERT,
+                        start_ms=f.t_media_ms,
+                        frame_id=f.id,
+                    )
+                )
+            await u.commit()
+        paths = {f.path for f in frames}
+        assert await env.repo.referenced_frame_paths([*paths, "no/such.jpg"]) == paths
+        assert await env.repo.referenced_frame_paths([usual.path]) == {usual.path}
+        assert await env.repo.referenced_frame_paths([odd[0].path]) == {odd[0].path}
+
     async def test_runs_past_their_streams_retention(self, env: MemoryEnv) -> None:
         kept, old_run = await seed_stream(env.store, retention_days=1)
         forever, forever_run = await seed_stream(env.store, retention_days=None)

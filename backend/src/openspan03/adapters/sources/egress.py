@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Final
@@ -234,15 +235,16 @@ class EgressProxy:
         await self._relay_http(heads, first, (host, port), writer, up_reader, up_writer)
 
     async def _open(self, host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        """Check `host` once and connect to one of the addresses that passed."""
+        """Check `host` once and connect to one of the addresses that passed. They share the connect
+        timeout: it is as long as ffmpeg's own, so a dead address must leave time for the next one."""
         addresses = await self.policy.check_host(host, port)
         self.stats.connections += 1
         last: Exception | None = None
-        for address in addresses:
+        end = time.monotonic() + self._connect_timeout_s
+        for i, address in enumerate(addresses):
+            share = max(0.0, end - time.monotonic()) / (len(addresses) - i)
             try:
-                return await asyncio.wait_for(
-                    asyncio.open_connection(address.split("%", 1)[0], port), self._connect_timeout_s
-                )
+                return await asyncio.wait_for(asyncio.open_connection(address.split("%", 1)[0], port), share)
             except (OSError, TimeoutError) as exc:
                 last = exc
         raise _Refused(f"cannot connect to {host}:{port}: {type(last).__name__}")

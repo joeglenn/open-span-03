@@ -4,6 +4,8 @@ logic); the same paths run against real ffmpeg in tests/integration/test_link_so
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import AsyncIterator
 
 import httpx
@@ -197,3 +199,16 @@ async def test_a_big_body_is_not_read_beyond_the_cap() -> None:
     found = await sniff("https://cam.example/big", POLICY, client=client(transport))
     assert found.kind == "hls"
     assert len(calls) * 16392 <= MAX_BYTES + 2 * 16392
+
+
+async def test_a_server_that_sends_one_byte_at_a_time_meets_one_overall_limit() -> None:
+    async def drip() -> AsyncIterator[bytes]:
+        for _ in range(100):  # 5 s in all, each read well inside the limit
+            yield b"x"
+            await asyncio.sleep(0.05)
+
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=drip()))
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):  # an OSError: the link service takes it as unreachable
+        await sniff("https://cam.example/live", POLICY, timeout_s=0.3, client=client(transport))
+    assert time.monotonic() - started < 2.0
