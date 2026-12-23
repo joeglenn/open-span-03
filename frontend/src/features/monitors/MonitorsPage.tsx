@@ -207,6 +207,10 @@ export function MonitorsPage() {
   };
 
   const list = useMemo(() => (monitors.state === "ready" ? monitors.data : []), [monitors]);
+  // The list reports another value than at the click: that click is settled. Forgotten here, or it
+  // would show again when the camera comes back to the value it had then.
+  const settled = list.filter((m) => (pending[m.stream_id]?.was ?? shown(m)) !== shown(m)).map((m) => m.stream_id);
+  if (settled.length) setPending((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !settled.includes(id))));
   const addButton = (
     <Button writes
       onClick={() => {
@@ -271,7 +275,7 @@ export function MonitorsPage() {
               <MonitorRow
                 key={m.stream_id}
                 monitor={m}
-                enabled={pending[m.stream_id]?.was === shown(m) ? (pending[m.stream_id]?.on ?? switchOn(m)) : switchOn(m)}
+                enabled={pending[m.stream_id]?.on ?? switchOn(m)}
                 busy={busy === m.stream_id}
                 detail={detailOf(m.stream_id)}
                 usage={system.state === "ready" ? usageOf(system.data, m.stream_id) : undefined}

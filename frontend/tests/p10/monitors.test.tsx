@@ -77,3 +77,43 @@ describe("the camera form and a run started by hand", () => {
     expect(patches(calls, "/monitor")[0]).toMatchObject({ enabled: false });
   });
 });
+
+describe("the switch after a click", () => {
+  it("shows the list again once the click has settled, also when the camera comes back as it was", async () => {
+    let server = yard(true, "scheduled");
+    serve((method, url) => {
+      if (method === "PATCH") {
+        server = yard(false, "off");
+        return { status: 200, body: server };
+      }
+      return url.endsWith("/api/v1/monitors") ? { status: 200, body: [server] } : undefined;
+    });
+    renderApp("/monitors");
+    await wait(50);
+    fireEvent.click(screen.getByRole("switch"));
+    await wait(50);
+    expect(screen.getByRole("switch")).not.toBeChecked();
+    server = yard(true, "scheduled"); // switched on again from another tab
+    await wait(5_100);
+    expect(screen.getByRole("switch")).toBeChecked();
+  });
+
+  it("does not jump back while a poll overlaps the click, and returns when the request fails", async () => {
+    serve((method, url) => (method === "PATCH" ? { status: 500, body: {} } : url.endsWith("/api/v1/monitors") ? { status: 200, body: [yard(true, "scheduled")] } : undefined));
+    renderApp("/monitors");
+    await wait(50);
+    const answered = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") await new Promise((r) => setTimeout(r, 12_000));
+      return answered(url, init);
+    });
+    fireEvent.click(screen.getByRole("switch"));
+    for (let i = 0; i < 11; i++) {
+      await wait(1_000);
+      expect(screen.getByRole("switch")).not.toBeChecked();
+    }
+    await wait(2_000);
+    expect(screen.getByRole("switch")).toBeChecked();
+    vi.unstubAllGlobals();
+  });
+});
