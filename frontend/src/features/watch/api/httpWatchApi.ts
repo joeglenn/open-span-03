@@ -70,7 +70,9 @@ export function createHttpWatchApi(): WatchApi {
       (await call<{ to_ms: number }>("GET", `/runs/${enc(runId)}/decisions?from_ms=0&max_points=1`, { signal })).to_ms,
     getEvents: (runId, query, signal) => call("GET", `/runs/${enc(runId)}/events?${range(query)}`, { signal }),
     mediaUrl: (id) => `${BASE}/streams/${enc(id)}/media`,
-    frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs))}`,
+    // The server serves the frame of the nearest beat (200 ms, 5 fps): one URL per beat, so a
+    // playhead moving in 100 ms steps reuses the cached picture instead of asking again.
+    frameUrl: (runId, tMs) => `${BASE}/runs/${enc(runId)}/frame?t_ms=${Math.max(0, Math.round(tMs / 200) * 200)}`,
     connectRun: (runId, sinceMs, handlers: RunSocketHandlers) => {
       const origin = window.location.origin.replace(/^http/, "ws");
       const query = sinceMs === null ? "" : `?since_ms=${sinceMs}`;
