@@ -101,7 +101,7 @@ step_back() { dc stop api web >/dev/null 2>&1; dc run --rm --no-deps api alembic
 
 cleanup() {
   dc down --volumes --remove-orphans >/dev/null 2>&1 || true
-  for tag in "$SHA" "$NEW" "$B" "$C" "$D" local; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
+  for tag in "$SHA" "$NEW" "$B" "$C" "$D" local current; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
   rm -rf "$WORK/git"
 }
 trap cleanup EXIT
@@ -204,6 +204,15 @@ expect "what was saved after the upgrade is gone" test "$(probe rollback_probe_a
 expect "the files are back as well" bash -c "[ -f '$DATA/app/probe-before' ] && [ ! -e '$DATA/app/probe-after' ]"
 out="$(deploy --local "$OLD")" || { echo "$out"; bad "deploying the older release after the restore failed"; exit 1; }
 grep -q "no migrations to run: no backup taken" <<<"$out" && ok "redeploying the older release works and takes no backup" || bad "redeploy: expected 'no backup taken'"
+
+echo "deploy-test: 6d. the backup tool started through releases/current"
+# What a tool that takes the link's name for the release leaves behind: an image tagged `current`.
+docker tag "$(docker inspect -f '{{.Config.Image}}' "$(dc ps -q db)")" "$PREFIX-api:current"
+linked=(env -u OPENSPAN03_RELEASE "$BASE/releases/current/tools/openspan03-backup")
+arch="$("${linked[@]}" backup --env-file "$ENVF" --project "$PROJECT" --out "$WORK/linked" 2>/dev/null | tail -n 1)"
+rc=0; "${linked[@]}" restore --force "$arch" --env-file "$ENVF" --project "$PROJECT" >"$WORK/linked.log" 2>&1 || rc=$?
+[ "$rc" = 0 ] || tail -n 3 "$WORK/linked.log"
+expect "it restores with the release's image, not a stale one tagged current (exit $rc)" test "$rc $(api_image)" = "0 $PREFIX-api:$OLD"
 
 echo "deploy-test: 7. two bad releases in a row, each rolled back, then a third"
 for bad_sha in "$B" "$C"; do

@@ -41,7 +41,8 @@
 # file is a 404, an unknown file is never read). docs/operations.md has the details.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# -P: through releases/current the release is the directory the link points to, not "current"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TOOL_VERSION=1
 
 die() { echo "openspan03-backup: $1" >&2; exit "${2:-1}"; }
