@@ -304,3 +304,88 @@ async def test_alerts_follow_only_changes_that_stand(executors: Executors) -> No
     assert rejected
     assert [(a.to_state, a.start_ms, a.confirmed) for a in fired] == [("yes", standing_on[0], True)]
     assert all(m.event.confirmed is not False for m in bus_events)  # the rejection never reached it
+
+
+# --- a verdict that comes while no frame does ---------------------------------------------------
+
+
+async def cut_off(
+    executors: Executors, confirmer: FakeConfirmer, *, seconds: float = 2.4, **deps_kw: Any
+) -> tuple[StreamRuntime, InMemoryStore, Any, Any]:
+    """A camera whose cable is cut at `seconds`, right after the square came into view: no frame
+    comes any more, and no end."""
+    store, bus = InMemoryStore(), InMemoryEventBus()
+    stream, asks = stream_and_asks((ESCALATING,))
+    await seed(store, stream, asks)
+    run = new_run(stream, RunMode.LIVE)
+    beats = bus.subscribe(beat_topic(run.id), maxsize=1000)
+    events = bus.subscribe(EVENTS_TOPIC, maxsize=1000)
+    seen = scene_frames(seconds)
+    runtime = StreamRuntime(
+        stream_id=stream.id,
+        run=run,
+        asks=runtime_asks(asks),
+        source_factory=lambda s: ListSource(
+            [*seen, seen[-1]], live=True, interval_s=0.05, stall_at=len(seen), start_ms=s
+        ),
+        deps=make_deps(
+            deps_kw.pop("backend", TruthBackend()), executors=executors, store=store, bus=bus,
+            confirmer=confirmer, **deps_kw,
+        ),
+        config=replace(FAST_CONFIG, stall_s=60.0),
+    )  # fmt: skip
+    await runtime.start()
+    return runtime, store, beats, events
+
+
+async def until(predicate: Any, timeout_s: float = 5.0) -> None:
+    async with asyncio.timeout(timeout_s):
+        while not predicate():
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("verdict", [True, None, False])
+async def test_a_verdict_is_applied_without_waiting_for_the_next_frame(
+    executors: Executors, verdict: bool | None
+) -> None:
+    runtime, _, beats, events = await cut_off(executors, SlowConfirmer([verdict], delay_s=0.5))
+    await until(lambda: runtime._settled)
+    assert [m.event.confirmed for m in drain(events)] == ([] if verdict is False else [verdict])
+    told = [e for b in drain(beats) for e in b.events]
+    assert [(e.to, e.pending) for e in told] == [("on", True)]
+    # beats have strictly increasing times, so the update goes with the next one
+    assert [(e.to, e.pending, e.confirmed) for e in runtime._settled] == [("on", False, verdict)]
+    assert not runtime.stats.restarts
+    await runtime.stop()
+    assert drain(events) == []  # the stop has nothing left to say
+
+
+async def test_a_verdict_is_applied_while_the_fast_model_is_down(executors: Executors) -> None:
+    ready = True
+    runtime, _, _, events = await cut_off(
+        executors, SlowConfirmer([], delay_s=0.4), seconds=5, fast_ready=lambda: ready
+    )
+    await until(lambda: runtime._escalations)
+    ready = False  # the beats after the change wait for the model
+    await until(lambda: events._queue)
+    assert runtime.state is Lifecycle.PAUSED
+    assert [m.event.confirmed for m in drain(events)] == [True]
+    await runtime.stop()
+
+
+async def test_a_stop_while_a_verdict_is_applied_loses_no_event(executors: Executors) -> None:
+    runtime, store, _, events = await cut_off(executors, SlowConfirmer([], delay_s=0.4))
+    applying = asyncio.Event()
+    keep = runtime._keep_frame
+
+    async def slow(*args: Any) -> str:
+        applying.set()
+        await asyncio.sleep(0.1)
+        return await keep(*args)
+
+    runtime._keep_frame = slow  # type: ignore[method-assign, assignment]
+    await asyncio.wait_for(applying.wait(), 5)
+    await runtime.stop()
+    assert [(m.event.to_state, m.event.confirmed) for m in drain(events)] == [("on", True)]
+    _, kept = await stored(store, runtime.run_id)
+    assert [(e.to_state, e.confirmed, e.end_ms) for e in kept] == [("on", True, None)]

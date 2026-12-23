@@ -610,6 +610,7 @@ class StreamRuntime:
         self._source_starts = 0
         self._pending_asks: tuple[list[RuntimeAsk], dict[str, AskPriming]] | None = None
         self._escalations: list[_Escalation] = []  # live: oldest first
+        self._settled: list[BeatEvent] = []  # verdicts applied, for the next beat's message
         self._confirm_slot = asyncio.Semaphore(1)  # one deep-model check at a time per stream
         self._stopping = False
         self._localizer = (
@@ -1236,7 +1237,7 @@ class StreamRuntime:
 
     async def _beat_stage(self) -> None:
         while True:
-            item = self._held if self._held is not None else await self._ready_q.get()
+            item = self._held if self._held is not None else await self._next_ready()
             self._held = None
             if isinstance(item, _End):
                 return
@@ -1245,6 +1246,20 @@ class StreamRuntime:
                 self._final = isinstance(self._held, _End)
             await self._beat(item)
             self._stage_progress("beat")
+
+    async def _next_ready(self) -> _Prepared | _End:
+        """The next frame; a verdict of the deep model that comes first is applied at once."""
+        if not self._escalations:
+            return await self._ready_q.get()
+        getter = asyncio.create_task(self._ready_q.get())
+        try:
+            while self._escalations and not getter.done():
+                await asyncio.wait({getter, self._escalations[0].task}, return_when=asyncio.FIRST_COMPLETED)
+                if not getter.done():
+                    await self._settle_escalations(self.stats.last_t_media_ms)
+            return await getter
+        finally:
+            getter.cancel()
 
     def _stage_progress(self, name: str) -> None:
         """A stage handled work again: its restart note goes once the restarted stage has run
@@ -1291,7 +1306,7 @@ class StreamRuntime:
         beat = beat_of(t_ms)
         started = self._deps.clock.monotonic()
         self._apply_pending_asks(t_ms)
-        settled = await self._settle_escalations(t_ms)
+        await self._settle_escalations(t_ms)
         self._remember(frame)
         due = [a for a in self._due(beat) if not self._waiting(self._asks[a], t_ms)]
         self._last_beat = beat
@@ -1334,7 +1349,8 @@ class StreamRuntime:
         if self._localizer is not None:
             self._localizer.note_beat(t_ms)  # the allowed age of a result follows the beat gap
         decisions, beat_events = await self._aggregate(item, plan.evaluate, plan.carry, answers, latency)
-        beat_events = [*settled, *beat_events]
+        beat_events = [*self._settled, *beat_events]
+        self._settled = []
         self._localize(item, change.changed)
         self._publish_beat(t_ms, beat_events)
         if self._writer is not None:
@@ -1789,6 +1805,7 @@ class StreamRuntime:
         self._paused = "fast endpoint down: waiting for it to come back"
         self._refresh_state()
         while not self._deps.fast_ready():
+            await self._settle_escalations(self.stats.last_t_media_ms)
             await self._deps.sleep(self.config.pause_poll_s)
         self._paused = None
         self._refresh_state()
@@ -1949,16 +1966,18 @@ class StreamRuntime:
         ):
             self._deep_trouble = None
 
-    async def _settle_escalations(self, t_ms: int) -> list[BeatEvent]:
-        """Apply the verdicts that arrived, oldest first; updates for this beat's message."""
-        updates: list[BeatEvent] = []
+    async def _settle_escalations(self, t_ms: int) -> None:
+        """Apply the verdicts that arrived, oldest first."""
         while self._escalations and self._escalations[0].task.done():
             esc = self._escalations.pop(0)
             verdict = None if esc.task.cancelled() or esc.task.exception() else esc.task.result()
-            update = await self._apply_verdict(esc, verdict, t_ms)
+            try:
+                update = await self._apply_verdict(esc, verdict, t_ms)
+            except asyncio.CancelledError:
+                self._escalations.insert(0, esc)  # a stop: `_end_escalations` applies it
+                raise
             if update is not None:
-                updates.append(update)
-        return updates
+                self._settled.append(update)
 
     async def _apply_verdict(self, esc: _Escalation, verdict: bool | None, t_ms: int) -> BeatEvent | None:
         ask = self._asks.get(esc.ask_id)
