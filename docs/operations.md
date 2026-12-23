@@ -112,26 +112,11 @@ after it, roll back as below. Take a full backup first (`tools/openspan03-backup
 
 ### Rolling back
 
-Code only (the schema stays migrated, which works while migrations are additive):
-
-```sh
-cd <remote dir>/releases/<old sha>
-OPENSPAN03_ENV_FILE=<env file> OPENSPAN03_RELEASE=<old sha> \
-  docker compose -f deploy/compose.yaml -p openspan03 --env-file <env file> up -d --wait
-ln -sfn <old sha> ../current
-```
-
-With the database: stop `api` and `web`, restore the dump taken before the bad deploy,
-then start the old release as above:
-
-```sh
-docker compose ... stop api web
-docker compose ... exec -T db pg_restore -U openspan03 -d openspan03 --clean --if-exists < <dump>
-```
-
-`tools/deploy` prints both with the paths filled in. To go back to a full archive
-(database and files, for example after a migration that cannot be run backwards) see
-[upgrade.md](upgrade.md).
+`tools/deploy` prints the commands for the deploy it just made, with the paths filled in. There are
+two cases, both in [upgrade.md](upgrade.md#roll-back): when no migration ran, start the previous
+release's images again; when one ran, restore the archive taken before it with
+`tools/openspan03-backup restore`. An older release refuses to start on a database that a newer one
+has migrated, so switching the code alone does not work there.
 
 ### Day to day
 

@@ -195,5 +195,5 @@ memory and history are untouched.
 the addresses under Settings > Models.
 
 *Only the database is damaged* (the data dir is fine): `restore <archive> --force` also
-rewrites the files; to keep the newer files, restore the `db.dump` of a `tools/deploy`
-backup with `pg_restore` as under [Rolling back](operations.md#rolling-back) instead.
+puts the files back as they were in the archive. Files newer than the archive have no row in its
+database, so the app would not show them; copy `<data dir>/app` first if you want to keep them.
