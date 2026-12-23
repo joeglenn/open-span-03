@@ -1,8 +1,9 @@
 import { CircleStop, CloudOff, Gauge, History, Info, PauseCircle, Play, Radio, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { inferenceSummary } from "@/app/inference";
+import { useOnline } from "@/app/useOnline";
 import { onlyHighDetailTrouble } from "@/features/detail/highDetail";
 import type { SettingsItem } from "@/features/detail/highDetail";
 import { StreamSettings, type StreamSettingsHandle } from "./StreamSettings";
@@ -57,19 +58,6 @@ const ANALYSIS_FRAME_MS = 200;
 const PAGE_CHROME_PX = 230;
 /** The ribbon's own header and padding, on top of its tracks. */
 const RIBBON_CHROME_PX = 64;
-
-function subscribeOnline(notify: () => void) {
-  window.addEventListener("online", notify);
-  window.addEventListener("offline", notify);
-  return () => {
-    window.removeEventListener("online", notify);
-    window.removeEventListener("offline", notify);
-  };
-}
-
-function useOnline(): boolean {
-  return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
-}
 
 export function StageBanner({
   tone,
