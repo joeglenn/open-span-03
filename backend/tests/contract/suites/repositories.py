@@ -430,10 +430,8 @@ class RepositoryContract:
             await u.events.put(pending)  # the run's first write: not acknowledged yet
             await u.commit()
         async with uow() as u:
-            event = await u.events.get("ev-ack")
-            assert event is not None
-            assert event.acknowledged is False
-            await u.events.update(event.model_copy(update={"acknowledged": True}))  # the ack route
+            acknowledged = await u.events.acknowledge("ev-ack")  # the ack route
+            assert acknowledged == pending.model_copy(update={"acknowledged": True})
             await u.commit()
         later = [
             pending.model_copy(update={"confirmed": True}),  # pending -> confirmed
@@ -450,13 +448,6 @@ class RepositoryContract:
                 assert stored is not None
                 assert stored.acknowledged is True, write
                 assert (stored.confirmed, stored.end_ms) == (write.confirmed, write.end_ms)
-        async with uow() as u:  # update() keeps it too: acknowledging cannot be undone by a stale copy
-            await u.events.update(pending.model_copy(update={"end_ms": 1000}))
-            await u.commit()
-        async with uow() as u:
-            stored = await u.events.get("ev-ack")
-            assert stored is not None
-            assert (stored.acknowledged, stored.end_ms) == (True, 1000)
 
     async def test_feed_keyset_is_stable_with_ties(self, uow: Callable[[], UnitOfWork]) -> None:
         """Events tied on `at` (same run start, same media time, in several runs and streams)
@@ -543,13 +534,13 @@ class RepositoryContract:
             assert await u.events.list_for_run(r.id, ask_id=a.id) == [e1]
             assert await u.events.list_for_run(r.id, start_ms=200, end_ms=1000) == [e1]
             acked = e1.model_copy(update={"acknowledged": True, "confirmed": True, "end_ms": 900})
-            await u.events.update(acked)
+            await u.events.put(acked)
             await u.commit()
         async with uow() as u:
             assert await u.events.get(e1.id) == acked
             assert await u.events.get("missing") is None
             with pytest.raises(NotFound):
-                await u.events.update(acked.model_copy(update={"id": "missing"}))
+                await u.events.acknowledge("missing")
             with pytest.raises(Conflict):
                 await u.events.add(e2)
 

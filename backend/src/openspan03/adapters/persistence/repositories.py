@@ -570,13 +570,13 @@ class SqlEvents(_Repo):
         )
         return [Event.model_validate(r) for r in await self._rows(q)]
 
-    async def update(self, event: Event) -> None:
-        row = _dump(event)
-        row["acknowledged"] = or_(
-            t.events.c.acknowledged, literal(event.acknowledged)
-        )  # never un-acknowledged
-        stmt = update(t.events).where(t.events.c.id == event.id).values(row)
-        await self._write_one(stmt, f"event {event.id}")
+    async def acknowledge(self, event_id: str) -> Event:
+        # The one column: the run's writer may store the end or the confirmation at the same moment.
+        stmt = update(t.events).where(t.events.c.id == event_id).values(acknowledged=True)
+        row = (await self._conn.execute(stmt.returning(t.events))).one_or_none()
+        if row is None:
+            raise NotFound(f"event {event_id}")
+        return Event.model_validate(dict(row._mapping))
 
     @staticmethod
     def feed_query(

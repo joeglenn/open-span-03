@@ -500,8 +500,13 @@ class _Events:
             rows = [e for e in rows if (e.start_ms, e.id) > after]
         return rows[:limit]
 
-    async def update(self, event: Event) -> None:
-        self._tx.replace("events", event.id, self._keeping_ack(event))
+    async def acknowledge(self, event_id: str) -> Event:
+        event = await self.get(event_id)
+        if event is None:
+            raise NotFound(f"event {event_id}")
+        event = event.model_copy(update={"acknowledged": True})
+        self._tx.put("events", event_id, event)
+        return event
 
     async def feed(
         self,

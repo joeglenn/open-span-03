@@ -183,7 +183,9 @@ class EventRepository(Protocol):
         """Like list_for_run, after the (start_ms, id) of the previous page's last event."""
         ...
 
-    async def update(self, event: Event) -> None: ...
+    async def acknowledge(self, event_id: str) -> Event:
+        """Mark the event as seen, change nothing else, and return it as stored."""
+        ...
 
     async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
         """In one query: per (run, ask) the newest `state_change` event the deep model did not
