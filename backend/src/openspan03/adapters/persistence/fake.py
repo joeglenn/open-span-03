@@ -662,7 +662,7 @@ class _Users:
             raise Conflict("users: there is already an admin")  # uq_users_single_admin
         self._tx.insert("users", user.id, user)
 
-    async def get(self, user_id: str) -> User | None:
+    async def get(self, user_id: str, *, for_update: bool = False) -> User | None:
         result: User | None = self._tx.get("users", user_id)
         return result
 

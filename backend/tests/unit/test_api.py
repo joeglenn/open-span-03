@@ -630,6 +630,89 @@ def test_password_rehashed_when_parameters_change(tmp_path: Path, make_store: Ca
     assert "t=2" in user.password_hash
 
 
+NEW_PASSWORD = "another horse battery"
+
+
+def _between(
+    env: Env, monkeypatch: pytest.MonkeyPatch, step: str, other: Callable[[AuthService], Awaitable[object]]
+) -> AuthService:
+    """Run `other` once, right after the first `step` ("_verify" or "_hash") of the next sign-in or
+    password change; every stored hash needs a rehash, so a sign-in passes both steps."""
+    auth: AuthService = env.client.app.state.auth  # type: ignore[attr-defined]  # the FastAPI app
+    monkeypatch.setattr(auth, "_hasher", PasswordHasher(time_cost=2, memory_cost=16, parallelism=1))
+    original = getattr(auth, step)
+    done = False
+
+    async def wrapped(*args: str) -> object:
+        nonlocal done
+        result = await original(*args)
+        if not done:
+            done = True
+            await other(auth)
+        return result
+
+    monkeypatch.setattr(auth, step, wrapped)
+    return auth
+
+
+def _change_password(env: Env) -> Callable[[AuthService], Awaitable[None]]:
+    cookie = env.client.cookies[SESSION_COOKIE]
+
+    async def change(auth: AuthService) -> None:
+        admin = await auth.authenticate_session(cookie)
+        assert admin is not None
+        await auth.change_password(admin, PASSWORD, NEW_PASSWORD, None)
+
+    return change
+
+
+@pytest.mark.parametrize("step", ["_verify", "_hash"])
+def test_a_login_with_the_old_password_loses_to_a_password_change(
+    env: Env, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    env.do_setup()
+    _between(env, monkeypatch, step, _change_password(env))
+    other = TestClient(env.client.app)
+    other.portal = env.client.portal  # the app's own loop
+    assert_problem(
+        other.post("/api/v1/auth/login", json={"password": PASSWORD}), 401, "auth.invalid_credentials"
+    )
+    assert SESSION_COOKIE not in other.cookies
+    assert env.audit_actions()[-2:] == ["auth.password_changed", "auth.login_failed"]
+    # the rehash of the old password did not undo the change
+    assert other.post("/api/v1/auth/login", json={"password": NEW_PASSWORD}).status_code == 200
+    assert env.client.get("/api/v1/auth/me").status_code == 200  # the session that changed it stays
+
+
+def test_a_login_survives_another_login_that_rehashes_the_same_password(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.do_setup()
+    _between(env, monkeypatch, "_hash", lambda auth: auth.login("admin", PASSWORD, "203.0.113.9"))
+    assert env.client.post("/api/v1/auth/login", json={"password": PASSWORD}).status_code == 200
+    assert env.audit_actions()[-2:] == ["auth.login", "auth.login"]
+
+
+def test_a_password_change_survives_a_login_that_rehashes_the_same_password(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.do_setup()
+    _between(env, monkeypatch, "_verify", lambda auth: auth.login("admin", PASSWORD, "203.0.113.9"))
+    body = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
+    assert env.client.post("/api/v1/auth/password", json=body).status_code == 204
+    assert env.client.post("/api/v1/auth/login", json={"password": NEW_PASSWORD}).status_code == 200
+
+
+def test_of_two_password_changes_at_once_the_second_is_refused(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.do_setup()
+    _between(env, monkeypatch, "_verify", _change_password(env))
+    body = {"current_password": PASSWORD, "new_password": "a third horse battery"}
+    assert_problem(env.client.post("/api/v1/auth/password", json=body), 401, "auth.invalid_credentials")
+    assert env.client.post("/api/v1/auth/login", json={"password": NEW_PASSWORD}).status_code == 200
+
+
 # -- tokens ----------------------------------------------------------------------------
 
 

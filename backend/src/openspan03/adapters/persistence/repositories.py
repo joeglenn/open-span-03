@@ -762,8 +762,11 @@ class SqlUsers(_Repo):
     async def add(self, user: User) -> None:
         await self._write(insert(t.users).values(_dump(user)), what=f"user {user.username}")
 
-    async def get(self, user_id: str) -> User | None:
-        row = await self._row(select(t.users).where(t.users.c.id == user_id))
+    async def get(self, user_id: str, *, for_update: bool = False) -> User | None:
+        query = select(t.users).where(t.users.c.id == user_id)
+        if for_update:  # key_share: rows that refer to the user (a new token) need not wait
+            query = query.with_for_update(key_share=True)
+        row = await self._row(query)
         return None if row is None else User.model_validate(row)
 
     async def get_by_username(self, username: str) -> User | None:
