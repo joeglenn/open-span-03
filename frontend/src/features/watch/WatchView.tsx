@@ -283,18 +283,18 @@ function WatchLoaded({
 
   const updateAsk = useCallback(
     async (ask: Ask, patch: Partial<Ask>) => {
-      const before = asks;
       setAsks((list) => list.map((a) => (a.id === ask.id ? { ...a, ...patch } : a)));
       try {
         const saved = await api.updateAsk(stream.id, ask.id, patch);
         setAsks((list) => list.map((a) => (a.id === saved.id ? saved : a)));
         setMutationError(null);
       } catch (err) {
-        setAsks(before);
+        // Undo this change only: other asks may have changed meanwhile.
+        setAsks((list) => list.map((a) => (a.id === ask.id ? ask : a)));
         setMutationError(problemLine(err));
       }
     },
-    [api, asks, stream.id],
+    [api, stream.id],
   );
 
   const toggleAsk = useCallback(
@@ -350,14 +350,18 @@ function WatchLoaded({
     setAsks((list) => list.map((a) => (a.id === saved.id ? saved : a)));
   };
 
+  // A failed delete or archive puts back only its own ask (the list is in position order).
+  const putBack = (ask: Ask) => {
+    setAsks((list) => (list.some((a) => a.id === ask.id) ? list : [...list, ask].sort((a, b) => a.position - b.position)));
+  };
+
   const deleteAsk = async (ask: Ask) => {
-    const before = asks;
     setAsks((list) => list.filter((a) => a.id !== ask.id));
     try {
       await api.deleteAsk(stream.id, ask.id);
       store.forget(ask.id);
     } catch (err) {
-      setAsks(before);
+      putBack(ask);
       setMutationError(problemLine(err));
     }
   };
@@ -365,13 +369,12 @@ function WatchLoaded({
   const [archiveTick, setArchiveTick] = useState(0);
   // Soft remove: the ask stops and disappears from the list, its readings and events stay.
   const archiveAsk = async (ask: Ask) => {
-    const before = asks;
     setAsks((list) => list.filter((a) => a.id !== ask.id));
     try {
       await api.updateAsk(stream.id, ask.id, { archived: true });
       setArchiveTick((n) => n + 1);
     } catch (err) {
-      setAsks(before);
+      putBack(ask);
       setMutationError(problemLine(err));
     }
   };
@@ -394,7 +397,6 @@ function WatchLoaded({
     const next = [...asks];
     next[i] = { ...other, position: ask.position };
     next[i + by] = { ...ask, position: other.position };
-    const before = asks;
     setAsks(next);
     try {
       await Promise.all([
@@ -402,8 +404,14 @@ function WatchLoaded({
         api.updateAsk(stream.id, other.id, { position: ask.position }),
       ]);
     } catch (err) {
-      setAsks(before);
       setMutationError(problemLine(err));
+      // One of the two may have been saved: the server's order, not a guess.
+      api.listAsks(stream.id).then(
+        (list) => {
+          setAsks([...list].sort((a, b) => a.position - b.position));
+        },
+        () => undefined,
+      );
     }
   };
 
