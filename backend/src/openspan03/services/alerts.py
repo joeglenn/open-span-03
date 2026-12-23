@@ -622,8 +622,20 @@ class AlertService:
         if isinstance(message, _Restore):
             await self._restore(message, held_s=held_s)
         else:
-            self.forget_run(message.run_id)
+            await self._run_over(message, delayed=held_s > 0)
         return None
+
+    async def _run_over(self, status: StreamStatus, *, delayed: bool) -> None:
+        """An incident still on that lasted long enough in media time alerts now: a file is analysed
+        faster than its timer runs."""
+        end_ms = int(status.stats.get("last_t_media_ms", -1))
+        for key, tracker in list(self._trackers.items()):
+            info, start_ms = self._info.get(key), tracker.incident_start_ms
+            if key[0] != status.run_id or info is None or start_ms is None:
+                continue
+            if end_ms - start_ms >= tracker.min_ms and tracker.due():
+                await self._fire(status.stream_id, key, tracker, info, delayed=delayed)
+        self.forget_run(status.run_id)
 
     async def _apply(self, message: RunEvent, *, held_s: float) -> Event | None:
         event = message.event

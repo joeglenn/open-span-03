@@ -29,6 +29,7 @@ from openspan03.services.stream_runtime import (
     STATUS_TOPIC,
     Lifecycle,
     RunEvent,
+    StreamRuntime,
     StreamStatus,
 )
 from tests.runtime_support import (
@@ -36,6 +37,9 @@ from tests.runtime_support import (
     RED,
     ListSource,
     TruthBackend,
+    make_deps,
+    new_run,
+    runtime_asks,
     scene_frames,
     seed,
     stream_and_asks,
@@ -413,12 +417,59 @@ async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     await app.alerts.stop()
 
 
+# --- the run ends while the state is on ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(("head_ms", "alerts"), [(5800, [1000]), (2800, [])])
+async def test_a_file_that_ends_while_the_state_is_on_alerts_if_it_lasted(
+    head_ms: int, alerts: list[int]
+) -> None:
+    store = await ruled(min_s=2)
+    app = App(store)
+    await app.alerts.start()
+    app.bus.publish(STATUS_TOPIC, status(Lifecycle.STARTING, mode=RunMode.BATCH))
+    # The end comes right behind the change, as in a file analysed faster than real time.
+    app.bus.publish(EVENTS_TOPIC, change("on", 1000, "off"))
+    app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, head_ms, "end of media", RunMode.BATCH))
+    await app.idle()
+    assert await starts(store) == alerts
+    assert not app.alerts._timers
+    assert not app.alerts._trackers
+    await app.alerts.stop()
+
+
+async def test_a_clip_that_ends_with_the_state_on_alerts() -> None:
+    store, bus, clock = InMemoryStore(), InMemoryEventBus(), SystemClock()
+    spec = RED.model_copy(update={"alert": Alert(on="yes", min_duration_s=2)})
+    stream, asks = stream_and_asks((spec,))
+    await seed(store, stream, asks)
+    pools = Executors.create(image_threads=2, io_threads=1)
+    alerts = AlertService(bus=bus, store=store, clock=clock)
+    await alerts.start()
+    try:
+        run = new_run(stream)
+        runtime = StreamRuntime(
+            stream_id=stream.id, run=run, asks=runtime_asks(asks),
+            source_factory=lambda s: ListSource(scene_frames(5.8), start_ms=s),  # red from 2 s to the end
+            deps=make_deps(TruthBackend(), executors=pools, store=store, bus=bus), config=FAST_CONFIG,
+        )  # fmt: skip
+        await runtime.start()
+        await runtime.wait()
+        await alerts.stop()
+        async with store.unit_of_work() as uow:
+            events = await uow.events.list_for_run(run.id)
+        assert [e.start_ms for e in events if e.kind is EventKind.ALERT] == [2000]
+    finally:
+        await alerts.stop()
+        pools.shutdown()
+
+
 # --- the whole engine: a camera run, a deploy in the middle ------------------------------------
 
 
 @pytest.mark.parametrize("case", ["still on", "flickers"])
 async def test_a_deploy_in_the_middle_of_an_incident(case: str) -> None:
-    rule = Alert(on="yes", min_duration_s=1 if case == "still on" else 0, cooldown_s=600)
+    rule = Alert(on="yes", min_duration_s=3 if case == "still on" else 0, cooldown_s=600)
     store = InMemoryStore()
     stream, asks = stream_and_asks((RED.model_copy(update={"alert": rule}),), kind=StreamKind.RTSP)
     await seed(store, stream, asks)

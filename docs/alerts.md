@@ -33,7 +33,8 @@ per run:
 - **When it fires.** The alert fires once per incident, when the incident is `min_duration_s`
   old and the state is `on`.
   - Live streams: a timer.
-  - Files analysed faster than real time: the media time of the next state change.
+  - Files analysed faster than real time: the media time of the next state change, or of the last
+    frame when the file ends with the state on.
   - Time spent off within the cooldown counts towards the duration, so a door that
     flickers open-closed-open for a minute still alerts.
 - **The alert record.** An `events` row of kind `alert`. Its id comes from run, ask and
