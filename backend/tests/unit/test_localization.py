@@ -561,3 +561,24 @@ async def test_a_scene_whose_call_failed_is_located_when_perception_is_back(exec
     assert loc.stats.detect_calls == 3
     assert loc.problem is None
     await loc.close()
+
+
+async def test_the_heatmap_note_does_not_come_and_go_while_heatmaps_fail(executors: Executors) -> None:
+    clock = FakeClock()
+    client = NoHeat(scene=moving)
+    loc = make(executors, client, clock=clock)
+    problems: list[str | None] = []
+
+    async def run(beats: range, target: LocTarget) -> None:
+        for i in beats:  # five frames a second of a moving scene
+            clock.advance(0.2)
+            job = LocJob(t_ms=i * 200, jpeg=frame(i * 10), changed=True, targets=(target,))
+            await process(loc, job)
+            if not problems or loc.problem != problems[-1]:
+                problems.append(loc.problem)
+
+    await run(range(400), TARGET)  # 80 s: the capabilities are read again every 30 s
+    assert problems == ["heatmaps unavailable: the model could not be loaded"]
+    await run(range(400, 402), LocTarget(ask_id="a1", target="a deer", heatmap=False))
+    assert loc.problem is None  # nobody wants one any more
+    await loc.close()

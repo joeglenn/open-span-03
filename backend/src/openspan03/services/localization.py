@@ -520,9 +520,10 @@ class Localizer:
                 for state in self._asks.values():
                     state.tracker.config = cfg
         why = health.detector_problem or "not configured"
-        self.problem = (
-            None if self._has_detector else f"perception has no detector ({why}): heatmap boxes only"
-        )
+        if not self._has_detector:
+            self.problem = f"perception has no detector ({why}): heatmap boxes only"
+        elif not self._heatmaps_fail():  # that one ends with a heatmap, not with a health answer
+            self.problem = None
         wanted = [n for n in (self.config.count_detector, self.config.box_detector) if n is not None]
         missing = [n for n in dict.fromkeys(wanted) if not health.offers(n)]
         if missing:
@@ -605,6 +606,8 @@ class Localizer:
             states[t.ask_id].missed = t in wanted and t.ask_id not in heats
         if self._has_detector and self.problem and self.problem.startswith("perception unavailable"):
             self.problem = None
+        if self._heatmaps_fail() and not any(t.heatmap for t in targets):
+            self.problem = None  # nobody wants one now
         await self._apply(job, targets, states, dets, heats)
         self._offer_counts(job, targets, states)
 
@@ -715,6 +718,9 @@ class Localizer:
             if st.loc is not None and st.loc.source == "detector" and st.loc.t_ms is not None:
                 st.loc = st.loc.model_copy(update={"count": self._shown_count(st, st.loc.t_ms)})
 
+    def _heatmaps_fail(self) -> bool:
+        return self.problem is not None and self.problem.startswith("heatmaps unavailable")
+
     async def _heatmaps(
         self, client: LocalizationClient, job: LocJob, targets: Sequence[LocTarget]
     ) -> dict[str, TargetHeatmap]:
@@ -736,7 +742,7 @@ class Localizer:
             self.problem = f"heatmaps unavailable: {exc}"
             _log.info("run %s: heatmaps paused for %.0f s: %s", self.run_id, self.config.retry_after_s, exc)
             return {}
-        if self.problem and self.problem.startswith("heatmaps unavailable"):
+        if self._heatmaps_fail():
             self.problem = None
         return {r.id: r for r in batch.results}
 
