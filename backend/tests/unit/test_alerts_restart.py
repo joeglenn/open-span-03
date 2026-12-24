@@ -486,6 +486,30 @@ async def test_a_rule_that_applies_before_the_run_is_stored_alerts() -> None:
     await app.alerts.stop()
 
 
+async def test_an_ask_disabled_while_its_rule_is_read_does_not_alert() -> None:
+    store = await ruled(min_s=600)
+    app = App(store)
+    read_back, go = app.alerts._read_back, asyncio.Event()
+
+    async def slow(*args: Any, **kw: Any) -> Any:
+        found = await read_back(*args, **kw)
+        await go.wait()
+        return found
+
+    app.alerts._read_back = slow  # type: ignore[method-assign]
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    await edit(app, enabled=False)
+    go.set()
+    await app.idle()
+    app.waits.over.set()
+    await app.idle()
+    assert await starts(store) == []
+    await edit(app, enabled=True)
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
 async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     store = await ruled(min_s=600)
     app = App(store)

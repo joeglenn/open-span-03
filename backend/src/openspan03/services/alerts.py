@@ -246,6 +246,7 @@ class AlertService:
         self._info: dict[tuple[str, str], _AskInfo | None] = {}
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
         self._last: dict[tuple[str, str], Event] = {}  # each ask's newest change: maybe not stored yet
+        self._edits = 0  # calls of follow_asks
         self._subs: list[Subscription] = []
         self._tasks: list[asyncio.Task[None]] = []
         self._runs: dict[str, str] = {}  # stream id -> its run that is going on
@@ -460,6 +461,7 @@ class AlertService:
     def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
         """The run's asks changed (StreamManager.on_asks). An ask deleted or disabled is forgotten; one
         whose rule still waits for the same answer keeps its incident; any other is read again."""
+        self._edits += 1
         now = {a.id: a for a in asks}
         for key, info in list(self._info.items()):
             if key[0] != run_id:
@@ -505,7 +507,9 @@ class AlertService:
         """Read the ask's rule and, from the state changes stored before `until`, its incident; one
         that is on and has not alerted gets its timer. `now_ms`: the media time the run is at."""
         info, tracker = None, None
-        if self._store is not None:
+        edits = -1
+        while self._store is not None and edits != self._edits:  # edited meanwhile: read it again
+            edits, tracker = self._edits, None
             async with self._store.unit_of_work() as uow:
                 info = await self._ask_info(uow, stream_id, key[1])
                 if info is not None:
