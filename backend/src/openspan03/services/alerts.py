@@ -184,8 +184,8 @@ class _Inbox(asyncio.Queue[_Message]):
 
 
 @dataclass(frozen=True, slots=True)
-class _HeldEvent:
-    message: _Message
+class _HeldEvent[M: _Message]:
+    message: M
     since: float  # clock.monotonic() when it arrived
 
 
@@ -247,6 +247,10 @@ class AlertService:
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
         self._last: dict[tuple[str, str], Event] = {}  # each ask's newest change: maybe not stored yet
         self._edits = 0  # calls of follow_asks
+        self._asks: dict[str, set[str]] = {}  # run id -> its asks, as follow_asks last named them
+        self._parked: list[
+            _HeldEvent[RunEvent]
+        ] = []  # changes of an ask not among them: a delete can still fail
         self._subs: list[Subscription] = []
         self._tasks: list[asyncio.Task[None]] = []
         self._runs: dict[str, str] = {}  # stream id -> its run that is going on
@@ -257,7 +261,7 @@ class AlertService:
         # While the database cannot be reached, state changes and decided alerts wait here, in
         # order, in memory (a process that dies loses them). Beyond the cap the newest are dropped
         # and counted in `lost_events` / `lost_alerts` (per stream in `lost_by_stream`).
-        self._held_events: deque[_HeldEvent] = deque()
+        self._held_events: deque[_HeldEvent[Any]] = deque()
         self._held_alerts: deque[_HeldAlert] = deque()
         self._held_events_cap = held_events_cap
         self._held_alerts_cap = held_alerts_cap
@@ -457,12 +461,26 @@ class AlertService:
         for key in [k for k in {*self._info, *self._last} if k[0] == run_id]:
             self._forget(key)
             self._last.pop(key, None)
+        self._asks.pop(run_id, None)
+        self._parked = [h for h in self._parked if h.message.event.run_id != run_id]
+
+    def _gone(self, key: tuple[str, str]) -> bool:
+        run_id, ask_id = key
+        return ask_id not in self._asks.get(run_id, {ask_id})
 
     def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
         """The run's asks changed (StreamManager.on_asks). An ask deleted or disabled is forgotten; one
-        whose rule still waits for the same answer keeps its incident; any other is read again."""
+        whose rule still waits for the same answer keeps its incident; any other is read again. An ask
+        missing here is not looked up either: its delete may be going on and hold its row."""
         self._edits += 1
         now = {a.id: a for a in asks}
+        self._asks[run_id] = set(now)
+        parked = [h for h in self._parked if h.message.event.run_id == run_id]
+        self._parked = [h for h in self._parked if h.message.event.run_id != run_id]
+        for held in parked:
+            if held.message.event.ask_id in now:  # it was not deleted after all
+                self._held_events.append(held)
+                self._ensure_drain()
         for key, info in list(self._info.items()):
             if key[0] != run_id:
                 continue
@@ -514,6 +532,8 @@ class AlertService:
                 info = await self._ask_info(uow, stream_id, key[1])
                 if info is not None:
                     tracker = await self._read_back(uow, stream_id, key, info, now_ms=now_ms, until=until)
+        if self._gone(key):
+            return
         self._info[key] = info
         if info is None or tracker is None:
             return
@@ -664,6 +684,9 @@ class AlertService:
         key = (event.run_id, event.ask_id)
         if key not in self._info:
             await self._load(message.stream_id, key, event.start_ms, held_s=held_s, until=event)
+        if self._gone(key):
+            self._parked.append(_HeldEvent(message, self._clock.monotonic() - held_s))
+            return None
         self._last[key] = event
         info = self._info[key]
         if info is None or info.rule is None:

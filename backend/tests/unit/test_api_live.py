@@ -27,12 +27,14 @@ from starlette.testclient import WebSocketTestSession
 from starlette.types import Message
 from starlette.websockets import WebSocketDisconnect
 
+from openspan03.adapters.persistence import fake
 from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.sources.url_policy import UrlRejected
 from openspan03.api.app import EngineOverrides, create_app
 from openspan03.clock import SystemClock
 from openspan03.config import Settings
 from openspan03.domain.models import Event, EventKind, OutboxItem, Run, RunMode, Stream, StreamKind, new_id
+from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.inference import DecisionRequest, DecisionResult
 from openspan03.ports.notify import DeliveryResult
 from openspan03.ports.repositories import UnitOfWork
@@ -787,3 +789,28 @@ def test_a_wording_edit_does_not_start_a_run_that_ended(live: Api) -> None:
     assert live.client.patch(url, json={"question": "Is the garden gate open?"}).status_code == 200
     assert live.status(sid)["state"] == "stopped"
     assert told == []
+
+
+def test_no_alert_of_an_ask_is_written_while_it_is_deleted_and_it_is_back_if_that_fails(
+    live: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = sid, run_id, ask_id = watched_ask(live, {"on": "yes"})
+    state = state_of(live)
+    turn(live, ids, "off", 0)
+    until(lambda: (run_id, ask_id) in state.alerts._trackers)
+    during: list[int] = []
+
+    async def slow_and_cancelled(self: object, _: str) -> None:
+        event = Event(
+            id="on-1", run_id=run_id, ask_id=ask_id, kind=EventKind.STATE_CHANGE, to_state="on", start_ms=1000
+        )
+        state.bus.publish(EVENTS_TOPIC, RunEvent(stream_id=sid, event=event))
+        await asyncio.sleep(0.2)
+        during.append(state.alerts.fired)
+        raise DatabaseUnavailable("the statement was cancelled")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fake._Asks, "delete", slow_and_cancelled)
+        assert live.client.delete(f"/api/v1/streams/{sid}/asks/{ask_id}").status_code == 503
+    assert during == [0]
+    until(lambda: state.alerts.fired == 1)

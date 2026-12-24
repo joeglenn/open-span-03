@@ -524,6 +524,37 @@ async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     await app.alerts.stop()
 
 
+@pytest.mark.parametrize("over", [False, True])
+async def test_an_ask_that_is_being_deleted_does_not_alert_unless_the_delete_fails(over: bool) -> None:
+    """The delete holds the ask's row for as long as it takes: an alert of it would wait for that
+    lock, and every camera's alerts behind it."""
+    store = await ruled()
+    async with store.unit_of_work() as uow:
+        asks = await uow.asks.list_for_stream("s1")
+    app = App(store, sleep=asyncio.sleep, retry_s=0.01)
+    await app.resume(-1)
+    await app.says(change("off", 0))
+    app.alerts.follow_asks("r1", [])  # the delete starts; its transaction is open, the row is there
+    await app.says(change("on", 1000, "off"), change("off", 5000, "on"))
+    if not over:
+        await app.says(change("on", 6000, "off"))
+    assert await starts(store) == []
+    app.alerts.follow_asks("r1", asks)  # it failed
+    await asyncio.sleep(0.05)
+    assert await starts(store) == [1000]
+    app.alerts.follow_asks("r1", [])  # and now it works
+    await app.says(change("on", 90_000, "off"))
+    app.alerts.follow_asks("r1", [])
+    await app.says(change("off", 95_000, "on"))
+    await asyncio.sleep(0.05)
+    assert await starts(store) == [1000]
+    app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, 99_000, "stopped by user"))
+    await app.idle()
+    assert not app.alerts._parked
+    assert not app.alerts._asks
+    await app.alerts.stop()
+
+
 async def test_a_restart_for_changed_asks_that_fails_ends_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stop said that the same run goes on at once, so its timers were kept; it did not."""
     rule = Alert(on="yes", min_duration_s=2)

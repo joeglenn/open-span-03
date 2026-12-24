@@ -72,6 +72,9 @@ A run that restarts to take an ask change keeps its incidents in memory.
   state came on, so it can alert at once.
 - An ask that is disabled (or deleted) stops waiting and does not alert. Enabled again, it is
   read back like after a restart.
+- An ask leaves the alert service before its rows are deleted, which can take a while on a long
+  history, so the other alerts do not wait for that. If the delete fails, the ask is back, and
+  what changed meanwhile is judged then.
 
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
