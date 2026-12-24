@@ -507,3 +507,57 @@ async def test_a_failing_heatmap_model_does_not_take_the_boxes_away(executors: E
     assert beat.grid
     assert loc.problem is None
     await loc.close()
+
+
+async def test_a_heatmap_that_failed_comes_back_on_a_still_scene(executors: Executors) -> None:
+    """An unchanged frame reuses the last result, but one without its heatmap is not finished: only a
+    new request makes perception load the model again."""
+    clock = FakeClock()
+    client = NoHeat(scene=moving)
+    loc = make(executors, client, clock=clock, config=LocalizationConfig(retry_after_s=5.0, detect_hz=5.0))
+    late = LocTarget(ask_id="a2", target="a fox")  # its ask turns positive while heatmaps are paused
+
+    async def still(t_ms: int, *targets: LocTarget) -> None:
+        await process(loc, LocJob(t_ms=t_ms, jpeg=frame(0), changed=False, targets=targets))
+
+    await still(0, TARGET)
+    await still(400, TARGET)
+    await still(800, TARGET, late)
+    assert loc.stats.heatmap_calls == 1  # the pause lasts retry_after_s
+    client.no_heat = False
+    clock.advance(6.0)
+    await still(1200, TARGET, late)
+    assert loc.stats.heatmap_calls == 2
+    assert loc.problem is None
+    for ask_id in ("a1", "a2"):
+        beat = loc.beat_loc(ask_id, 1200)
+        assert beat is not None
+        assert (beat.w, beat.h) != (1, 1)
+    hits = loc.stats.cache_hits
+    await still(1600, TARGET, late)
+    assert (loc.stats.cache_hits, loc.stats.heatmap_calls) == (hits + 1, 2)  # and is reused again
+    await loc.close()
+
+
+async def test_a_scene_whose_call_failed_is_located_when_perception_is_back(executors: Executors) -> None:
+    """The same for the whole call: the new scene stands still, and kept the last scene's boxes."""
+    clock = FakeClock()
+    client = FakePerceptionClient(scene=moving)
+    loc = make(executors, client, clock=clock, config=LocalizationConfig(retry_after_s=5.0, detect_hz=5.0))
+    await process(loc, LocJob(t_ms=0, jpeg=frame(0), changed=True, targets=(TARGET,)))
+    detect = client.detect
+
+    async def down(*args: Any, **kw: Any) -> Any:
+        raise InferenceUnavailable("perception is restarting")
+
+    client.detect = down  # type: ignore[method-assign]
+    await process(loc, LocJob(t_ms=5000, jpeg=frame(5000), changed=True, targets=(TARGET,)))
+    client.detect = detect  # type: ignore[method-assign]
+    clock.advance(6.0)
+    await process(loc, LocJob(t_ms=5400, jpeg=frame(5000), changed=False, targets=(TARGET,)))
+    beat = loc.beat_loc("a1", 5400)
+    assert beat is not None
+    assert not beat.boxes  # not the last scene's box; the new one is a track from its second look on
+    assert loc.stats.detect_calls == 3
+    assert loc.problem is None
+    await loc.close()
