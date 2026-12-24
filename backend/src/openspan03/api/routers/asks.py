@@ -204,9 +204,12 @@ async def update_ask(
             updated = ask.model_copy(update=update)
             Ask.model_validate(updated.model_dump())
             await uow.asks.update(updated)
+            asks = await uow.asks.list_for_stream(stream_id)
             await uow.commit()
         if (updated.spec, updated.enabled) != (ask.spec, ask.enabled):
             await follow_asks(store, streams, stream_id)
+        elif updated.question != ask.question:
+            streams.tell_asks(stream_id, asks)  # the alerts carry the wording
     return ask_out(updated, can_locate=can_locate)
 
 
