@@ -361,20 +361,21 @@ async def test_a_state_that_flaps_for_weeks_is_read_back_in_part_and_does_not_al
     flaps = [change("off" if i % 2 else "on", i * 10_000).event for i in range(1, 12_001)]
     await store_events(store, flaps)
     rows = 0
-    feed = type(store.unit_of_work().events).feed
+    events = type(store.unit_of_work().events)
+    newest = events.newest_changes
 
-    async def counted(self: Any, **kw: Any) -> Any:
+    async def counted(self: Any, *args: Any, **kw: Any) -> Any:
         nonlocal rows
-        found = await feed(self, **kw)
+        found = await newest(self, *args, **kw)
         rows += len(found)
         return found
 
-    monkeypatch.setattr(type(store.unit_of_work().events), "feed", counted)
+    monkeypatch.setattr(events, "newest_changes", counted)
     second = App(store, sleep=asyncio.sleep)
     await second.resume(120_000_000)
     await second.says(change("off", 120_001_000), change("on", 120_002_000))
     assert await starts(store) == [0]
-    assert rows <= 5001
+    assert 0 < rows <= 5500  # one page, then all it reads at most
     await second.alerts.stop()
 
 
@@ -461,6 +462,26 @@ async def test_a_disabled_ask_does_not_alert_and_counts_again_when_it_is_enabled
     await app.idle()
     assert await starts(store) == []
     await edit(app, enabled=True)
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
+async def test_a_rule_that_applies_before_the_run_is_stored_alerts() -> None:
+    store = await ruled()
+    async with store.unit_of_work() as uow:
+        run = await uow.runs.get("r1")
+        assert run is not None
+        await uow.runs.delete("r1")
+        await uow.commit()
+    app = App(store, sleep=asyncio.sleep, retry_s=0.01, retry_max_s=0.01)
+    await app.resume(-1)
+    await edit(app, enabled=False)
+    await app.says(change("on", 1000, "off"), keep=False)
+    await edit(app, enabled=True)
+    async with store.unit_of_work() as uow:
+        await uow.runs.add(run)
+        await uow.commit()
+    await asyncio.sleep(0.1)
     assert await starts(store) == [1000]
     await app.alerts.stop()
 

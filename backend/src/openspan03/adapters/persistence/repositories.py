@@ -52,6 +52,7 @@ from openspan03.domain.models import (
     Decision,
     DecisionBucket,
     Event,
+    EventKind,
     FrameRecord,
     Localization,
     MemoryNote,
@@ -530,6 +531,22 @@ _LATEST_STATE_CHANGES = text(
     "ORDER BY s.run_id, s.ask_id, n.start_ms DESC, n.id DESC"
 )
 
+# The same walk for one ask, `:n` changes to each state: a state that flaps is read no further.
+_NEWEST_CHANGES = text(
+    "WITH RECURSIVE states AS ("
+    "SELECT (SELECT min(e.to_state) FROM events e WHERE e.run_id = :run AND e.ask_id = :ask "
+    "AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE) AS state "
+    "UNION ALL "
+    "SELECT (SELECT min(e.to_state) FROM events e WHERE e.run_id = :run AND e.ask_id = :ask "
+    "AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE AND e.to_state > s.state) "
+    "FROM states s WHERE s.state IS NOT NULL) "
+    "SELECT n.* FROM states s JOIN LATERAL ("
+    "SELECT * FROM events e WHERE e.run_id = :run AND e.ask_id = :ask AND e.to_state = s.state "
+    "AND e.kind = 'state_change' AND e.confirmed IS NOT FALSE "
+    "ORDER BY e.start_ms DESC, e.id DESC LIMIT :n) n ON true "
+    "ORDER BY n.start_ms DESC, n.id DESC LIMIT :n"
+)
+
 
 class SqlEvents(_Repo):
     async def add(self, event: Event) -> None:
@@ -587,6 +604,18 @@ class SqlEvents(_Repo):
         for e in events:  # newest first within an ask
             newest.setdefault((e.run_id, e.ask_id), e)
         return list(newest.values())
+
+    async def newest_changes(self, run_id: str, ask_id: str, *, limit: int) -> list[Event]:
+        rows = await self._conn.execute(_NEWEST_CHANGES, {"run": run_id, "ask": ask_id, "n": limit})
+        return [Event.model_validate(dict(row._mapping)) for row in rows]
+
+    async def newest_alert(self, run_id: str, ask_id: str, *, start_ms: int = 0) -> Event | None:
+        c = t.events.c
+        q = select(t.events).where(
+            c.run_id == run_id, c.ask_id == ask_id, c.kind == EventKind.ALERT.value, c.start_ms >= start_ms
+        )
+        row = await self._row(q.order_by(c.start_ms.desc(), c.id.desc()).limit(1))
+        return None if row is None else Event.model_validate(row)
 
     async def acknowledge(self, event_id: str) -> Event:
         # The one column: the run's writer may store the end or the confirmation at the same moment.

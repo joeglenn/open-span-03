@@ -45,7 +45,6 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import partial
 from typing import Any, Final, Literal
 
 from openspan03.adapters.inference.breaker import CircuitBreaker
@@ -543,32 +542,22 @@ class AlertService:
         run_id, ask_id = key
         last = self._last.get(key)
         bound = until or last  # what comes after it is still on its way here
-        changes = [last] if last is not None and (until is None or last.id != until.id) else []
-        run = await uow.runs.get(run_id)
-        if run is None:  # not stored yet: nothing else is
-            for e in changes:
-                tracker.observe(
-                    info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed
-                )
-            return tracker
-        feed = partial(uow.events.feed, stream_ids=[stream_id], ask_id=ask_id, since=run.started_at)
         trim = (await uow.runs.trims([run_id])).get(run_id)
-        before: tuple[datetime, str] | None = None
-        read, whole, known = 0, False, False  # known: the current incident's start is in `changes`
+        known = False  # the current incident's start is in `changes`
         # shortcut: REPLAY_CAP changes without a cooldown between them count as one incident that has
         # alerted if the run has any alert; raise the cap if min_duration_s ever outlasts that many.
-        while not (whole or known) and read < REPLAY_CAP:
-            rows = await feed(kinds=[EventKind.STATE_CHANGE.value], before=before, limit=REPLAY_PAGE)
-            read, whole = read + len(rows), len(rows) < REPLAY_PAGE
+        for limit in (REPLAY_PAGE, REPLAY_CAP):
+            rows = await uow.events.newest_changes(run_id, ask_id, limit=limit)
+            whole = len(rows) < limit
             bound = bound or self._first_waiting(key)  # after the read: it may be stored already
-            changes[:0] = [
+            changes = [
                 e
-                for e, _, _ in reversed(rows)
-                if e.run_id == run_id
-                and e.confirmed is not False
-                and (last is None or e.id != last.id)
-                and (bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms))
+                for e in reversed(rows)
+                if bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms)
             ]
+            if last is not None and (until is None or last.id != until.id):
+                changes = [*(e for e in changes if e.id != last.id), last]
+            known = whole and trim is None
             away_ms = trim.trimmed_to_ms if whole and trim is not None else None
             for e in changes:
                 if info.key_of(e.to_state) == rule.on:
@@ -576,16 +565,15 @@ class AlertService:
                     away_ms = None
                 elif away_ms is None:
                     away_ms = e.start_ms
-            if rows:
-                before = (rows[-1][2], rows[-1][0].id)
-        known = known or (whole and trim is None)
+            if whole or known:
+                break
         for e in changes:
             tracker.observe(info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed)
-        newest = await feed(kinds=[EventKind.ALERT.value], limit=1)
-        alert = newest[0][0] if newest else None
-        if alert is not None and (alert.run_id != run_id or alert.to_state != rule.on):
-            alert = None
         last_ms = changes[-1].start_ms if changes else -1
+        since_ms = tracker.incident_start_ms if tracker.incident_start_ms is not None else last_ms
+        alert = await uow.events.newest_alert(run_id, ask_id, start_ms=max(0, since_ms) if known else 0)
+        if alert is not None and alert.to_state != rule.on:
+            alert = None
         if alert is not None and not tracker.in_on and alert.start_ms > last_ms:
             # An alert is stored at once; its state change was lost with the batch a crash cut off.
             tracker.observe(rule.on, alert.start_ms)

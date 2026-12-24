@@ -109,8 +109,10 @@ Read = Callable[[UnitOfWork], Awaitable[Any]]
         lambda u: u.decisions.last_for_run("r1"),
         lambda u: u.decisions.last_for_runs(["r1", "r2"]),
         lambda u: u.events.latest_state_changes(["r1", "r2"]),
+        lambda u: u.events.newest_changes("r1", "a1on", limit=100),
+        lambda u: u.events.newest_changes("r1", "a1seldom", limit=100),
     ],
-    ids=["last_for_run", "last_for_runs", "latest_state_changes"],
+    ids=["last_for_run", "last_for_runs", "latest_state_changes", "newest_changes", "newest_changes_seldom"],
 )
 async def test_the_newest_row_of_each_ask_is_not_found_by_reading_the_run(
     long_runs: SqlStore, engine: AsyncEngine, statements: list[tuple[str, Any]], read: Read
