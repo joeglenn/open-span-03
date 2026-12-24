@@ -105,6 +105,7 @@ _NOTE_TEXT = {
     "perception_not_configured": "The perception service is not configured: no heatmaps or boxes.",
     "perception_down": "The perception service is down: no heatmaps or boxes.",
     "perception_unavailable": "The perception service did not answer: boxes are paused for now.",
+    "heatmaps_unavailable": "The heatmap model did not answer: boxes go on without heatmaps for now.",
     "perception_no_detector": "The perception service has no detector: heatmaps only, no boxes.",
     "high_detail_not_configured": "High detail is not set up on this install; the standard model is used.",
     "high_detail_unavailable": (
@@ -121,6 +122,8 @@ def note_for_problem(problem: str) -> HealthNote:
         code = f"{match.group(1)}_{match.group(2).replace(' ', '_')}"
     elif problem.startswith("perception unavailable"):
         code = "perception_unavailable"
+    elif problem.startswith("heatmaps unavailable"):
+        code = "heatmaps_unavailable"
     elif problem.startswith("perception has no detector"):
         code = "perception_no_detector"
     elif problem.startswith("high detail not configured"):
@@ -147,7 +150,7 @@ ASKS_CHANGED_REASON = "restarting with the changed asks"
 # What is not a fault when a stream is `degraded`: the cause `reduced` (an optional part is not
 # set up or is down) or a stream set to High detail on an install without that server, and notes
 # that only say an optional service was never set up. A service that is set up and not answering
-# (`deep_down`, `perception_down`, `perception_unavailable`, `deep_endpoint_slow`,
+# (`deep_down`, `perception_down`, `perception_unavailable`, `heatmaps_unavailable`, `deep_endpoint_slow`,
 # `high_detail_unavailable`), the database,
 # the disk and any source or stage trouble are faults.
 NOT_FAULT_CAUSES = frozenset({"reduced", "high_detail_not_configured"})

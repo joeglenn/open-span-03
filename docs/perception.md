@@ -256,7 +256,8 @@ Vectors are `f32le-base64` (little-endian float32, base64). Embeddings are unit 
 Open to anyone, but only the key gets the report: without it the answer is `{"status": ...}`
 and nothing else (the report says how the node is used: models, versions, queue, idle time, last
 error). `status` is `ready`, `loading`, `idle-unloaded` (model dropped after idle
-time; the next request loads it again) or `failed` (with `last_error`). With the key also: `model`,
+time; the next request loads it again) or `failed` (with `last_error`; the next request tries the
+load again, so the app shows the service as `down` but keeps sending it requests). With the key also: `model`,
 `revision`, `device`, `dtype`, `torch`, `grid`, `image_size`, `embed_dim`,
 `dark_threshold`, `idle_unload_seconds`, `idle_seconds`, `queue`, cache statistics,
 counters (`requests`, `batches`, `loads`, `unloads`, `text_encodes`, `image_encodes`,
@@ -472,8 +473,9 @@ ON, choice asks with an answer, count asks always). A count ask's target is usua
   tracker per run and ask; track ids start at 1 and are never reused in a run. Its
   thresholds come from the detector's (`/health`: high = count threshold, low = box
   threshold).
-- **Change gate.** An unchanged frame reuses the last result: no perception call. Count asks
-  are the exception: once their last detection is as old as a count may be to drive the state
+- **Change gate.** An unchanged frame reuses the last result: no perception call, unless a call
+  for that scene failed (heatmaps alone, or all of it): it is made again after `retry_after_s`,
+  which is also what makes perception load a failed model again. Count asks are the other exception: once their last detection is as old as a count may be to drive the state
   (`count_max_age_s`, 2 s, or more on a slow stream as in "When boxes are shown"), the
   detectors look again even on an unchanged frame. The gate compares 32 x 32 grey thumbnails
   and misses small things: on the front door demo clip a person who walked up at 59 s never
@@ -601,7 +603,8 @@ heatmap and switch count asks to the language model.
   "value attention" in the last block; the global embedding uses the normal path.
 - **Input.** The JPEG is decoded with Pillow (JPEG only, each side at most 8192 px and at most 36 megapixels in all: a bigger picture is refused before it is decoded),
   converted to RGB and resized to 448 x 448 (bilinear), giving a 32 x 32 grid of 14 px
-  patches.
+  patches. For OWLv2, which pads the picture to a square, one with a side over 1920 px is
+  shrunk to 1920 px first; smaller ones are not changed.
 
 ## Tests
 

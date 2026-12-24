@@ -8,6 +8,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
 
+def backoff_s(base_s: float, max_s: float, failures: int) -> float:
+    """`base_s` doubled `failures` times, at most `max_s`."""
+    return min(max_s, base_s * 2.0 ** min(failures, 64))  # 2.0 ** 1024 raises OverflowError
+
+
 @runtime_checkable
 class Clock(Protocol):
     def now(self) -> datetime:

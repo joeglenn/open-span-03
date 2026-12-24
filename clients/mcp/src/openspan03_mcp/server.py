@@ -7,8 +7,7 @@ the real parameter annotations of the functions defined inside `build_server`.
 import contextlib
 import functools
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal, TypeVar
 
 from mcp.server.fastmcp import Context, FastMCP, Image
@@ -53,21 +52,12 @@ AskId = Annotated[str, Field(description="An ask_id from list_asks or ask.", min
 
 
 def build_server(config: Config, api: ApiClient | None = None) -> FastMCP:
-    client = api or ApiClient(config)
-    svc = Service(client)
-
-    @asynccontextmanager
-    async def lifespan(_: FastMCP) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            svc.close()
-            await client.aclose()
+    """The caller closes `api` when the process ends: a FastMCP lifespan runs per session over HTTP."""
+    svc = Service(api or ApiClient(config))
 
     server = FastMCP(
         "openspan03",
         instructions=INSTRUCTIONS,
-        lifespan=lifespan,
         host=config.host,
         port=config.port,
         log_level="WARNING",

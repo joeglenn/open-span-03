@@ -71,6 +71,7 @@ from openspan03.services.stream_runtime import (
     APP_SHUTDOWN,
     ASKS_CHANGED,
     FAST,
+    STATUS_TOPIC,
     AskPriming,
     HighDetail,
     ResumeState,
@@ -640,6 +641,13 @@ class StreamManager:
             frame_side=self.frame_side(stream.frame_max_side),
         )
 
+    def tell_asks(self, stream_id: str, asks: Sequence[Ask]) -> None:
+        """An ask change that the engine need not follow, only the `on_asks` hooks of a running run."""
+        runtime = self._runtimes.get(stream_id)
+        if runtime is not None and not runtime.done:
+            for hook in self.on_asks:
+                hook(runtime.run_id, asks)
+
     async def apply_asks(self, stream: Stream, asks: Sequence[Ask], run_id: str) -> str:
         """Make the engine follow the stream's asks after an ask change; `run_id` is the run
         to resume when nothing runs. Returns what was done: "stopped" (no enabled ask
@@ -664,7 +672,12 @@ class StreamManager:
             await runtime.stop(ASKS_CHANGED if enabled else NO_ASKS)
             if not enabled:
                 return "stopped"
-            await self.resume(stream, asks, runtime.run_id)
+            try:
+                await self.resume(stream, asks, runtime.run_id)
+            except BaseException:  # those who kept the run's state for the resume let go of it
+                ended = replace(runtime.status(), reason="not restarted with the changed asks")
+                self._bus.publish(STATUS_TOPIC, ended)
+                raise
             return "restarted"
         if not enabled:
             return "idle"

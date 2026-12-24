@@ -45,6 +45,7 @@ from openspan03.ports.memory import (
     NoteHit,
     VectorBacklog,
 )
+from openspan03.ports.storage import parse_frame_key
 
 _log = logging.getLogger(__name__)
 
@@ -538,14 +539,20 @@ class SqlMemoryRepository:
     async def referenced_frame_paths(self, paths: Sequence[str]) -> set[str]:
         if not paths:
             return set()
+        params: dict[str, Any] = {"paths": list(paths)}
+        parsed = [p for p in map(parse_frame_key, paths) if p is not None]
+        by_time = ""
+        if len(parsed) == len(paths):  # by (run_id, t_media_ms): the index, not a scan of all paths
+            by_time = "f.run_id = ANY(:runs) AND f.t_media_ms = ANY(:ts) AND "
+            params |= {"runs": sorted({r for r, _ in parsed}), "ts": sorted({t for _, t in parsed})}
         async with self._tx() as conn:
             rows = await conn.execute(
                 text(
-                    "SELECT f.path FROM frames f WHERE f.path = ANY(:paths) AND ("
+                    f"SELECT f.path FROM frames f WHERE {by_time}f.path = ANY(:paths) AND ("  # noqa: S608  # constant SQL
                     "EXISTS (SELECT 1 FROM events e WHERE e.frame_id = f.id) "
                     "OR EXISTS (SELECT 1 FROM memory_notes n WHERE n.keyframe_id = f.id))"
                 ),
-                {"paths": list(paths)},
+                params,
             )
             return set(rows.scalars())
 

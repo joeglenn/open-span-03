@@ -54,9 +54,11 @@ instead of failing.
 A list across streams, newest first: frame thumbnail, question, stream, wall time, media
 time, the new state as an answer chip (word, not only colour), Decision trace (opens the
 run paused at the event's moment) and Acknowledge. Filters (stream, kind, acknowledged)
-are in the address, so a filtered view can be linked. Rows have one height and only the
-rows in view are rendered; the next page loads near the bottom (keyset cursor). New
-events found by the 10 s refresh are announced in a polite live region.
+are in the address, so a filtered view can be linked. Rows have one height (taller below 1024 px,
+with the text above the buttons) and only the rows in view are rendered; the next page loads near
+the bottom (keyset cursor), and one that fails shows the error with Try again. New events found
+by the 10 s refresh are announced in a polite live region; when they fill more than a page the
+list starts again from the newest.
 
 ## Memory (`/memory`)
 

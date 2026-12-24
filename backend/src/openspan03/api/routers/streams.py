@@ -306,6 +306,13 @@ async def stream_lock(request: Request, store: Store, stream_id: str) -> asyncio
     return watch_lock(request, stream_id)
 
 
+def unlimited_store(request: Request) -> Store:
+    """The engine's store, without time limits: deleting weeks of readings is one long statement (the
+    cascade), which on the API's store would be cancelled and rolled back at every try."""
+    store: Store = request.app.state.work_store
+    return store
+
+
 async def follow_asks(store: Store, streams: StreamManager, stream_id: str) -> None:
     """Make the engine match the stream's asks (module docstring). Hold watch_lock."""
     async with store.unit_of_work() as uow:
@@ -669,7 +676,7 @@ async def delete_stream(
     async with lock:  # no ask change or start may resume it meanwhile
         if is_running(streams, stream_id):
             raise StreamRunning("stop the stream before deleting it")
-        async with store.unit_of_work() as uow:
+        async with unlimited_store(request).unit_of_work() as uow:
             await load_stream(uow, stream_id)
             upload = await uow.uploads.get_for_stream(stream_id)
             runs = await uow.runs.list_for_stream(stream_id)

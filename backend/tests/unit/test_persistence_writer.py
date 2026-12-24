@@ -360,3 +360,28 @@ async def test_crash_loses_at_most_one_batch_and_resume_adds_no_duplicates(execu
     events = await read_all(store, lambda u: u.events.list_for_run(status.run_id))
     assert len({e.id for e in events}) == len(events)
     assert [e.to_state for e in events] == ["on", "off"]
+
+
+async def test_an_outage_of_more_than_a_thousand_attempts_does_not_end_the_writer() -> None:
+    """About an hour of database outage: attempt 1025 raised OverflowError inside the retry, the
+    writer task died and nothing of the run was stored any more."""
+    store, run, ask_id = await seeded()
+    store.down = True
+
+    async def no_wait(_: float) -> None:
+        await asyncio.sleep(0)
+
+    writer = PersistenceWriter(
+        store, run, live=True, config=WriterConfig(flush_interval_s=0.001), sleep=no_wait
+    )
+    writer.start()
+    await writer.add_decisions(rows(run, ask_id, range(0, 200, 200)))
+    async with asyncio.timeout(20):
+        while writer.stats.failures < 1100:
+            assert writer._task is not None
+            assert not writer._task.done()
+            await asyncio.sleep(0)
+    store.down = False
+    await writer.add_decisions(rows(run, ask_id, range(200, 400, 200)))
+    await writer.close()
+    assert await count(store, run) == 2

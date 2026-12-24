@@ -1,7 +1,7 @@
 /*
  * The Events feed (GET /events): newest first, keyset paged, filtered by stream, kind
  * and acknowledged. New events are found by re-reading the first page every few seconds
- * and putting the unseen ones on top.
+ * and putting the unseen ones on top; when more than a page is new, the list starts again.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -17,6 +17,7 @@ export type FeedState = {
   items: FeedEvent[];
   nextCursor: string | null;
   status: "loading" | "ready" | "error";
+  /** Why the first page (`status` "error") or an older page (`status` "ready") did not load. */
   error: ApiError | null;
   loadingMore: boolean;
   /** How many arrived with the last refresh (for the live region). */
@@ -98,6 +99,10 @@ export function useEventFeed(filters: FeedFilters, pollMs = FEED_POLL_MS) {
         (page) => {
           setState((s) => {
             const merged = mergeNewest(s.items, page.items);
+            // A full page of new events: more may lie between it and the list, so page on from here.
+            if (page.next_cursor && merged.added === page.items.length) {
+              return { ...s, items: page.items, nextCursor: page.next_cursor, error: null, loadingMore: false, arrived: merged.added };
+            }
             return { ...s, items: merged.items, arrived: merged.added };
           });
         },
@@ -120,15 +125,16 @@ export function useEventFeed(filters: FeedFilters, pollMs = FEED_POLL_MS) {
     const cursor = s.nextCursor;
     const asked = keyRef.current;
     stateRef.current = { ...s, loadingMore: true };
-    setState((t) => ({ ...t, loadingMore: true }));
+    setState((t) => ({ ...t, loadingMore: true, error: null }));
     api.get("/api/v1/events", { query: query(filtersRef.current, cursor) }).then(
       (page) => {
         if (keyRef.current !== asked) return; // a page of the previous filters
-        setState((t) => ({ ...t, items: appendOlder(t.items, page.items), nextCursor: page.next_cursor, loadingMore: false }));
+        // Another cursor: the list started again meanwhile, this page is not the one below it.
+        setState((t) => (t.nextCursor === cursor ? { ...t, items: appendOlder(t.items, page.items), nextCursor: page.next_cursor, loadingMore: false } : t));
       },
       (error: unknown) => {
         if (keyRef.current !== asked) return;
-        setState((t) => ({ ...t, loadingMore: false, error: asError(error) }));
+        setState((t) => (t.nextCursor === cursor ? { ...t, loadingMore: false, error: asError(error) } : t));
       },
     );
   }, []);

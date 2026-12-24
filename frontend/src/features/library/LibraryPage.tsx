@@ -3,6 +3,7 @@ import { useCallback, useId, useRef, useState, type SyntheticEvent } from "react
 import { Link, useNavigate } from "react-router";
 
 import { Page, PageHeader } from "@/app/PageHeader";
+import { RefreshNotice } from "@/app/PageStatus";
 import { sectionFor } from "@/app/sections";
 import { OnboardingEmpty } from "@/components/OnboardingEmpty";
 import { ErrorState, LoadingState } from "@/components/states";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { VideoFileField } from "@/components/VideoFileField";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { useWatchApi } from "@/features/watch/api-context";
 import type { Stream, Upload as UploadRecord } from "@/features/watch/api/types";
 import { ApiError } from "@/lib/api/client";
@@ -44,6 +46,7 @@ export function LibraryPage() {
   // The file that already went up while creating the stream failed: the next try reuses it.
   const [uploaded, setUploaded] = useState<{ upload: UploadRecord; file: File } | null>(null);
   const [errors, setErrors] = useState<{ file?: string; name?: string; form?: string }>({});
+  const [pendingDelete, setPendingDelete] = useState<Stream | null>(null);
   const formId = useId();
 
   const createFrom = async (upload: UploadRecord, source: File, streamName: string) => {
@@ -188,6 +191,7 @@ export function LibraryPage() {
         <h2 id={`${formId}-streams`} className="text-base font-semibold text-text">
           Streams and runs
         </h2>
+        <RefreshNotice of={streams} />
         {streams.state === "loading" ? <LoadingState label="Loading the library" /> : null}
         {streams.state === "error" ? (
           <ErrorState title={describeError(streams.error).title} onRetry={streams.reload}>
@@ -242,7 +246,7 @@ export function LibraryPage() {
                           aria-label={`Delete ${s.name}`}
                           title="Delete"
                           onClick={() => {
-                            void remove(s);
+                            setPendingDelete(s);
                           }}
                         >
                           <Trash2 aria-hidden="true" />
@@ -256,6 +260,45 @@ export function LibraryPage() {
           </div>
         ) : null}
       </section>
+      <Modal
+        open={pendingDelete !== null}
+        onClose={() => {
+          setPendingDelete(null);
+        }}
+        role="alertdialog"
+        labelledBy={`${formId}-delete`}
+        describedBy={`${formId}-delete-desc`}
+        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-surface-1"
+      >
+        <div className="flex flex-col gap-4 p-6">
+          <h2 id={`${formId}-delete`} className="text-base font-semibold break-words">
+            Delete “{pendingDelete?.name}”?
+          </h2>
+          <p id={`${formId}-delete-desc`} className="text-sm text-muted">
+            The stream goes with its asks, and <strong className="font-semibold text-text">all its history is erased for good</strong>: runs, readings, events, saved frames and the uploaded file. Nothing brings them back.
+          </p>
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button
+              variant="ghost"
+              autoFocus
+              onClick={() => {
+                setPendingDelete(null);
+              }}
+            >
+              Keep it
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (pendingDelete) void remove(pendingDelete);
+                setPendingDelete(null);
+              }}
+            >
+              Delete stream
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </Page>
   );
 }

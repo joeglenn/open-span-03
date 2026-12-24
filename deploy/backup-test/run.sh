@@ -94,6 +94,9 @@ expect "secret.key travels by default (mode 0600 in the archive)" bash -c "tar -
 
 # ---- verify
 expect "verify passes" "${bak[@]}" verify "$ARCHIVE" "${common[@]}"
+expect "verify needs no install" "${bak[@]}" verify "$ARCHIVE" --env-file "$WORK/no-such.env"
+rc=0; "${bak[@]}" restore "$ARCHIVE" --env-file "$WORK/no-such.env" >/dev/null 2>&1 || rc=$?
+expect "restore does (exit 2, got $rc)" test "$rc" = 2
 cp "$ARCHIVE" "$WORK/broken.tar"
 printf '\xff' | dd of="$WORK/broken.tar" bs=1 seek=$((SIZE / 2)) conv=notrunc status=none
 rc=0; "${bak[@]}" verify "$WORK/broken.tar" "${common[@]}" >/dev/null 2>&1 || rc=$?
@@ -105,8 +108,23 @@ A2="$(tail -n 1 "$WORK/archive2.path")"
 expect "--include-env warns and keeps the env as it is" bash -c "grep -q 'env file is in the archive as it is' '$WORK/warn2' && tar -xOf '$A2' env | grep -q hunter2"
 expect "--no-secret-key leaves secret.key out" bash -c "! tar -tf '$A2' | grep -qx secret.key"
 expect "--no-ring makes a smaller data part" test "$(tar -xOf "$A2" data.tar | wc -c)" -lt "$(tar -xOf "$ARCHIVE" data.tar | wc -c)"
-for _ in 1 2 3; do sleep 1; "${bak[@]}" backup "${common[@]}" --out "$WORK/keep" --keep 2 --no-ring >/dev/null 2>&1; done
+mkdir -p "$DATA/app/demos"; upload="$(find "$DATA/app/uploads" -type f | head -n 1)"
+ln "$upload" "$DATA/app/demos/backup-test.mp4"  # as running a demo does (services/templates.py)
+rc=0; "${bak[@]}" backup "${common[@]}" --out "$WORK/demos" --keep 0 --no-ring --with-demos >/dev/null 2>"$WORK/warn3" || rc=$?
+expect "--with-demos works once a demo was run (its upload is a hard link; exit $rc)" test "$rc" = 0
+rm "$DATA/app/demos/backup-test.mp4"
+for d in dead slow new; do mkdir -p "$WORK/keep/.partial-$d"; echo x > "$WORK/keep/.partial-$d/db.dump"; done
+touch -d '2 days ago' "$WORK/keep/.partial-dead/db.dump" "$WORK/keep/.partial-dead" "$WORK/keep/.partial-slow"
+# and one of another user, as a killed backup under sudo or cron leaves: this user cannot remove it
+as_root() { docker run --rm --network none --user 0 -v "$WORK/keep:/keep" --entrypoint sh pgvector/pgvector:1.0.0-pg17 -c "$1"; }
+as_root "mkdir -m 700 /keep/.partial-root && echo x > /keep/.partial-root/db.dump && touch -d '2 days ago' /keep/.partial-root/db.dump /keep/.partial-root"
+rc=0; for _ in 1 2 3; do sleep 1; "${bak[@]}" backup "${common[@]}" --out "$WORK/keep" --keep 2 --no-ring >/dev/null 2>"$WORK/keep.log" || rc=$?; done
+expect "a partial backup of another user does not stop a backup (exit $rc)" test "$rc" = 0
+expect "it is a warning" grep -q 'warning: cannot remove .*/.partial-root' "$WORK/keep.log"
+as_root "rm -r /keep/.partial-root"
 expect "--keep 2 leaves the two newest of three archives" test "$("${bak[@]}" list "${common[@]}" --out "$WORK/keep" | wc -l)" = 2
+expect "a partial backup untouched for a day is removed; a new one, and an old one still written to, stay" \
+  test "$(cd "$WORK/keep" && echo .partial-*)" = ".partial-new .partial-slow"
 if command -v gpg >/dev/null; then
   export GNUPGHOME="$WORK/gnupg"; mkdir -m 700 "$GNUPGHOME"
   gpg --batch --quiet --passphrase '' --quick-generate-key backup-test@example.invalid default default never 2>/dev/null
@@ -142,12 +160,34 @@ done
 mkdir "$WORK/scratch"; host_arc sparse "$WORK/scratch"
 rc=0; "${bak[@]}" restore "$WORK/hostile-sparse.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-sparse.out" 2>&1 || rc=$?
 expect "restore refuses a 100 GiB sparse member (exit 3, got $rc)" test "$rc" = 3
+host_arc many "$WORK/scratch"
+rc=0; "${bak[@]}" restore "$WORK/hostile-many.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-many.out" 2>&1 || rc=$?
+expect "restore refuses files that together do not fit the disk, each under 8 GiB (exit 3, got $rc)" \
+  bash -c "[ $rc = 3 ] && grep -q 'add up to' '$WORK/hostile-many.out'"
+expect "verify does not judge this machine's disk" "${bak[@]}" verify "$WORK/hostile-many.tar" "${common[@]}"
 expect "the refused restores left the stack serving" curl -fsS "$BASE/readyz" -o /dev/null
 expect "the refused restores left the data in place (users: $(sql 'select count(*) from users'))" test "$(sql 'select count(*) from users')" != 0
 rm -rf "$WORK/scratch"
+# A nearly full disk (a stand-in df: 1000 bytes free): a backup is not refused for the size of the
+# data it already holds, nor a restore that replaces as much as it brings.
+mkdir "$WORK/bin"; printf '#!/bin/sh\nprintf " Avail\\n1000\\n"\n' > "$WORK/bin/df"; chmod +x "$WORK/bin/df"
+expect "a backup of more data than the free space works" \
+  env PATH="$WORK/bin:$PATH" "${bak[@]}" backup "${common[@]}" --out "$WORK/nearly-full" --keep 0
+# A stand-in docker: `du` ends with 1, as when a frame vanishes while it reads (the API still runs);
+# with DU_LOST it gives no number either. The restore below runs with it.
+cat > "$WORK/bin/docker" <<EOF
+#!/bin/sh
+case " \$* " in *" --entrypoint du "*) [ -n "\${DU_LOST:-}" ] || "$(command -v docker)" "\$@"; exit 1 ;; esac
+exec "$(command -v docker)" "\$@"
+EOF
+chmod +x "$WORK/bin/docker"
+rc=0; DU_LOST=1 PATH="$WORK/bin:$PATH" "${bak[@]}" restore "$ARCHIVE" "${common[@]}" --force --no-smoke >"$WORK/du-lost.out" 2>&1 || rc=$?
+expect "a restore that cannot measure the present files says so and stops (exit 1, got $rc)" \
+  bash -c "[ $rc = 1 ] && grep -q 'cannot measure' '$WORK/du-lost.out'"
+expect "it left the stack serving" curl -fsS "$BASE/readyz" -o /dev/null
 # SQL in an entry that is not table rows is never run: the archive restores, the marker is not made
 host_arc comment-sql
-"${bak[@]}" restore "$WORK/hostile-comment-sql.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-comment-sql.out" 2>&1 \
+PATH="$WORK/bin:$PATH" "${bak[@]}" restore "$WORK/hostile-comment-sql.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-comment-sql.out" 2>&1 \
   || { cat "$WORK/hostile-comment-sql.out" >&2; bad "restore of the archive with SQL in a comment entry"; }
 expect "SQL hidden in a non-row entry did not run (no marker file in the database container)" \
   bash -c "! \"${COMPOSE[*]}\" exec -T db ls /tmp/openspan03-pwned >/dev/null 2>&1"

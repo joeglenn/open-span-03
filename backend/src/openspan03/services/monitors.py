@@ -39,13 +39,13 @@ import logging
 import random
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from openspan03.clock import Clock
+from openspan03.clock import Clock, backoff_s
 from openspan03.domain.models import Ask, Run, RunMode, Stream, StreamKind
 from openspan03.errors import Conflict, NotFound, OpenSpan03Error, ValidationFailed
 from openspan03.ports.eventbus import EventBus, Subscription
@@ -53,7 +53,13 @@ from openspan03.ports.repositories import Store
 from openspan03.services.health_cause import NO_CAUSE, Cause, HealthNote, trim_raw
 from openspan03.services.preview import PreviewTap
 from openspan03.services.stream_manager import StreamManager
-from openspan03.services.stream_runtime import STATUS_TOPIC, Lifecycle, SourceFactory, StreamStatus
+from openspan03.services.stream_runtime import (
+    STATUS_TOPIC,
+    Lifecycle,
+    SourceFactory,
+    StreamRuntime,
+    StreamStatus,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -107,6 +113,14 @@ def _hm(text: str) -> time:
     return time(int(hours), int(minutes))
 
 
+def _opens(day: date, start: time, zone: ZoneInfo) -> datetime:
+    """`start` on `day` in UTC; one in the hour the clocks skip is the first local time after it."""
+    local = datetime.combine(day, start, zone)
+    while (utc := local.astimezone(UTC)).astimezone(zone).replace(tzinfo=None) != local.replace(tzinfo=None):
+        local += timedelta(minutes=1)
+    return utc
+
+
 def _intervals(schedule: MonitorSchedule, around: datetime) -> list[tuple[datetime, datetime]]:
     """The windows' open intervals (aware, UTC) for the local days around `around`, sorted."""
     zone = schedule.zone()
@@ -119,9 +133,8 @@ def _intervals(schedule: MonitorSchedule, around: datetime) -> list[tuple[dateti
             if name not in w.days:
                 continue
             start, end = _hm(w.start), _hm(w.end)
-            opens = datetime.combine(day, start, zone)
             closes = datetime.combine(day + timedelta(days=1 if end <= start else 0), end, zone)
-            out.append((opens.astimezone(ZoneInfo("UTC")), closes.astimezone(ZoneInfo("UTC"))))
+            out.append((_opens(day, start, zone), closes.astimezone(UTC)))
     return sorted(out)
 
 
@@ -194,7 +207,8 @@ class _State:
     retry_at: float = 0.0  # monotonic
     held_by_user: bool = False
     last_inside: bool | None = None
-    seen_done: str | None = None  # run id of the last ended runtime already accounted for
+    # The last ended runtime already accounted for (not its run id: a resumed run keeps that).
+    seen_done: StreamRuntime | None = None
     last_error: str | None = None
     outage_run: str | None = None
     outages: int = 0
@@ -323,6 +337,9 @@ class MonitorService:
         """The monitor's settings changed: a user hold ends, a pending backoff is dropped."""
         st = self._state(stream_id)
         st.held_by_user, st.retry_at, st.failures = False, 0.0, 0
+        runtime = self.streams.runtime(stream_id)
+        if runtime is not None and runtime.done:
+            st.seen_done = runtime  # how it ended was before the change: it holds nothing back
 
     # --- reconcile -----------------------------------------------------------------------------
 
@@ -333,6 +350,9 @@ class MonitorService:
         for stream in streams:
             if stream.kind not in MONITOR_KINDS or (wanted is not None and stream.id not in wanted):
                 continue
+            lock = self.locks.get(stream.id)
+            if wanted is None and lock is not None and lock.locked():
+                continue  # its question is being deleted, say: the next pass sees to it
             try:
                 await self._reconcile(stream)
             except Exception as exc:  # one stream's trouble never stops the others
@@ -355,16 +375,17 @@ class MonitorService:
                 await self._stop(stream.id, OUTSIDE_SCHEDULE)
             return
         if running:
+            st.seen_done = None  # do not keep the old runtime in memory
             if runtime is not None and runtime.state is Lifecycle.RUNNING:
                 st.failures = 0
             return
-        if runtime is not None and runtime.done and st.seen_done != runtime.run_id:
-            st.seen_done = runtime.run_id
+        if runtime is not None and runtime.done and st.seen_done is not runtime:
+            st.seen_done = runtime
             if runtime.reason == USER_STOP:
                 st.held_by_user = True
             elif runtime.reason not in _QUIET_STOPS:  # failed or ended by itself: back off
                 st.failures += 1
-                delay = min(self.backoff_max_s, self.backoff_base_s * 2 ** (st.failures - 1))
+                delay = backoff_s(self.backoff_base_s, self.backoff_max_s, st.failures - 1)
                 st.retry_at = self.clock.monotonic() + delay * (0.5 + self.rng.random() / 2)
                 st.last_error = f"{runtime.state.value}: {runtime.reason}"
         if st.held_by_user or self.clock.monotonic() < st.retry_at:
@@ -378,7 +399,7 @@ class MonitorService:
                 _log.info("monitor: stopping stream %s (%s)", stream_id, reason)
                 with contextlib.suppress(NotFound):
                     await self.streams.stop(stream_id, reason=reason)
-            self._state(stream_id).seen_done = runtime.run_id if runtime is not None else None
+            self._state(stream_id).seen_done = runtime
 
     async def stop_stream(self, stream_id: str) -> None:
         """The monitor was switched off: stop what it runs."""
@@ -413,7 +434,7 @@ class MonitorService:
                     await self.streams.start(fresh, asks, mode=RunMode.LIVE, source_factory=factory)
             except (OpenSpan03Error, Conflict, ValidationFailed) as exc:
                 st.failures += 1
-                delay = min(self.backoff_max_s, self.backoff_base_s * 2 ** (st.failures - 1))
+                delay = backoff_s(self.backoff_base_s, self.backoff_max_s, st.failures - 1)
                 st.retry_at = self.clock.monotonic() + delay
                 st.last_error = str(exc)[:300]
                 _log.warning("monitor: stream %s did not start: %s", stream.id, exc)

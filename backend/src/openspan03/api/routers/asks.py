@@ -24,7 +24,13 @@ from openspan03.api.deps import (
     Streams,
     problem_responses,
 )
-from openspan03.api.routers.streams import follow_asks, load_stream, stream_lock, watch_lock
+from openspan03.api.routers.streams import (
+    follow_asks,
+    load_stream,
+    stream_lock,
+    unlimited_store,
+    watch_lock,
+)
 from openspan03.api.schemas import AskCreateIn, AskOut, AskUpdateIn, CompileIn, CompileOut
 from openspan03.domain.ask_rules import analyse, preview_line
 from openspan03.domain.asks import Alert, AskSpec
@@ -198,9 +204,12 @@ async def update_ask(
             updated = ask.model_copy(update=update)
             Ask.model_validate(updated.model_dump())
             await uow.asks.update(updated)
+            asks = await uow.asks.list_for_stream(stream_id)
             await uow.commit()
         if (updated.spec, updated.enabled) != (ask.spec, ask.enabled):
             await follow_asks(store, streams, stream_id)
+        elif updated.question != ask.question:
+            streams.tell_asks(stream_id, asks)  # the alerts carry the wording
     return ask_out(updated, can_locate=can_locate)
 
 
@@ -216,10 +225,19 @@ async def delete_ask(
     cannot be brought back; applies from the next beat. To remove an ask from the lists but
     keep its history, archive it instead (`PATCH` with `archived: true`)."""
     async with await stream_lock(request, store, stream_id):
-        async with store.unit_of_work() as uow:
-            ask = await _load_ask(uow, stream_id, ask_id)
-            await uow.asks.delete(ask_id)
-            await uow.commit()
+        asks: list[Ask] = []
+        try:
+            async with unlimited_store(request).unit_of_work() as uow:
+                ask = await _load_ask(uow, stream_id, ask_id)
+                asks = await uow.asks.list_for_stream(stream_id)
+                # First: an alert of this ask would wait for the delete, and all others behind it.
+                streams.tell_asks(stream_id, [a for a in asks if a.id != ask_id])
+                await uow.asks.delete(ask_id)
+                await uow.commit()
+        except BaseException:
+            if asks:
+                streams.tell_asks(stream_id, asks)
+            raise
         if ask.enabled:
             await follow_asks(store, streams, stream_id)
 

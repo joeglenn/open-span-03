@@ -29,6 +29,7 @@ export function Modal({
   id?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
 
   // Whatever had focus when the dialog opened gets it back when it closes (or unmounts).
   // Declared before the effect that opens the dialog, so it reads focus before showModal moves it.
@@ -65,9 +66,13 @@ export function Modal({
         e.preventDefault();
         onClose();
       }}
+      onMouseDown={(e) => {
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        // A click on the backdrop lands on the <dialog> itself.
-        if (e.target === e.currentTarget) onClose();
+        // A click on the backdrop lands on the <dialog> itself; so does a drag that began inside
+        // (selecting text) and ended on the backdrop, which must not close it.
+        if (e.target === e.currentTarget && pressedBackdrop.current) onClose();
       }}
     >
       {open ? children : null}

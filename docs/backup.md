@@ -116,7 +116,10 @@ WantedBy=timers.target
 `30 3 * * * OPENSPAN03_ENV_FILE=... /path/tools/openspan03-backup backup --keep 14 || notify`.
 Archives are written next to the data by default: copy them to another machine or disk
 (the backup of a disk on the same disk is no backup) and keep at least one copy off the host.
-A backup needs room for the archive twice while it is built (the parts, then the tar).
+A backup needs room for the archive twice while it is built (the parts, then the tar), in a hidden
+`.partial-*` directory beside the archives. One that a killed backup left there is removed by the
+next backup once nothing in it has changed for a day; one that belongs to another user (a backup run
+with `sudo`, say) is only a warning, remove it yourself.
 
 ## Verify
 
@@ -127,7 +130,7 @@ tools/openspan03-backup verify <archive>
 Checks the `.sha256` file, reads the manifest, recomputes the sha256 and size of every
 part, lets `pg_restore --list` read the dump and `tar -t` the data part. It also refuses what a
 restore will not take (below). Nothing is restored and the stack is not touched. Run it on the copy that is off the host, after
-every copy. It proves the archive is intact, not that the app starts from it: do a
+every copy: it needs Docker and a checkout of this repository there, not the install or its env file. It proves the archive is intact, not that the app starts from it: do a
 restore into a scratch install now and then (`./x backup-test` does it on throwaway
 volumes).
 
@@ -142,7 +145,8 @@ tools/openspan03-backup restore <archive>            # --force to overwrite a no
    its checksums), so the content itself is checked, before anything is written: exit 3 for
    a part name other than `db.dump`, `data.tar`, `secret.key` and `env`; for a `data.tar` with a
    link, device or other special file, a path that is absolute or has `..`, a file over 8 GiB, or
-   files that add up to more than the data disk holds free (a sparse file counts its full size);
+   files that add up to more than the data disk has room for (its free space plus the present files,
+   which the restore replaces; a sparse file counts its full size; `verify` and `backup` do not check this);
    for a `db.dump` with an entry type this schema does not have (functions, triggers, rules,
    roles, ...), or SQL other than table rows (a COPY that is not a plain `COPY public.<table>
    (...) FROM stdin`). Only restore archives you made or got from someone you trust: the rows
@@ -195,5 +199,5 @@ memory and history are untouched.
 the addresses under Settings > Models.
 
 *Only the database is damaged* (the data dir is fine): `restore <archive> --force` also
-rewrites the files; to keep the newer files, restore the `db.dump` of a `tools/deploy`
-backup with `pg_restore` as under [Rolling back](operations.md#rolling-back) instead.
+puts the files back as they were in the archive. Files newer than the archive have no row in its
+database, so the app would not show them; copy `<data dir>/app` first if you want to keep them.

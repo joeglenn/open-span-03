@@ -46,8 +46,11 @@ python -m openspan03.adapters.persistence.revision_guard
 alembic upgrade head
 [ "${1:-}" != migrate ] || exit 0
 echo "openspan03-api-start: trusting X-Forwarded-For from $OPENSPAN03_FORWARDED_ALLOW_IPS" >&2
+# An open request may hold a stop for 5 s: Docker kills at 10 s, and the shutdown that writes the
+# buffered decisions comes after the requests.
 exec uvicorn openspan03.api.app:create_app --factory \
   --host "${OPENSPAN03_API_HOST:-0.0.0.0}" --port "${OPENSPAN03_API_PORT:-8000}" \
   --proxy-headers --forwarded-allow-ips "$OPENSPAN03_FORWARDED_ALLOW_IPS" \
   --log-config "${OPENSPAN03_LOG_CONFIG:-/app/log-config.json}" \
+  --timeout-graceful-shutdown 5 \
   --no-server-header

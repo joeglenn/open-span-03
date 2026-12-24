@@ -430,10 +430,8 @@ class RepositoryContract:
             await u.events.put(pending)  # the run's first write: not acknowledged yet
             await u.commit()
         async with uow() as u:
-            event = await u.events.get("ev-ack")
-            assert event is not None
-            assert event.acknowledged is False
-            await u.events.update(event.model_copy(update={"acknowledged": True}))  # the ack route
+            acknowledged = await u.events.acknowledge("ev-ack")  # the ack route
+            assert acknowledged == pending.model_copy(update={"acknowledged": True})
             await u.commit()
         later = [
             pending.model_copy(update={"confirmed": True}),  # pending -> confirmed
@@ -450,13 +448,6 @@ class RepositoryContract:
                 assert stored is not None
                 assert stored.acknowledged is True, write
                 assert (stored.confirmed, stored.end_ms) == (write.confirmed, write.end_ms)
-        async with uow() as u:  # update() keeps it too: acknowledging cannot be undone by a stale copy
-            await u.events.update(pending.model_copy(update={"end_ms": 1000}))
-            await u.commit()
-        async with uow() as u:
-            stored = await u.events.get("ev-ack")
-            assert stored is not None
-            assert (stored.acknowledged, stored.end_ms) == (True, 1000)
 
     async def test_feed_keyset_is_stable_with_ties(self, uow: Callable[[], UnitOfWork]) -> None:
         """Events tied on `at` (same run start, same media time, in several runs and streams)
@@ -543,13 +534,13 @@ class RepositoryContract:
             assert await u.events.list_for_run(r.id, ask_id=a.id) == [e1]
             assert await u.events.list_for_run(r.id, start_ms=200, end_ms=1000) == [e1]
             acked = e1.model_copy(update={"acknowledged": True, "confirmed": True, "end_ms": 900})
-            await u.events.update(acked)
+            await u.events.put(acked)
             await u.commit()
         async with uow() as u:
             assert await u.events.get(e1.id) == acked
             assert await u.events.get("missing") is None
             with pytest.raises(NotFound):
-                await u.events.update(acked.model_copy(update={"id": "missing"}))
+                await u.events.acknowledge("missing")
             with pytest.raises(Conflict):
                 await u.events.add(e2)
 
@@ -799,6 +790,37 @@ class RepositoryContract:
             assert [e.id for e in rest] == ["e04", "e05"]
             window = await u.events.page(r.id, ask_id=a.id, start_ms=500, end_ms=1500, limit=10)
             assert [e.id for e in window] == ["e02", "e03", "e04"]
+
+    async def test_newest_changes_and_alert_of_an_ask(self, uow: Callable[[], UnitOfWork]) -> None:
+        async with uow() as u:
+            s, a, r = await self._seed_run(u)
+            other = run(s.id)
+            await u.runs.add(other)
+
+            async def put(id_: str, start_ms: int, state: str | None = "on", **kw: Any) -> None:
+                values = {"run_id": r.id, "ask_id": a.id, "kind": EventKind.STATE_CHANGE} | kw
+                await u.events.put(Event(id=id_, to_state=state, start_ms=start_ms, **values))
+
+            await put("c1", 100)
+            await put("c2", 200, "off", confirmed=True)
+            await put("c3a", 300, "unknown")
+            await put("c3b", 300)  # a tie: by id
+            await put("rejected", 400, confirmed=False)
+            await put("nameless", 500, None)
+            await put("elsewhere", 600, run_id=other.id)
+            await put("nobody", 600, ask_id=None)
+            await put("al1", 100, kind=EventKind.ALERT)
+            await put("al2", 300, "yes", kind=EventKind.ALERT)
+            await u.commit()
+        async with uow() as u:
+            e = u.events
+            assert [x.id for x in await e.newest_changes(r.id, a.id, limit=9)] == ["c3b", "c3a", "c2", "c1"]
+            assert [x.id for x in await e.newest_changes(r.id, a.id, limit=2)] == ["c3b", "c3a"]
+            assert await e.newest_changes("none", a.id, limit=9) == []
+            assert await e.newest_alert(r.id, a.id) == await e.get("al2")
+            assert await e.newest_alert(r.id, a.id, start_ms=300) == await e.get("al2")
+            assert await e.newest_alert(r.id, a.id, start_ms=301) is None
+            assert await e.newest_alert(other.id, a.id) is None
 
     async def test_nearest_frame(self, uow: Callable[[], UnitOfWork]) -> None:
         async with uow() as u:

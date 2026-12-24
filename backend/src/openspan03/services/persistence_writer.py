@@ -27,6 +27,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from openspan03.clock import backoff_s
 from openspan03.domain.models import Decision, Event, FrameRecord, Run
 from openspan03.errors import NotFound
 from openspan03.metrics import Metrics
@@ -233,7 +234,7 @@ class PersistenceWriter:
                 self._set_down(
                     f"database unavailable ({type(exc).__name__}); {len(self._decisions)} rows waiting"
                 )
-                delay = min(self.config.retry_max_s, self.config.retry_base_s * 2 ** (attempt - 1))
+                delay = backoff_s(self.config.retry_base_s, self.config.retry_max_s, attempt - 1)
                 await self._sleep(delay * (0.5 + self._rng.random() / 2))
                 continue
             attempt = 0

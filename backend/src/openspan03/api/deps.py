@@ -93,10 +93,10 @@ def request_cookie(scope: Scope, settings: Settings) -> str | None:
 
 def _origin_key(origin: str) -> tuple[str, int] | None:
     """('host', port) of an origin such as http://example.org:8600, or None if malformed."""
-    parts = urlsplit(origin.strip())
-    if not parts.scheme or not parts.hostname:
-        return None
     try:
+        parts = urlsplit(origin.strip())
+        if not parts.scheme or not parts.hostname:
+            return None
         port = parts.port or _DEFAULT_PORTS.get(parts.scheme.lower())
     except ValueError:
         return None

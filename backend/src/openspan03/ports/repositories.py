@@ -183,12 +183,23 @@ class EventRepository(Protocol):
         """Like list_for_run, after the (start_ms, id) of the previous page's last event."""
         ...
 
-    async def update(self, event: Event) -> None: ...
+    async def acknowledge(self, event_id: str) -> Event:
+        """Mark the event as seen, change nothing else, and return it as stored."""
+        ...
 
-    async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
+    async def latest_state_changes(self, run_ids: Sequence[str], *, each_state: bool = False) -> list[Event]:
         """In one query: per (run, ask) the newest `state_change` event the deep model did not
-        reject (`confirmed` is not false): its `to_state` is the state the ask is in, and
-        `start_ms` is when that state began."""
+        reject (`confirmed` is not false) and that names a state (`to_state`): the ask
+        is in that state, since `start_ms`. `each_state`: the newest one to each state instead."""
+        ...
+
+    async def newest_changes(self, run_id: str, ask_id: str, *, limit: int) -> list[Event]:
+        """The ask's newest `limit` standing changes in the run (as in `latest_state_changes`),
+        newest first by (start_ms, id)."""
+        ...
+
+    async def newest_alert(self, run_id: str, ask_id: str, *, start_ms: int = 0) -> Event | None:
+        """The ask's newest `alert` in the run that starts at `start_ms` or later."""
         ...
 
     async def feed(
@@ -297,7 +308,10 @@ class MemoryNoteRepository(Protocol):
 
 class UserRepository(Protocol):
     async def add(self, user: User) -> None: ...
-    async def get(self, user_id: str) -> User | None: ...
+    async def get(self, user_id: str, *, for_update: bool = False) -> User | None:
+        """With `for_update` the row stays locked until the unit of work ends."""
+        ...
+
     async def get_by_username(self, username: str) -> User | None: ...
     async def count(self) -> int: ...
     async def update(self, user: User) -> None: ...

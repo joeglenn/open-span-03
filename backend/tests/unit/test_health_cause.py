@@ -97,6 +97,7 @@ def test_raw_masks_secret_pairs_too() -> None:
         ("perception endpoint not configured: no localization", "perception_not_configured"),
         ("perception endpoint down: no heatmaps", "perception_down"),
         ("perception unavailable: timeout", "perception_unavailable"),
+        ("heatmaps unavailable: the model could not be loaded", "heatmaps_unavailable"),
         ("perception has no detector (cpu only): heatmap boxes only", "perception_no_detector"),
         ("something else entirely", "endpoint_note"),
     ],

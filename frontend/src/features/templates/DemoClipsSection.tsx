@@ -2,6 +2,7 @@ import { ChevronDown, Film } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
+import { RefreshNotice } from "@/app/PageStatus";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { api } from "@/lib/api/client";
 import { describeError } from "@/lib/api/messages";
@@ -75,6 +76,7 @@ function DemoClipList() {
   }, [reload]);
   return (
     <div className="flex flex-col gap-4">
+      <RefreshNotice of={clips} />
       {clips.state === "loading" ? <LoadingState label="Loading the demo clips" /> : null}
       {clips.state === "error" ? (
         <ErrorState title={describeError(clips.error).title} onRetry={clips.reload}>

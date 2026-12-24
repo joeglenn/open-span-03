@@ -360,3 +360,9 @@ def test_the_system_status_shows_the_notes_that_still_wait(tmp_path: Path) -> No
         vectors = body["memory_vectors"]
         assert vectors["state"] in {"idle", "working", "waiting_for_embedder"}
         assert {"embedder", "waiting", "waiting_after_model_change", "embedded"} <= set(vectors)
+
+
+def test_the_backoff_stays_at_its_maximum_after_a_thousand_failures() -> None:
+    job = VectorBackfill(InMemoryMemoryRepository(InMemoryStore()), None, FakeClock(T0))
+    job._failures = 1100
+    assert job._failed("down", "database_unavailable") == 30.0

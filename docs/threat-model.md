@@ -64,7 +64,8 @@ protects, from whom, and what it does not protect. Operations details are in
   `memory.busy`). Not capped: disk used by uploads and frames beyond the existing retention
   and disk-pressure rules.
 - Changing the password ends every other session of the admin (a stolen cookie stops
-  working) but leaves API tokens valid. Choice: tokens are separate credentials that the
+  working), and a sign-in with the old password that is under way at that moment is refused,
+  but it leaves API tokens valid. Choice: tokens are separate credentials that the
   admin lists and deletes by name; a rotated password should not silently break scripts.
   If the password was exposed together with a token, delete the tokens too. Wrong current
   passwords count against the same limits as sign-in; success and failure are audited

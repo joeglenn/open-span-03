@@ -31,7 +31,8 @@ What `tools/deploy` does, in order:
 4. runs the migrations with the new image (`openspan03-api-start migrate`);
 5. brings the stack up on the new images and waits for `/readyz`;
 6. runs `deploy/smoke.sh`;
-7. records the release and prunes all but the last three (and their images);
+7. records the release and prunes all but the last three (and their images), never the one that ran
+   before;
 8. prints the rollback commands.
 
 Migrations run forward only. They are tested against data: for each revision of the chain
@@ -153,10 +154,12 @@ longer read; remove them from your env file. A new install has none of this.
 ## Roll back
 
 Migrations are **not** guaranteed to work with older code, so an older release is never started on
-a database that a newer one has migrated. What you can do depends on whether the upgrade ran a
-migration; `tools/deploy` prints the right commands at its end.
+a database that a newer one has migrated. What you can do depends on whether a migration ran
+since that release; `tools/deploy` compares the database with the migrations the previous release knows
+(so a release that migrated and then failed its smoke test counts too) and prints the right commands at its end (after the first deploy over an
+install started from a checkout, [install.md](install.md), they go back to that checkout and its images).
 
-**No migration ran** (the deploy said "no migrations to run"): the database still fits the
+**No migration ran** (the deploy said "still fits the previous release"): the database still fits the
 previous release, so a code-only switch is safe. Start that release's images and move the link:
 
 ```sh
@@ -164,7 +167,7 @@ OPENSPAN03_ENV_FILE=<env file> OPENSPAN03_RELEASE=<old sha> docker compose -f <b
 ln -sfn <old sha> <base>/releases/current
 ```
 
-**A migration ran** (the deploy took a backup first): going back means restoring the archive
+**A migration ran** (the deploy that ran it took a backup first): going back means restoring the archive
 taken before the upgrade, with the **old** release. Everything saved after the upgrade (frames,
 notes, decisions, setting changes) is lost; it is the price of an older schema.
 
@@ -186,7 +189,7 @@ no backup is taken. The same check is in the API image's start script: started b
 database it prints one message and exits with code 78; it neither migrates nor serves. Both say
 the same thing: restore an archive taken before the upgrade, or deploy the newer release again.
 
-All of this is run by `./x deploy-test` (a gate step, `deploy/deploy-test/run.sh`, stage 6): an
+All of this is run by `./x deploy-test` (a gate step, `deploy/deploy-test/run.sh`, stages 6 and 7b): an
 upgrade with a migration, the refusal with the app left untouched, the printed restore command,
 then `/readyz` and the pre-upgrade data on the older release.
 

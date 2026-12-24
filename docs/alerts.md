@@ -33,7 +33,8 @@ per run:
 - **When it fires.** The alert fires once per incident, when the incident is `min_duration_s`
   old and the state is `on`.
   - Live streams: a timer.
-  - Files analysed faster than real time: the media time of the next state change.
+  - Files analysed faster than real time: the media time of the next state change, or of the last
+    frame when the file ends with the state on.
   - Time spent off within the cooldown counts towards the duration, so a door that
     flickers open-closed-open for a minute still alerts.
 - **The alert record.** An `events` row of kind `alert`. Its id comes from run, ask and
@@ -42,6 +43,38 @@ per run:
   or holds `alert`.
 - **Publishing.** The alert goes out on `ALERTS_TOPIC` and on the run's events topic,
   and the dispatcher is woken.
+
+### After a restart
+
+Incidents live in memory. When a run goes on in a new process (a deploy, a crash), the service reads
+each ask's incident back from the stored state changes before the run's next change is looked at:
+
+- **A state that is on and has not alerted** still does: at once if it has been on for
+  `min_duration_s`, else when the rest of that time is up. The time counts in the run's media time,
+  so the time the app was away does not count.
+- **An incident that has alerted** stays the same incident: a state that flickers within the
+  cooldown after the restart gives no second alert. So does an alert whose state change a crash cut off.
+- An incident that was over before the restart is never raised afterwards.
+- Only what was stored before the first change this process has yet to look at is read back, so
+  changes stored while the service was behind, or the database away, are judged one by one.
+- At most the newest 5000 state changes of an ask are read. A state that flapped through all of them
+  without one cooldown in between counts as one incident, which has alerted if the run has any alert.
+- Where retention removed the start of an incident, it counts as alerted.
+
+A run that restarts to take an ask change keeps its incidents in memory.
+
+### When an ask is edited during an incident
+
+- A new wording, `min_duration_s` or `cooldown_s` applies to the incident that is going on: it keeps
+  its start, and one that has alerted does not alert again. Alerts carry the question as it reads
+  when they fire.
+- A rule that is added, or whose `on` is changed, while the state is already on counts from when the
+  state came on, so it can alert at once.
+- An ask that is disabled (or deleted) stops waiting and does not alert. Enabled again, it is
+  read back like after a restart.
+- An ask leaves the alert service before its rows are deleted, which can take a while on a long
+  history, so the other alerts do not wait for that. If the delete fails, the ask is back, and
+  what changed meanwhile is judged then.
 
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
@@ -80,7 +113,8 @@ deadline of **6 s** (`confirm_deadline_s`, queue wait included) counts from the 
 when the deep model has not answered by then the change stands as unconfirmed (`confirmed:
 null`), is stored, alerts and goes to the webhooks. So a hung or slow deep model adds at most
 6 s plus one beat (the default model gives 1 to 2.6 beats a second, [models.md](models.md#what-was-measured)) to a change, its alert and its webhook; a
-healthy one adds well under a second. A rejection that arrives in time still stops the alert
+healthy one adds well under a second. The answer is applied when it comes, also while no frame does
+(the camera was cut off right after the change) or the fast model is down. A rejection that arrives in time still stops the alert
 (a change the deep model rejected never alerts). While confirmations miss their deadline the
 stream is `degraded` with the cause (or, beside a worse one, the note) `deep_endpoint_slow`; it goes away when the deep model answers, or 60 s
 after the last miss.
@@ -99,11 +133,15 @@ memory, in order,** and written when it is back:
 - The alert is written once (its id comes from run, ask and incident start): the `events` row and one outbox
   item per webhook in one transaction, then it goes out on the bus and the dispatcher is woken.
   Its time (`t_media_ms`) is the incident's true start and `at` is when the alert was decided; the webhook body
-  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it.
+  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it,
+  but a wait that is over first looks at the ask's changes that are still held.
 - **Cap:** 200 alerts and 2000 state changes (all streams together). Beyond that the newest are
   dropped and counted: `openspan03_alerts_lost` (Prometheus), `openspan03_alerts_held` shows what
   waits now, and while the database is down each stream's `database_down` detail says how many
   are held and how many were lost.
+- **A run that was never stored** (the database went away just as it started, and it ended before the
+  database was back) cannot have an alert: its alert is given up and counted as lost once the database
+  has answered for 60 s without the run's row, so the alerts behind it go on.
 - **A restart loses what is held.** The hold is memory only: if the app process dies (or is
   stopped while the database is still away) the held alerts and changes are gone, the log says
   how many, and their webhooks never fire. There is no durability beyond the database itself.
@@ -236,6 +274,7 @@ the outbox and without retries. It returns a `DeliveryResult` (`ok`, `status`, `
 | two dispatchers with their own connection pools drain 300 items: no item twice (the old read-then-update claim delivered all 300 twice) | `tests/integration/test_outbox_concurrency.py`, PostgreSQL | synthetic rows |
 | a row is `delivered` only after a 2xx (status table, resets while the answer is read, a raising sender), a crash between the answer and the stored result retries after the lease with the same id, an open breaker loses no row, a requeue cannot touch a delivered row | `tests/unit/test_alert_delivery_guarantees.py`; the requeue also on PostgreSQL in `tests/integration/test_outbox_requeue.py` | synthetic |
 | the fault suite (scenarios 5, 7, 8) checks every stored alert against a receiver that records each request and keeps what a reset removed (`GET /receiver/archive`) | `backend/tests/fault/` | real clip as the camera |
+| a restart in the middle of an incident: the wait goes on, no second alert, a history of 200 000 changes | `tests/unit/test_alerts_restart.py`; PostgreSQL in `tests/integration/test_webhooks_postgres.py` | drawn frames, synthetic rows |
 | rules, retries, breaker, API routes | `tests/unit/test_alerts.py`, `tests/unit/test_api_live.py` | synthetic |
 
 ## Not done here

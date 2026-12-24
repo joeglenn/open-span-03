@@ -51,6 +51,7 @@ export const REASONS: Record<string, { kind: ReasonKind; sentence: string }> = {
   perception_not_configured: { kind: "note", sentence: "The perception service is not set up: no heatmaps or boxes." },
   perception_down: { kind: "note", sentence: "The perception service is not answering: no heatmaps or boxes for now." },
   perception_unavailable: { kind: "note", sentence: "The perception service is unavailable: no heatmaps or boxes for now." },
+  heatmaps_unavailable: { kind: "note", sentence: "The heatmap model is not answering: boxes go on without heatmaps for now." },
   perception_no_detector: { kind: "note", sentence: "The perception service has no detector for this question: no boxes." },
   disk_full: { kind: "note", sentence: "The data disk is full: frames are not kept. Answers keep coming. Free some space." },
   // The monitor

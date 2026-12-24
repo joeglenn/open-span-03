@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import ssl
+import time
 from typing import Any
 
 import httpcore
@@ -107,13 +108,20 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         except UrlRejected as exc:
             raise httpcore.ConnectError(f"URL not allowed: {exc}") from exc
         failure: Exception | None = None
-        for address in addresses:
+        started = time.monotonic()
+        for i, address in enumerate(addresses):
+            # An equal share of the time left, so a dead address leaves some for the next one.
+            share = (
+                None
+                if timeout is None
+                else max(0.0, started + timeout - time.monotonic()) / (len(addresses) - i)
+            )
             try:
                 stream = await self._inner.connect_tcp(
-                    address, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+                    address, port, timeout=share, local_address=local_address, socket_options=socket_options
                 )
                 return _OneWriteStream(stream)
-            except httpcore.ConnectError as exc:
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
                 failure = exc
         raise failure or httpcore.ConnectError(f"no address for {host}")
 

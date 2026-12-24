@@ -7,6 +7,8 @@ from typing import Any
 
 import numpy as np
 import pytest
+import torch
+from PIL import Image
 
 from openspan03_perception.detector import (
     DetectorService,
@@ -17,6 +19,8 @@ from openspan03_perception.detector import (
     phrases_of,
     postprocess,
 )
+from openspan03_perception.detectors.owlv2 import Owlv2Preparer
+from openspan03_perception.heatmap import decode_rgb
 from openspan03_perception.service import Busy, ModelUnavailable, ShuttingDown, State
 from tests.conftest import make_jpeg
 from tests.tiny_owl import INFO, CountingDetector, tiny_detector, tiny_preparer
@@ -113,6 +117,26 @@ def test_tiny_owlv2_scores_every_phrase_and_maps_boxes_into_the_frame():
     # the same frame alone gives the same scores (batching does not change results)
     alone = det.detect([wide], [["dog", "cat"]])[0]
     np.testing.assert_allclose(alone.scores, outs[0].scores, atol=1e-5)
+
+
+def test_a_long_thin_picture_is_shrunk_before_it_is_padded_to_a_square():
+    """8192 x 16 is a JPEG of a few KB, but 8192 x 8192 once padded: about 10 GB in the processor."""
+    seen = []
+
+    def processor(images: Image.Image, return_tensors: str) -> dict[str, torch.Tensor]:
+        seen.append(images.size)
+        return {"pixel_values": torch.zeros(1, 3, 64, 64)}
+
+    thin = Owlv2Preparer(processor)(make_jpeg(1, size=(8192, 16)))
+    assert seen == [(1920, 4)]
+    assert (thin.width, thin.height) == (8192, 16)
+
+
+def test_a_usual_picture_reaches_the_processor_unchanged():
+    prep = tiny_preparer()
+    jpeg = make_jpeg(1, size=(1920, 1080))
+    direct = prep.processor(images=decode_rgb(jpeg), return_tensors="pt")["pixel_values"]
+    assert torch.equal(prep(jpeg).data, direct)
 
 
 def test_tiny_owlv2_caches_phrase_embeddings():

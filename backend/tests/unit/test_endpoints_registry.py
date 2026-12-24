@@ -210,6 +210,69 @@ async def test_perception_health_states(status: str, state: EndpointState) -> No
         assert row.capabilities.model == "google/tipsv2-b14"
 
 
+class FailingLoad:
+    """A perception service whose model load failed: /health says so, detection still works, and each
+    heatmap request tries the load again (perception/service.py)."""
+
+    def __init__(self) -> None:
+        self.memory_free = False
+        self.loads = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            status = "ready" if self.memory_free and self.loads else "failed"
+            return httpx.Response(200, json={"status": status, "last_error": "OutOfMemoryError"})
+        if request.url.path == "/v1/detect":
+            return httpx.Response(200, json={})
+        self.loads += 1
+        if self.memory_free:
+            return httpx.Response(200, json={})
+        return httpx.Response(503, json={"error": {"code": "model_unavailable", "message": "no memory"}})
+
+
+def failing_perception(service: FailingLoad, clock: FakeClock) -> Endpoint:
+    perception = endpoint("perception", Script(), clock)
+    perception.client = EndpointClient(
+        "perception",
+        "http://perception.test",
+        clock=clock,
+        transport=httpx.MockTransport(service),
+        retry=RetryPolicy(attempts=1),
+        breaker=perception.breaker,
+    )
+    return perception
+
+
+async def test_a_failed_model_load_is_tried_again_after_the_open_period() -> None:
+    """The service loads its model again only when a request arrives, so probes that read "failed"
+    every second must not keep the breaker open."""
+    clock = FakeClock()
+    service = FailingLoad()
+    perception = failing_perception(service, clock)
+    reg = registry(clock, perception)
+    for _ in range(2):
+        with pytest.raises(InferenceUnavailable, match="no memory"):
+            await perception.client.post_json("/v1/heatmap", {})
+    assert state(perception) is BreakerState.OPEN
+    service.memory_free, service.loads = True, 0
+    for _ in range(30):  # the breaker of these tests stays open for 30 s
+        assert await reg.probe("perception") is EndpointState.DOWN
+        clock.advance(1.0)
+    await perception.client.post_json("/v1/heatmap", {})  # the trial loads the model
+    assert await reg.probe("perception") is EndpointState.READY
+    assert state(perception) is BreakerState.CLOSED
+
+
+async def test_a_failed_model_load_is_shown_while_the_detectors_answer() -> None:
+    clock = FakeClock()
+    perception = failing_perception(FailingLoad(), clock)
+    reg = registry(clock, perception)
+    await perception.client.post_json("/v1/detect", {})
+    assert await reg.probe("perception") is EndpointState.DOWN
+    assert view(reg, "perception").detail == "OutOfMemoryError"
+    await perception.client.post_json("/v1/detect", {})  # and detection goes on
+
+
 @pytest.mark.parametrize("status", ["dancing", ["ready"], {"a": 1}, 7, None])
 async def test_perception_with_garbage_health_is_down(status: object) -> None:
     clock = FakeClock()

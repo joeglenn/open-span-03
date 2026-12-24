@@ -507,3 +507,30 @@ async def test_webhook_event_filter(hooks_filter: list[str]) -> None:
         await uow.commit()
     await AlertService(bus=bus, store=store, clock=clock).handle(change("yes", 0))
     assert len(await outbox(store)) == (0 if hooks_filter == ["state_change"] else 1)
+
+
+async def test_an_alert_that_arrives_during_a_delivery_is_sent_right_after_it() -> None:
+    store = InMemoryStore()
+    await seeded(store)
+    busy, answer = asyncio.Event(), asyncio.Event()
+
+    class SlowSender(ScriptedSender):
+        async def send(
+            self, url: str, body: bytes, headers: Mapping[str, str], *, timeout_s: float
+        ) -> DeliveryResult:
+            busy.set()
+            await answer.wait()
+            return await super().send(url, body, headers, timeout_s=timeout_s)
+
+    sender = SlowSender()
+    dispatcher = WebhookDispatcher(store, sender, FakeClock(T0), DispatcherConfig(poll_s=60))
+    await enqueue(store)
+    dispatcher.start()
+    await asyncio.wait_for(busy.wait(), 2)
+    await enqueue(store, at=T0 - timedelta(seconds=1))
+    dispatcher.wake()
+    answer.set()
+    async with asyncio.timeout(2):
+        while len(sender.calls) < 2:
+            await asyncio.sleep(0.01)
+    await dispatcher.stop()

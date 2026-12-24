@@ -460,18 +460,30 @@ class _Events:
         result: Event | None = self._tx.get("events", event_id)
         return result
 
-    async def latest_state_changes(self, run_ids: Sequence[str]) -> list[Event]:
+    async def latest_state_changes(self, run_ids: Sequence[str], *, each_state: bool = False) -> list[Event]:
         wanted = set(run_ids)
-        best: dict[tuple[str, str], Event] = {}
+        best: dict[tuple[str, ...], Event] = {}
         for e in self._tx.rows("events"):
             if e.run_id not in wanted or e.ask_id is None or e.kind is not EventKind.STATE_CHANGE:
                 continue
-            if e.confirmed is False:
+            if e.confirmed is False or e.to_state is None:
                 continue
-            key = (e.run_id, e.ask_id)
+            key = (e.run_id, e.ask_id, e.to_state) if each_state else (e.run_id, e.ask_id)
             if key not in best or (e.start_ms, e.id) > (best[key].start_ms, best[key].id):
                 best[key] = e
         return [best[k] for k in sorted(best)]
+
+    async def newest_changes(self, run_id: str, ask_id: str, *, limit: int) -> list[Event]:
+        rows = [
+            e
+            for e in await self.list_for_run(run_id, ask_id=ask_id)
+            if e.kind is EventKind.STATE_CHANGE and e.confirmed is not False and e.to_state is not None
+        ]
+        return rows[::-1][:limit]
+
+    async def newest_alert(self, run_id: str, ask_id: str, *, start_ms: int = 0) -> Event | None:
+        rows = await self.list_for_run(run_id, ask_id=ask_id, start_ms=start_ms)
+        return next((e for e in reversed(rows) if e.kind is EventKind.ALERT), None)
 
     async def list_for_run(
         self, run_id: str, *, ask_id: str | None = None, start_ms: int = 0, end_ms: int | None = None
@@ -500,8 +512,13 @@ class _Events:
             rows = [e for e in rows if (e.start_ms, e.id) > after]
         return rows[:limit]
 
-    async def update(self, event: Event) -> None:
-        self._tx.replace("events", event.id, self._keeping_ack(event))
+    async def acknowledge(self, event_id: str) -> Event:
+        event = await self.get(event_id)
+        if event is None:
+            raise NotFound(f"event {event_id}")
+        event = event.model_copy(update={"acknowledged": True})
+        self._tx.put("events", event_id, event)
+        return event
 
     async def feed(
         self,
@@ -662,7 +679,7 @@ class _Users:
             raise Conflict("users: there is already an admin")  # uq_users_single_admin
         self._tx.insert("users", user.id, user)
 
-    async def get(self, user_id: str) -> User | None:
+    async def get(self, user_id: str, *, for_update: bool = False) -> User | None:
         result: User | None = self._tx.get("users", user_id)
         return result
 

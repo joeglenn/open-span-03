@@ -11,6 +11,7 @@ import { highDetailView } from "@/features/detail/highDetail";
 import { limitedText, limitedTodo, sharedNote } from "@/features/watch/limited";
 import { endpointView } from "./inference";
 import { Page, PageHeader } from "./PageHeader";
+import { RefreshNotice } from "./PageStatus";
 import { sectionFor } from "./sections";
 import { useSystemStatus } from "./useSystemStatus";
 
@@ -132,6 +133,7 @@ export function SystemPage() {
   return (
     <Page>
       <PageHeader title={section.label} summary={section.summary} />
+      <RefreshNotice of={status} />
       {status.state === "loading" ? <LoadingState label="Loading system status" /> : null}
       {/* A disk that is low or full, or has a note, comes first: a warning before it is full must be seen. */}
       {status.state === "ready" && diskNeedsAttention(status.data) ? <DiskSection status={status.data} /> : null}

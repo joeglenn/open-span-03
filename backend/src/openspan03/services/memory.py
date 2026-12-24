@@ -1042,9 +1042,10 @@ async def event_history(
             run_ids = [run_id]
         else:
             run_ids = [r.id for r in reversed((await uow.runs.list_for_stream(stream_id))[:max_runs])]
-        events: list[Event] = []
-        for rid in run_ids:  # oldest run first: media time restarts with each run
-            events += await uow.events.list_for_run(rid)
+        # The newest change to each state says as much as all of them, and a run may hold weeks of them.
+        events = await uow.events.latest_state_changes(run_ids, each_state=True)
+    order = {rid: i for i, rid in enumerate(run_ids)}  # oldest run first: media time restarts with each run
+    events.sort(key=lambda e: (order[e.run_id], e.start_ms, e.id))
     out: dict[str, str] = {}
     for ask_id, spec in wanted:
         state = history_state(spec, ask_id, events)
