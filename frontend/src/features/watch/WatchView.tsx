@@ -992,7 +992,7 @@ function WatchLoaded({
           spec={drawer.spec}
           trace={
             drawer.mode === "edit" && drawer.ask && runId ? (
-              <DecisionTrace key={runId} runId={runId} askId={drawer.ask.id} headMs={store.head} />
+              <DecisionTrace key={runId} runId={runId} askId={drawer.ask.id} headMs={head} />
             ) : undefined
           }
           onSave={async (question, spec) => {

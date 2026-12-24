@@ -76,6 +76,48 @@ describe("the camera form and a run started by hand", () => {
     await wait(100);
     expect(patches(calls, "/monitor")[0]).toMatchObject({ enabled: false });
   });
+
+  it("a changed schedule is followed: the hint says so and the switch is sent as shown", async () => {
+    const calls = byHand();
+    renderApp("/monitors");
+    await wait(50);
+    const form = await openForm();
+    const [always, windows] = [form.getByRole("radio", { name: "Always" }), form.getByRole("radio", { name: "On days and times" })];
+    const [other, stored] = always.matches(":checked") ? [windows, always] : [always, windows];
+    fireEvent.click(other);
+    expect(form.getByRole("switch", { name: /Monitor on/ })).toHaveAccessibleName(/saving makes it follow the schedule/);
+    fireEvent.click(stored);
+    expect(form.getByRole("switch", { name: /Monitor on/ })).toHaveAccessibleName(/started by hand; off stops it/);
+    fireEvent.click(other);
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/monitor")[0]).toMatchObject({ enabled: true });
+  });
+
+  it("a changed schedule with the switch moved off still stops it", async () => {
+    const calls = byHand();
+    renderApp("/monitors");
+    await wait(50);
+    const form = await openForm();
+    for (const radio of form.getAllByRole("radio", { name: /^(Always|On days and times)$/ })) if (!radio.matches(":checked")) fireEvent.click(radio);
+    fireEvent.click(form.getByRole("switch", { name: /Monitor on/ }));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/monitor")[0]).toMatchObject({ enabled: false });
+  });
+
+  it("a cadence and a High detail edit do not send the switch", async () => {
+    const calls = byHand();
+    renderApp("/monitors");
+    await wait(50);
+    const form = await openForm();
+    fireEvent.change(form.getByRole("combobox", { name: "Cadence preset" }), { target: { value: "eco" } });
+    fireEvent.click(form.getByRole("switch", { name: /High detail/ }));
+    fireEvent.click(form.getByRole("button", { name: "Save" }));
+    await wait(100);
+    expect(patches(calls, "/monitor")[0]).toMatchObject({ cadence_preset: "eco" });
+    expect(patches(calls, "/monitor")[0]).not.toHaveProperty("enabled");
+  });
 });
 
 describe("the switch after a click", () => {
