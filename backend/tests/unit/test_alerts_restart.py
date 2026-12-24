@@ -18,6 +18,7 @@ from openspan03.clock import FakeClock, SystemClock
 from openspan03.domain.asks import Alert
 from openspan03.domain.models import Event, EventKind, RunMode, StreamKind
 from openspan03.domain.retention import RunTrim
+from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.sources import Frame
 from openspan03.services.alerts import AlertService
 from openspan03.services.executors import Executors
@@ -521,6 +522,51 @@ async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     await app.idle()
     assert [i.payload["ask"]["question"] for i in await outbox(store)] == ["Is the garden gate open?"]
     await app.alerts.stop()
+
+
+async def test_a_restart_for_changed_asks_that_fails_ends_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stop said that the same run goes on at once, so its timers were kept; it did not."""
+    rule = Alert(on="yes", min_duration_s=2)
+    store, bus, clock = InMemoryStore(), InMemoryEventBus(), SystemClock()
+    stream, (ask,) = stream_and_asks((RED.model_copy(update={"alert": rule}),), kind=StreamKind.RTSP)
+    await seed(store, stream, [ask])
+    pools = Executors.create(image_threads=2, io_threads=1)
+    alerts = AlertService(bus=bus, store=store, clock=clock)
+    await alerts.start()
+    scheduler = InferenceScheduler(clock, concurrency={"fast": 1})
+    manager = StreamManager(
+        scheduler=scheduler, backend=TruthBackend(), bus=bus, frame_store=InMemoryFrameStore(),
+        executors=pools, clock=clock, store=store, config=FAST_CONFIG, perception=lambda: None,
+    )  # fmt: skip
+    manager._sources = lambda *_: (
+        lambda start: ListSource(scene_frames(), live=True, interval_s=0.05, start_ms=start)
+    )
+    manager.on_asks.append(alerts.follow_asks)
+
+    async def fail(*_: Any) -> Any:
+        raise DatabaseUnavailable("away")
+
+    try:
+        run_id = (await manager.start(stream, [ask], mode=RunMode.LIVE)).run_id
+        async with asyncio.timeout(5):
+            while not alerts._timers:
+                await asyncio.sleep(0.01)
+        monkeypatch.setattr(manager, "resume", fail)
+        edited = ask.model_copy(update={"spec": RED.model_copy(update={"alert": rule, "target": "a square"})})
+        with pytest.raises(DatabaseUnavailable):
+            await manager.apply_asks(stream, [edited], run_id)
+        await asyncio.sleep(2.2)
+        assert not alerts._timers
+        assert not alerts._trackers
+        async with store.unit_of_work() as uow:
+            kinds = [e.kind for e in await uow.events.list_for_run(run_id)]
+        assert EventKind.STATE_CHANGE in kinds
+        assert EventKind.ALERT not in kinds
+    finally:
+        await manager.shutdown()
+        await alerts.stop()
+        await scheduler.aclose()
+        pools.shutdown()
 
 
 # --- the run ends while the state is on ---------------------------------------------------------
