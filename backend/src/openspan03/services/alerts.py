@@ -719,6 +719,8 @@ class AlertService:
         self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker
     ) -> None:
         await self._sleep(seconds)
+        while self._first_waiting(key) is not None:  # the state may have gone off meanwhile
+            await self._sleep(self._retry_s)
         if self._timers.get(key) is asyncio.current_task():
             del self._timers[key]
         info = self._info.get(key)  # the question as it reads now

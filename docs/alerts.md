@@ -133,7 +133,8 @@ memory, in order,** and written when it is back:
 - The alert is written once (its id comes from run, ask and incident start): the `events` row and one outbox
   item per webhook in one transaction, then it goes out on the bus and the dispatcher is woken.
   Its time (`t_media_ms`) is the incident's true start and `at` is when the alert was decided; the webhook body
-  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it.
+  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it,
+  but a wait that is over first looks at the ask's changes that are still held.
 - **Cap:** 200 alerts and 2000 state changes (all streams together). Beyond that the newest are
   dropped and counted: `openspan03_alerts_lost` (Prometheus), `openspan03_alerts_held` shows what
   waits now, and while the database is down each stream's `database_down` detail says how many
