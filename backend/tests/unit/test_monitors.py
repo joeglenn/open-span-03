@@ -382,6 +382,22 @@ async def test_a_user_stop_holds_after_the_run_was_resumed() -> None:
         await rig.close()
 
 
+async def test_a_camera_whose_question_is_being_deleted_does_not_hold_up_the_others() -> None:
+    rig = Rig(FakeClock(T0))
+    try:
+        busy, other = await camera(rig.store), await camera(rig.store)
+        async with rig.monitors.locks.setdefault(
+            busy.id, asyncio.Lock()
+        ):  # what the delete route holds, for as long as the delete takes
+            await asyncio.wait_for(rig.monitors.reconcile(), 2)
+            assert running(rig, other.id)
+            assert not running(rig, busy.id)
+        await rig.monitors.reconcile()  # the next tick
+        assert running(rig, busy.id)
+    finally:
+        await rig.close()
+
+
 async def test_disabled_monitors_and_streams_without_asks_are_left_alone() -> None:
     rig = Rig(FakeClock(T0))
     try:

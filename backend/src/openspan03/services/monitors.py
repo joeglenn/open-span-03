@@ -350,6 +350,9 @@ class MonitorService:
         for stream in streams:
             if stream.kind not in MONITOR_KINDS or (wanted is not None and stream.id not in wanted):
                 continue
+            lock = self.locks.get(stream.id)
+            if wanted is None and lock is not None and lock.locked():
+                continue  # its question is being deleted, say: the next pass sees to it
             try:
                 await self._reconcile(stream)
             except Exception as exc:  # one stream's trouble never stops the others
