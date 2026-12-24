@@ -113,8 +113,8 @@ after it, roll back as below. Take a full backup first (`tools/openspan03-backup
 ### Rolling back
 
 `tools/deploy` prints the commands for the deploy it just made, with the paths filled in. There are
-two cases, both in [upgrade.md](upgrade.md#roll-back): when no migration ran, start the previous
-release's images again; when one ran, restore the archive taken before it with
+two cases, both in [upgrade.md](upgrade.md#roll-back): when no migration ran since the previous
+release, start its images again; when one ran, restore the archive taken before it with
 `tools/openspan03-backup restore`. An older release refuses to start on a database that a newer one
 has migrated, so switching the code alone does not work there.
 

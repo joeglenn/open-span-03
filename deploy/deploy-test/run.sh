@@ -20,9 +20,12 @@
 #      the older release on the migrated database is refused before anything changes (the
 #      running app, its containers and the database are untouched); the printed restore
 #      command brings the older release back, answering /readyz with the data of before the
-#      upgrade; a deploy that ran no migration prints the code-only rollback;
+#      upgrade;
 #   7. the release that ran before a deploy is never pruned, also after two rollbacks to it, and
 #      the printed code-only rollback works;
+#   7b. after a release that migrated and then failed its smoke test, the next deploy (with and without
+#      a migration of its own) prints the restore of an archive the release before both can take, and
+#      so does deploying the same release again;
 #   8. the first deploy over an install started from a checkout (docs/install.md) prints commands
 #      that go back to that checkout, without and with a migration.
 set -euo pipefail
@@ -82,6 +85,12 @@ NEW="$(git commit-tree "$NEW_TREE" -p "$SHA" -m "newer release")"
 B="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m B)"
 C="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m C)"
 D="$(git commit-tree "$SHA^{tree}" -p "$SHA" -m D)"
+# Stage 7b: the newer release with a smoke test that fails, and one with a second migration on top.
+FAIL_BLOB="$(printf '#!/bin/sh\nexit 1\n' | git hash-object -w --stdin)"
+BLOB2="$(git cat-file blob "$BLOB" | sed "s/deploy_test_probe/deploy_test_probe2/; s/^revision = .*/revision = \"9999b\"/; s/^down_revision = .*/down_revision = \"$NEXT_REV\"/" | git hash-object -w --stdin)"
+tree_with() { GIT_INDEX_FILE="$WORK/new.index" bash -c "git read-tree $NEW_TREE && git update-index --add --cacheinfo $1 && git write-tree"; }
+BROKEN="$(git commit-tree "$(tree_with "100755,$FAIL_BLOB,deploy/smoke.sh")" -p "$SHA" -m broken)"
+NEWER="$(git commit-tree "$(tree_with "100644,$BLOB2,$(dirname "$NEWEST")/9999b_deploy_test_probe2.py")" -p "$SHA" -m newer)"
 unset GIT_WORK_TREE
 rm -f "$WORK/new.index"
 
@@ -102,7 +111,7 @@ step_back() { dc stop api web >/dev/null 2>&1; dc run --rm --no-deps api alembic
 
 cleanup() {
   dc down --volumes --remove-orphans >/dev/null 2>&1 || true
-  for tag in "$SHA" "$NEW" "$B" "$C" "$D" local current; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
+  for tag in "$SHA" "$NEW" "$B" "$C" "$D" "$BROKEN" "$NEWER" local current; do docker image rm "$PREFIX-api:$tag" "$PREFIX-web:$tag" >/dev/null 2>&1 || true; done
   rm -rf "$WORK/git"
 }
 trap cleanup EXIT
@@ -166,15 +175,14 @@ echo "deploy-test: 6. rollback after a migrating upgrade"
 OLD_HEAD="$(revision)"  # the older release (the tree under test) is at its own head
 out="$(deploy --local "$OLD")" || { echo "$out"; bad "deploying the older release failed"; exit 1; }
 grep -q "no migrations to run: no backup taken" <<<"$out" && ok "the older release runs on its own revision, no backup" || bad "older release: expected 'no migrations to run'"
-grep -q "No migration ran in this deploy" <<<"$out" && grep -q "up --detach --wait" <<<"$out" \
-  && ok "no migration ran: the code-only rollback is offered" || bad "expected the code-only rollback hint"
+grep -q "none to roll back to" <<<"$out" && ok "the only release, deployed again, has none to roll back to" || bad "expected 'none to roll back to'"
 dc exec -T db psql -U openspan03 -d openspan03 -c "insert into settings (key, value) values ('rollback_probe', '\"before\"')" >/dev/null
 touch "$DATA/app/probe-before"
 before_archives="$(archives)"
 
 out="$(deploy --local "$NEW")" || { echo "$out"; bad "the migrating upgrade failed"; exit 1; }
 expect "the upgrade migrated ($OLD_HEAD -> $NEXT_REV)" test "$(revision)" = "$NEXT_REV"
-grep -q "A migration ran in this deploy" <<<"$out" && ok "the upgrade says a migration ran" || bad "expected 'A migration ran in this deploy'"
+grep -q "A migration ran since release $OLD" <<<"$out" && ok "the upgrade says a migration ran" || bad "expected 'A migration ran since release'"
 grep -q "Do NOT switch back with docker compose alone" <<<"$out" && ok "no code-only switch is offered after a migration" || bad "expected the warning against a code-only switch"
 if grep -q "To roll back to it" <<<"$out"; then bad "a code-only rollback was offered after a migration"; else ok "no code-only rollback line"; fi
 restore_cmd="$(sed -n 's/^deploy-test:   | //p' <<<"$out" | { grep '^  OPENSPAN03_RELEASE=' || true; } | sed 's/^  //')"
@@ -238,6 +246,22 @@ expect "three releases are kept" test "$(wc -l < "$BASE/releases/HISTORY")" = 3
 expect "the printed rollback to it runs" run_printed "$out"
 expect "it answers /readyz" ready
 expect "on its own images" test "$(api_image)" = "$PREFIX-api:$OLD"
+
+echo "deploy-test: 7b. a release migrates and fails its smoke test, then the next one is deployed"
+for next in "$NEW" "$NEWER"; do
+  rc=0; out="$(deploy --local "$BROKEN")" || rc=$?
+  expect "the broken release migrated and failed (exit $rc)" test "$((rc != 0)) $(revision) $(readlink "$BASE/releases/current")" = "1 $NEXT_REV $OLD"
+  sleep 1  # archive names carry the second
+  for again in "" " again"; do
+    out="$(deploy --local "$next")" || { echo "$out"; bad "the deploy after the broken one failed"; exit 1; }
+    if grep -q "To roll back to it" <<<"$out"; then bad "a code-only rollback to a release that refuses this schema (deployed$again)"; else ok "no code-only rollback (deployed$again)"; fi
+    expect "it names the release before both" grep -q "OPENSPAN03_RELEASE=$OLD .*restore --force" <<<"$out"
+  done
+  expect "the printed rollback runs" run_printed "$out"
+  expect "the older release runs again" test "$(api_image) $(readlink "$BASE/releases/current")" = "$PREFIX-api:$OLD $OLD"
+  expect "and answers /readyz" ready
+  expect "the database is back at its revision ($OLD_HEAD)" test "$(revision)" = "$OLD_HEAD"
+done
 
 echo "deploy-test: 8. the first deploy over an install started from a checkout"
 mkdir "$WORK/checkout"; git archive "$OLD" | tar -x -C "$WORK/checkout"

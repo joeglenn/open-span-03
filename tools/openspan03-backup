@@ -258,7 +258,8 @@ do_backup() {
   local partial
   for partial in "$OUT"/.partial-*; do
     [ -d "$partial" ] && [ -z "$(find "$partial" -mmin -1440 -print -quit)" ] || continue
-    log "removing the remains of an interrupted backup: $partial"; rm -rf "$partial"
+    log "removing the remains of an interrupted backup: $partial"
+    rm -rf "$partial" || log "warning: cannot remove $partial (made by another user, with sudo or cron?): remove it yourself"
   done
   local ts; ts="$(date -u +%Y%m%dT%H%M%SZ)"
   WORK="$(mktemp -d "$OUT/.partial-$ts.XXXXXX")"
@@ -381,8 +382,12 @@ do_restore() {
   # room for the files: what is free plus the present files, which are removed before unpacking
   local disk="$DATA_DIR/app"
   until [ -d "$disk" ]; do disk="$(dirname "$disk")"; done
-  ROOM="$(df -B1 --output=avail "$disk" | tail -n 1 | tr -d ' ')"
-  [ ! -d "$DATA_DIR/app" ] || ROOM=$((ROOM + $(tool -v "$DATA_DIR/app:/data:ro" --entrypoint du "$DB_IMAGE" -s -B1 /data | cut -f1)))
+  local free present=0
+  free="$(df -B1 --output=avail "$disk" | tail -n 1 | tr -d ' ')"
+  # du exits 1 when a frame vanishes while it reads (the API still runs); its number is good then
+  [ ! -d "$DATA_DIR/app" ] || present="$(tool -v "$DATA_DIR/app:/data:ro" --entrypoint du "$DB_IMAGE" -s -B1 /data | cut -f1)" || true
+  case "$free:$present" in *[!0-9:]* | :* | *:) die "cannot measure the room for the files on the disk of $DATA_DIR (free: ${free:-?}, present files: ${present:-?})" 1 ;; esac
+  ROOM=$((free + present))
   verify_plain "$PLAIN"
   local arev; arev="$(manifest_get alembic_revision "$M")"
 
