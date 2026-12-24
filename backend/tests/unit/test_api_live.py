@@ -9,6 +9,7 @@ tests/integration/test_live_api_real.py.
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
@@ -26,18 +27,22 @@ from starlette.testclient import WebSocketTestSession
 from starlette.types import Message
 from starlette.websockets import WebSocketDisconnect
 
+from openspan03.adapters.persistence import fake
 from openspan03.adapters.persistence.fake import InMemoryStore
 from openspan03.adapters.sources.url_policy import UrlRejected
 from openspan03.api.app import EngineOverrides, create_app
 from openspan03.clock import SystemClock
 from openspan03.config import Settings
 from openspan03.domain.models import Event, EventKind, OutboxItem, Run, RunMode, Stream, StreamKind, new_id
+from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.inference import DecisionRequest, DecisionResult
 from openspan03.ports.notify import DeliveryResult
+from openspan03.ports.repositories import UnitOfWork
 from openspan03.ports.sources import Frame
 from openspan03.services import source_factory as sf
 from openspan03.services.alerts import DispatcherConfig
 from openspan03.services.preview import PREVIEW_HEADER_BYTES, decode_preview
+from openspan03.services.stream_runtime import EVENTS_TOPIC, RunEvent
 from tests.runtime_support import FAST_CONFIG, T0, TruthBackend, draw, jpeg_of, make_truth_clip
 from tests.unit.api_support import (
     RED_Q,
@@ -715,3 +720,97 @@ def test_a_read_token_may_fetch_the_frame(live: Api) -> None:
         == 200
     )
     live.client.post(f"/api/v1/streams/{sid}/stop")
+
+
+# --- question edits and the alert service -----------------------------------------------------
+
+
+def watched_ask(api: Api, rule: dict[str, Any]) -> tuple[str, str, str]:
+    """A running webcam stream (no frame yet, its run stored) with one ask: (stream, run, ask)."""
+    sid = push_stream(api)
+    r = api.client.post(f"/api/v1/streams/{sid}/asks", json={"question": RED_Q, "alert": rule})
+    assert r.status_code == 201, r.text
+    ask_id = r.json()["id"]
+    hook = {"name": "ops", "url": "https://hooks.example.com/a", "events": ["alert"]}
+    assert api.client.post("/api/v1/webhooks", json=hook).status_code == 201
+    r = api.client.post(f"/api/v1/streams/{sid}/start")
+    assert r.status_code == 200, r.text
+    run_id = r.json()["run_id"]
+
+    async def add(uow: UnitOfWork) -> None:
+        if await uow.runs.get(run_id) is None:
+            await uow.runs.add(Run(id=run_id, stream_id=sid, mode=RunMode.LIVE, started_at=T0))
+
+    api.write(add)
+    return sid, run_id, ask_id
+
+
+def turn(api: Api, ids: tuple[str, str, str], state: str, t_ms: int) -> None:
+    """What the runtime publishes when the ask's state changes."""
+    sid, run_id, ask_id = ids
+    event = Event(
+        id=f"{state}-{t_ms}",
+        run_id=run_id,
+        ask_id=ask_id,
+        kind=EventKind.STATE_CHANGE,
+        to_state=state,
+        start_ms=t_ms,
+    )
+    portal = api.client.portal
+    assert portal is not None
+    portal.call(lambda: state_of(api).bus.publish(EVENTS_TOPIC, RunEvent(stream_id=sid, event=event)))
+
+
+def state_of(api: Api) -> Any:
+    app: Any = api.client.app
+    return app.state
+
+
+def test_an_alert_carries_the_words_of_an_edit_during_the_incident(live: Api) -> None:
+    ids = sid, run_id, ask_id = watched_ask(live, {"on": "yes", "min_duration_s": 3})
+    alerts = state_of(live).alerts
+    turn(live, ids, "on", 1000)
+    until(lambda: (run_id, ask_id) in alerts._timers)
+    url = f"/api/v1/streams/{sid}/asks/{ask_id}"
+    assert live.client.patch(url, json={"question": "Is the garden gate open?"}).status_code == 200
+    turn(live, ids, "off", 5000)
+    until(lambda: alerts.fired == 1)
+    sent = state_of(live).webhooks.sender.calls
+    until(lambda: len(sent) == 1)
+    assert json.loads(sent[0][1])["ask"]["question"] == "Is the garden gate open?"
+
+
+def test_a_wording_edit_does_not_start_a_run_that_ended(live: Api) -> None:
+    sid, _, ask_id = watched_ask(live, {"on": "yes"})
+    assert live.client.post(f"/api/v1/streams/{sid}/stop").status_code == 200
+    told: list[str] = []
+    state_of(live).streams.on_asks.append(lambda run, asks: told.append(run))
+    url = f"/api/v1/streams/{sid}/asks/{ask_id}"
+    assert live.client.patch(url, json={"question": "Is the garden gate open?"}).status_code == 200
+    assert live.status(sid)["state"] == "stopped"
+    assert told == []
+
+
+def test_no_alert_of_an_ask_is_written_while_it_is_deleted_and_it_is_back_if_that_fails(
+    live: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = sid, run_id, ask_id = watched_ask(live, {"on": "yes"})
+    state = state_of(live)
+    turn(live, ids, "off", 0)
+    until(lambda: (run_id, ask_id) in state.alerts._trackers)
+    during: list[int] = []
+
+    async def slow_and_cancelled(self: object, _: str) -> None:
+        event = Event(
+            id="on-1", run_id=run_id, ask_id=ask_id, kind=EventKind.STATE_CHANGE, to_state="on", start_ms=1000
+        )
+        state.bus.publish(EVENTS_TOPIC, RunEvent(stream_id=sid, event=event))
+        await asyncio.sleep(0.2)
+        during.append(state.alerts.fired)
+        raise DatabaseUnavailable("the statement was cancelled")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fake._Asks, "delete", slow_and_cancelled)
+        assert live.client.delete(f"/api/v1/streams/{sid}/asks/{ask_id}").status_code == 503
+    assert during == [0]
+    until(lambda: state.alerts.fired == 1)

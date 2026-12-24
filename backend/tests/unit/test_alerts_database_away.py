@@ -266,3 +266,28 @@ async def test_the_alert_of_a_run_that_is_stored_late_is_kept() -> None:
     await settle(service)
     assert len(await stored_alerts(store)) == 1
     assert service.lost_alerts == 0
+
+
+async def test_a_wait_that_is_over_looks_at_the_held_changes_first() -> None:
+    """The gate closed after 2 s, but that change still waits behind another ask's: the timer of the
+    ten-second rule must not alert by what it does not know yet. One that stayed open alerts."""
+    for closed in (True, False):
+        store, bus = InMemoryStore(), InMemoryEventBus()
+        alert = Alert(on="yes", min_duration_s=0.05, cooldown_s=60)
+        await seeded(store, spec=SPEC.model_copy(update={"alert": alert}))
+        gate = Gate(store)
+        service = service_for(store, bus)
+        await service.handle(change("yes", 1000, "no"))
+        gate.down = True
+        other = change("yes", 1010, "no").event.model_copy(update={"id": "x", "ask_id": "a2"})
+        await service.handle(RunEvent("s1", other))  # its rule cannot be read: held
+        if closed:
+            await service.handle(change("no", 1020, "yes"))
+        await asyncio.sleep(0.15)
+        assert len(service._held_alerts) == (0 if closed else 1)
+        gate.down = False
+        await settle(service)
+        await asyncio.sleep(0.05)
+        await settle(service)
+        assert [a.start_ms for a in await stored_alerts(store)] == ([] if closed else [1000])
+        await service.stop()

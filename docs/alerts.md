@@ -55,6 +55,8 @@ each ask's incident back from the stored state changes before the run's next cha
 - **An incident that has alerted** stays the same incident: a state that flickers within the
   cooldown after the restart gives no second alert. So does an alert whose state change a crash cut off.
 - An incident that was over before the restart is never raised afterwards.
+- Only what was stored before the first change this process has yet to look at is read back, so
+  changes stored while the service was behind, or the database away, are judged one by one.
 - At most the newest 5000 state changes of an ask are read. A state that flapped through all of them
   without one cooldown in between counts as one incident, which has alerted if the run has any alert.
 - Where retention removed the start of an incident, it counts as alerted.
@@ -70,6 +72,9 @@ A run that restarts to take an ask change keeps its incidents in memory.
   state came on, so it can alert at once.
 - An ask that is disabled (or deleted) stops waiting and does not alert. Enabled again, it is
   read back like after a restart.
+- An ask leaves the alert service before its rows are deleted, which can take a while on a long
+  history, so the other alerts do not wait for that. If the delete fails, the ask is back, and
+  what changed meanwhile is judged then.
 
 The service runs in its own task. A stream only publishes to the bus, which never
 blocks, so alerting never slows a stream down.
@@ -128,7 +133,8 @@ memory, in order,** and written when it is back:
 - The alert is written once (its id comes from run, ask and incident start): the `events` row and one outbox
   item per webhook in one transaction, then it goes out on the bus and the dispatcher is woken.
   Its time (`t_media_ms`) is the incident's true start and `at` is when the alert was decided; the webhook body
-  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it.
+  has `"delayed": true`. An alert held for a `min_duration_s` wait counts the held time towards it,
+  but a wait that is over first looks at the ask's changes that are still held.
 - **Cap:** 200 alerts and 2000 state changes (all streams together). Beyond that the newest are
   dropped and counted: `openspan03_alerts_lost` (Prometheus), `openspan03_alerts_held` shows what
   waits now, and while the database is down each stream's `database_down` detail says how many

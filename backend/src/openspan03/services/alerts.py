@@ -45,7 +45,6 @@ from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from functools import partial
 from typing import Any, Final, Literal
 
 from openspan03.adapters.inference.breaker import CircuitBreaker
@@ -180,9 +179,13 @@ class _Restore:
 type _Message = RunEvent | StreamStatus | _Restore  # a StreamStatus: the run ended
 
 
+class _Inbox(asyncio.Queue[_Message]):
+    _queue: deque[_Message]  # asyncio's own: read to see what still waits
+
+
 @dataclass(frozen=True, slots=True)
-class _HeldEvent:
-    message: _Message
+class _HeldEvent[M: _Message]:
+    message: M
     since: float  # clock.monotonic() when it arrived
 
 
@@ -243,17 +246,22 @@ class AlertService:
         self._info: dict[tuple[str, str], _AskInfo | None] = {}
         self._timers: dict[tuple[str, str], asyncio.Task[None]] = {}
         self._last: dict[tuple[str, str], Event] = {}  # each ask's newest change: maybe not stored yet
+        self._edits = 0  # calls of follow_asks
+        self._asks: dict[str, set[str]] = {}  # run id -> its asks, as follow_asks last named them
+        self._parked: list[
+            _HeldEvent[RunEvent]
+        ] = []  # changes of an ask not among them: a delete can still fail
         self._subs: list[Subscription] = []
         self._tasks: list[asyncio.Task[None]] = []
         self._runs: dict[str, str] = {}  # stream id -> its run that is going on
         # What the bus said, in the order it was said (both topics): one task works it off.
-        self._inbox: asyncio.Queue[_Message] = asyncio.Queue()
+        self._inbox = _Inbox()
         self.fired = 0
         self.failed_writes = 0
         # While the database cannot be reached, state changes and decided alerts wait here, in
         # order, in memory (a process that dies loses them). Beyond the cap the newest are dropped
         # and counted in `lost_events` / `lost_alerts` (per stream in `lost_by_stream`).
-        self._held_events: deque[_HeldEvent] = deque()
+        self._held_events: deque[_HeldEvent[Any]] = deque()
         self._held_alerts: deque[_HeldAlert] = deque()
         self._held_events_cap = held_events_cap
         self._held_alerts_cap = held_alerts_cap
@@ -453,11 +461,26 @@ class AlertService:
         for key in [k for k in {*self._info, *self._last} if k[0] == run_id]:
             self._forget(key)
             self._last.pop(key, None)
+        self._asks.pop(run_id, None)
+        self._parked = [h for h in self._parked if h.message.event.run_id != run_id]
+
+    def _gone(self, key: tuple[str, str]) -> bool:
+        run_id, ask_id = key
+        return ask_id not in self._asks.get(run_id, {ask_id})
 
     def follow_asks(self, run_id: str, asks: Sequence[Ask]) -> None:
         """The run's asks changed (StreamManager.on_asks). An ask deleted or disabled is forgotten; one
-        whose rule still waits for the same answer keeps its incident; any other is read again."""
+        whose rule still waits for the same answer keeps its incident; any other is read again. An ask
+        missing here is not looked up either: its delete may be going on and hold its row."""
+        self._edits += 1
         now = {a.id: a for a in asks}
+        self._asks[run_id] = set(now)
+        parked = [h for h in self._parked if h.message.event.run_id == run_id]
+        self._parked = [h for h in self._parked if h.message.event.run_id != run_id]
+        for held in parked:
+            if held.message.event.ask_id in now:  # it was not deleted after all
+                self._held_events.append(held)
+                self._ensure_drain()
         for key, info in list(self._info.items()):
             if key[0] != run_id:
                 continue
@@ -502,11 +525,15 @@ class AlertService:
         """Read the ask's rule and, from the state changes stored before `until`, its incident; one
         that is on and has not alerted gets its timer. `now_ms`: the media time the run is at."""
         info, tracker = None, None
-        if self._store is not None:
+        edits = -1
+        while self._store is not None and edits != self._edits:  # edited meanwhile: read it again
+            edits, tracker = self._edits, None
             async with self._store.unit_of_work() as uow:
                 info = await self._ask_info(uow, stream_id, key[1])
                 if info is not None:
                     tracker = await self._read_back(uow, stream_id, key, info, now_ms=now_ms, until=until)
+        if self._gone(key):
+            return
         self._info[key] = info
         if info is None or tracker is None:
             return
@@ -539,31 +566,22 @@ class AlertService:
         run_id, ask_id = key
         last = self._last.get(key)
         bound = until or last  # what comes after it is still on its way here
-        changes = [last] if last is not None and (until is None or last.id != until.id) else []
-        run = await uow.runs.get(run_id)
-        if run is None:  # not stored yet: nothing else is
-            for e in changes:
-                tracker.observe(
-                    info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed
-                )
-            return tracker
-        feed = partial(uow.events.feed, stream_ids=[stream_id], ask_id=ask_id, since=run.started_at)
         trim = (await uow.runs.trims([run_id])).get(run_id)
-        before: tuple[datetime, str] | None = None
-        read, whole, known = 0, False, False  # known: the current incident's start is in `changes`
+        known = False  # the current incident's start is in `changes`
         # shortcut: REPLAY_CAP changes without a cooldown between them count as one incident that has
         # alerted if the run has any alert; raise the cap if min_duration_s ever outlasts that many.
-        while not (whole or known) and read < REPLAY_CAP:
-            rows = await feed(kinds=[EventKind.STATE_CHANGE.value], before=before, limit=REPLAY_PAGE)
-            read, whole = read + len(rows), len(rows) < REPLAY_PAGE
-            changes[:0] = [
+        for limit in (REPLAY_PAGE, REPLAY_CAP):
+            rows = await uow.events.newest_changes(run_id, ask_id, limit=limit)
+            whole = len(rows) < limit
+            bound = bound or self._first_waiting(key)  # after the read: it may be stored already
+            changes = [
                 e
-                for e, _, _ in reversed(rows)
-                if e.run_id == run_id
-                and e.confirmed is not False
-                and (last is None or e.id != last.id)
-                and (bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms))
+                for e in reversed(rows)
+                if bound is None or (e.id != bound.id and e.start_ms <= bound.start_ms)
             ]
+            if last is not None and (until is None or last.id != until.id):
+                changes = [*(e for e in changes if e.id != last.id), last]
+            known = whole and trim is None
             away_ms = trim.trimmed_to_ms if whole and trim is not None else None
             for e in changes:
                 if info.key_of(e.to_state) == rule.on:
@@ -571,16 +589,15 @@ class AlertService:
                     away_ms = None
                 elif away_ms is None:
                     away_ms = e.start_ms
-            if rows:
-                before = (rows[-1][2], rows[-1][0].id)
-        known = known or (whole and trim is None)
+            if whole or known:
+                break
         for e in changes:
             tracker.observe(info.key_of(e.to_state), e.start_ms, frame_id=e.frame_id, confirmed=e.confirmed)
-        newest = await feed(kinds=[EventKind.ALERT.value], limit=1)
-        alert = newest[0][0] if newest else None
-        if alert is not None and (alert.run_id != run_id or alert.to_state != rule.on):
-            alert = None
         last_ms = changes[-1].start_ms if changes else -1
+        since_ms = tracker.incident_start_ms if tracker.incident_start_ms is not None else last_ms
+        alert = await uow.events.newest_alert(run_id, ask_id, start_ms=max(0, since_ms) if known else 0)
+        if alert is not None and alert.to_state != rule.on:
+            alert = None
         if alert is not None and not tracker.in_on and alert.start_ms > last_ms:
             # An alert is stored at once; its state change was lost with the batch a crash cut off.
             tracker.observe(rule.on, alert.start_ms)
@@ -591,6 +608,17 @@ class AlertService:
                 trim is not None and (start_ms <= trim.trimmed_to_ms or not known)  # its alert may be gone
             )
         return tracker
+
+    def _first_waiting(self, key: tuple[str, str]) -> Event | None:
+        """The ask's oldest change that this service got but has not applied yet."""
+        for message in (*(h.message for h in self._held_events), *self._inbox._queue):
+            if (
+                isinstance(message, RunEvent)
+                and (message.event.run_id, message.event.ask_id) == key
+                and message.event.confirmed is not False
+            ):
+                return message.event
+        return None
 
     async def _restore(self, item: _Restore, *, held_s: float) -> None:
         if self._store is None:
@@ -656,6 +684,9 @@ class AlertService:
         key = (event.run_id, event.ask_id)
         if key not in self._info:
             await self._load(message.stream_id, key, event.start_ms, held_s=held_s, until=event)
+        if self._gone(key):
+            self._parked.append(_HeldEvent(message, self._clock.monotonic() - held_s))
+            return None
         self._last[key] = event
         info = self._info[key]
         if info is None or info.rule is None:
@@ -688,6 +719,8 @@ class AlertService:
         self, seconds: float, stream_id: str, key: tuple[str, str], tracker: IncidentTracker
     ) -> None:
         await self._sleep(seconds)
+        while self._first_waiting(key) is not None:  # the state may have gone off meanwhile
+            await self._sleep(self._retry_s)
         if self._timers.get(key) is asyncio.current_task():
             del self._timers[key]
         info = self._info.get(key)  # the question as it reads now

@@ -193,6 +193,15 @@ class EventRepository(Protocol):
         is in that state, since `start_ms`. `each_state`: the newest one to each state instead."""
         ...
 
+    async def newest_changes(self, run_id: str, ask_id: str, *, limit: int) -> list[Event]:
+        """The ask's newest `limit` standing changes in the run (as in `latest_state_changes`),
+        newest first by (start_ms, id)."""
+        ...
+
+    async def newest_alert(self, run_id: str, ask_id: str, *, start_ms: int = 0) -> Event | None:
+        """The ask's newest `alert` in the run that starts at `start_ms` or later."""
+        ...
+
     async def feed(
         self,
         *,

@@ -14,7 +14,8 @@ and which are persisted in `localizations`.
   cadence. The tracker steps on every frame the worker processes: with detections when
   the detector ran, else predict-only, so the boxes move between detections.
 - Change gate: a frame the change gate called unchanged reuses the last result (no
-  perception call, no tracker step), except for a count ask whose last detection is as old
+  perception call, no tracker step), except when a call for that scene failed (it is made again
+  after `retry_after_s`), and for a count ask whose last detection is as old
   as a count may be to drive the state (`count_max_age_s`, scaled like the other ages): the
   gate misses small things (a person at a door covers a few pixels of its thumbnail), and a
   reused count would otherwise stand for the first frame of the scene for ever.
@@ -217,6 +218,7 @@ class _AskTrack:
     count: int | None = None
     count_ms: int | None = None
     loc: BeatLocalization | None = None
+    missed: bool = False  # `loc` is not all of the newest scene: a call for it failed or is paused
     counted: bool = False  # a count ask
     target: str | None = None  # the phrase this state belongs to (an edit to it resets the state)
     job_count: bool | None = None  # whether the last job said "count ask" (True -> False resets)
@@ -518,9 +520,10 @@ class Localizer:
                 for state in self._asks.values():
                     state.tracker.config = cfg
         why = health.detector_problem or "not configured"
-        self.problem = (
-            None if self._has_detector else f"perception has no detector ({why}): heatmap boxes only"
-        )
+        if not self._has_detector:
+            self.problem = f"perception has no detector ({why}): heatmap boxes only"
+        elif not self._heatmaps_fail():  # that one ends with a heatmap, not with a health answer
+            self.problem = None
         wanted = [n for n in (self.config.count_detector, self.config.box_detector) if n is not None]
         missing = [n for n in dict.fromkeys(wanted) if not health.offers(n)]
         if missing:
@@ -547,9 +550,12 @@ class Localizer:
         states = {t.ask_id: self._state(t.ask_id) for t in targets}
         for t in targets:
             states[t.ask_id].target, states[t.ask_id].job_count = t.target, t.count
+        now = self._clock.monotonic()
+        paused = now < max(self._retry_at or 0.0, self._heat_retry_at)
         if (
             not job.changed
             and all(states[t.ask_id].loc is not None for t in targets)
+            and (paused or not any(states[t.ask_id].missed for t in targets))
             and not self._count_due(job.t_ms, targets, states)
         ):
             self.stats.cache_hits += 1
@@ -562,7 +568,8 @@ class Localizer:
                 if st.second_count is not None:
                     st.second_count_ms = job.t_ms
             return
-        now = self._clock.monotonic()
+        for t in targets:
+            states[t.ask_id].missed = True
         if self._retry_at is not None and now < self._retry_at:
             return
         client = self._client()
@@ -577,12 +584,13 @@ class Localizer:
                 if self._has_detector
                 and self._due(states[t.ask_id].last_detect_ms, job.t_ms, t.detect_hz or cfg.detect_hz)
             ]
-            heat = [
+            wanted = [
                 t
                 for t in targets
-                if ((t.heatmap and now >= self._heat_retry_at) or not self._has_detector)
+                if (t.heatmap or not self._has_detector)
                 and self._due(states[t.ask_id].last_heat_ms, job.t_ms, t.detect_hz or cfg.detect_hz)
             ]
+            heat = wanted if now >= self._heat_retry_at or not self._has_detector else []
             dets, heats = await asyncio.gather(
                 self._detect(client, job, detect), self._heatmaps(client, job, heat)
             )
@@ -594,8 +602,12 @@ class Localizer:
             _log.info("run %s: localization paused for %.0f s: %s", self.run_id, cfg.retry_after_s, exc)
             return
         self._retry_at = None
+        for t in targets:
+            states[t.ask_id].missed = t in wanted and t.ask_id not in heats
         if self._has_detector and self.problem and self.problem.startswith("perception unavailable"):
             self.problem = None
+        if self._heatmaps_fail() and not any(t.heatmap for t in targets):
+            self.problem = None  # nobody wants one now
         await self._apply(job, targets, states, dets, heats)
         self._offer_counts(job, targets, states)
 
@@ -706,6 +718,9 @@ class Localizer:
             if st.loc is not None and st.loc.source == "detector" and st.loc.t_ms is not None:
                 st.loc = st.loc.model_copy(update={"count": self._shown_count(st, st.loc.t_ms)})
 
+    def _heatmaps_fail(self) -> bool:
+        return self.problem is not None and self.problem.startswith("heatmaps unavailable")
+
     async def _heatmaps(
         self, client: LocalizationClient, job: LocJob, targets: Sequence[LocTarget]
     ) -> dict[str, TargetHeatmap]:
@@ -727,7 +742,7 @@ class Localizer:
             self.problem = f"heatmaps unavailable: {exc}"
             _log.info("run %s: heatmaps paused for %.0f s: %s", self.run_id, self.config.retry_after_s, exc)
             return {}
-        if self.problem and self.problem.startswith("heatmaps unavailable"):
+        if self._heatmaps_fail():
             self.problem = None
         return {r.id: r for r in batch.results}
 

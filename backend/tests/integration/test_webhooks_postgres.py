@@ -42,7 +42,13 @@ from openspan03.domain.models import (
     Webhook,
 )
 from openspan03.services.alerts import AlertService, DispatcherConfig, WebhookDispatcher
-from openspan03.services.stream_runtime import STATUS_TOPIC, Lifecycle, RunEvent, StreamStatus
+from openspan03.services.stream_runtime import (
+    EVENTS_TOPIC,
+    STATUS_TOPIC,
+    Lifecycle,
+    RunEvent,
+    StreamStatus,
+)
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 SECRET = "whsec-integration-secret"
@@ -261,3 +267,32 @@ async def test_a_restart_picks_the_incident_up_from_a_long_history(
     async with sql_store.unit_of_work() as uow:
         alerts = [e for e in await uow.events.list_for_run("r1", start_ms=start) if e.kind is EventKind.ALERT]
     assert [a.start_ms for a in alerts] == [start]
+
+
+async def test_alerts_go_on_while_an_ask_is_deleted(sql_store: SqlStore) -> None:
+    """The delete's transaction holds the ask's row: an alert of it would wait for the commit."""
+    await seed(sql_store, "https://hooks.example/1")
+    async with sql_store.unit_of_work() as uow:
+        going = await uow.asks.get("a1")
+        assert going is not None
+        staying = going.model_copy(update={"id": "a2", "position": 1})
+        await uow.asks.add(staying)
+        await uow.commit()
+    bus = InMemoryEventBus()
+    service = AlertService(bus=bus, store=sql_store, clock=SystemClock())
+    await service.start()
+    first = change("yes", 1000)
+    second = RunEvent("s1", first.event.model_copy(update={"id": "e2", "ask_id": "a2"}))
+    try:
+        async with sql_store.unit_of_work() as uow:
+            service.follow_asks("r1", [staying])  # what the route says before it deletes
+            await uow.asks.delete("a1")
+            bus.publish(EVENTS_TOPIC, first)
+            bus.publish(EVENTS_TOPIC, second)
+            await until(lambda: service.fired == 1, timeout=3)
+            await uow.commit()
+        async with sql_store.unit_of_work() as uow:
+            alerts = [e for e in await uow.events.list_for_run("r1") if e.kind is EventKind.ALERT]
+        assert [a.ask_id for a in alerts] == ["a2"]
+    finally:
+        await service.stop()

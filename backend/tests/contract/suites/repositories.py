@@ -791,6 +791,37 @@ class RepositoryContract:
             window = await u.events.page(r.id, ask_id=a.id, start_ms=500, end_ms=1500, limit=10)
             assert [e.id for e in window] == ["e02", "e03", "e04"]
 
+    async def test_newest_changes_and_alert_of_an_ask(self, uow: Callable[[], UnitOfWork]) -> None:
+        async with uow() as u:
+            s, a, r = await self._seed_run(u)
+            other = run(s.id)
+            await u.runs.add(other)
+
+            async def put(id_: str, start_ms: int, state: str | None = "on", **kw: Any) -> None:
+                values = {"run_id": r.id, "ask_id": a.id, "kind": EventKind.STATE_CHANGE} | kw
+                await u.events.put(Event(id=id_, to_state=state, start_ms=start_ms, **values))
+
+            await put("c1", 100)
+            await put("c2", 200, "off", confirmed=True)
+            await put("c3a", 300, "unknown")
+            await put("c3b", 300)  # a tie: by id
+            await put("rejected", 400, confirmed=False)
+            await put("nameless", 500, None)
+            await put("elsewhere", 600, run_id=other.id)
+            await put("nobody", 600, ask_id=None)
+            await put("al1", 100, kind=EventKind.ALERT)
+            await put("al2", 300, "yes", kind=EventKind.ALERT)
+            await u.commit()
+        async with uow() as u:
+            e = u.events
+            assert [x.id for x in await e.newest_changes(r.id, a.id, limit=9)] == ["c3b", "c3a", "c2", "c1"]
+            assert [x.id for x in await e.newest_changes(r.id, a.id, limit=2)] == ["c3b", "c3a"]
+            assert await e.newest_changes("none", a.id, limit=9) == []
+            assert await e.newest_alert(r.id, a.id) == await e.get("al2")
+            assert await e.newest_alert(r.id, a.id, start_ms=300) == await e.get("al2")
+            assert await e.newest_alert(r.id, a.id, start_ms=301) is None
+            assert await e.newest_alert(other.id, a.id) is None
+
     async def test_nearest_frame(self, uow: Callable[[], UnitOfWork]) -> None:
         async with uow() as u:
             _, _, r = await self._seed_run(u)

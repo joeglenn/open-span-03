@@ -473,6 +473,18 @@ class _Events:
                 best[key] = e
         return [best[k] for k in sorted(best)]
 
+    async def newest_changes(self, run_id: str, ask_id: str, *, limit: int) -> list[Event]:
+        rows = [
+            e
+            for e in await self.list_for_run(run_id, ask_id=ask_id)
+            if e.kind is EventKind.STATE_CHANGE and e.confirmed is not False and e.to_state is not None
+        ]
+        return rows[::-1][:limit]
+
+    async def newest_alert(self, run_id: str, ask_id: str, *, start_ms: int = 0) -> Event | None:
+        rows = await self.list_for_run(run_id, ask_id=ask_id, start_ms=start_ms)
+        return next((e for e in reversed(rows) if e.kind is EventKind.ALERT), None)
+
     async def list_for_run(
         self, run_id: str, *, ask_id: str | None = None, start_ms: int = 0, end_ms: int | None = None
     ) -> list[Event]:

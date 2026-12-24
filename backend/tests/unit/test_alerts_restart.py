@@ -18,6 +18,7 @@ from openspan03.clock import FakeClock, SystemClock
 from openspan03.domain.asks import Alert
 from openspan03.domain.models import Event, EventKind, RunMode, StreamKind
 from openspan03.domain.retention import RunTrim
+from openspan03.errors import DatabaseUnavailable
 from openspan03.ports.sources import Frame
 from openspan03.services.alerts import AlertService
 from openspan03.services.executors import Executors
@@ -308,6 +309,48 @@ async def test_a_stop_while_the_database_is_away_ends_the_wait() -> None:
     await app.alerts.stop()
 
 
+@pytest.mark.parametrize("case", ["new run", "resumed run", "same run again"])
+async def test_changes_stored_before_the_incident_is_read_back_are_not_skipped(case: str) -> None:
+    """The database blips as the run starts: its first changes are stored before the read-back, which
+    must not start with the last of them. Those before it were never judged."""
+    store = await ruled()
+    gate = Gate(store)
+    app = App(store, retry_s=0.01, retry_max_s=0.01, sleep=asyncio.sleep)
+    head = -1
+    if case != "new run":
+        head = 500
+        await store_events(store, [change("off", 0).event])
+    if case == "same run again":
+        await app.resume(400)
+    gate.down = True
+    if case == "same run again":
+        app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, head, "no enabled asks"))
+    await app.resume(head)
+    news = [change("on", 1000, "off"), change("off", 5000, "on"), change("on", 200_000, "off")]
+    for m in news:
+        app.bus.publish(EVENTS_TOPIC, m)
+    await asyncio.sleep(0.03)
+    gate.down = False
+    await store_events(store, [m.event for m in news])
+    await asyncio.sleep(0.1)
+    assert await starts(store) == [1000, 200_000]
+    await app.alerts.stop()
+
+
+@pytest.mark.parametrize("head_ms", [-1, 500])
+async def test_a_change_stored_after_the_last_stats_before_a_crash_is_read_back(head_ms: int) -> None:
+    """The stats of a run are written once a second, also after its first changes: they are no limit
+    to what was stored. The resumed run knows the state and does not say it again."""
+    store = await ruled(min_s=600)
+    await store_events(store, [change("on", 1000, "off").event])
+    app = App(store)
+    await app.resume(head_ms)
+    app.waits.over.set()
+    await app.idle()
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
 async def test_a_state_that_flaps_for_weeks_is_read_back_in_part_and_does_not_alert_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -319,20 +362,21 @@ async def test_a_state_that_flaps_for_weeks_is_read_back_in_part_and_does_not_al
     flaps = [change("off" if i % 2 else "on", i * 10_000).event for i in range(1, 12_001)]
     await store_events(store, flaps)
     rows = 0
-    feed = type(store.unit_of_work().events).feed
+    events = type(store.unit_of_work().events)
+    newest = events.newest_changes
 
-    async def counted(self: Any, **kw: Any) -> Any:
+    async def counted(self: Any, *args: Any, **kw: Any) -> Any:
         nonlocal rows
-        found = await feed(self, **kw)
+        found = await newest(self, *args, **kw)
         rows += len(found)
         return found
 
-    monkeypatch.setattr(type(store.unit_of_work().events), "feed", counted)
+    monkeypatch.setattr(events, "newest_changes", counted)
     second = App(store, sleep=asyncio.sleep)
     await second.resume(120_000_000)
     await second.says(change("off", 120_001_000), change("on", 120_002_000))
     assert await starts(store) == [0]
-    assert rows <= 5001
+    assert 0 < rows <= 5500  # one page, then all it reads at most
     await second.alerts.stop()
 
 
@@ -423,6 +467,50 @@ async def test_a_disabled_ask_does_not_alert_and_counts_again_when_it_is_enabled
     await app.alerts.stop()
 
 
+async def test_a_rule_that_applies_before_the_run_is_stored_alerts() -> None:
+    store = await ruled()
+    async with store.unit_of_work() as uow:
+        run = await uow.runs.get("r1")
+        assert run is not None
+        await uow.runs.delete("r1")
+        await uow.commit()
+    app = App(store, sleep=asyncio.sleep, retry_s=0.01, retry_max_s=0.01)
+    await app.resume(-1)
+    await edit(app, enabled=False)
+    await app.says(change("on", 1000, "off"), keep=False)
+    await edit(app, enabled=True)
+    async with store.unit_of_work() as uow:
+        await uow.runs.add(run)
+        await uow.commit()
+    await asyncio.sleep(0.1)
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
+async def test_an_ask_disabled_while_its_rule_is_read_does_not_alert() -> None:
+    store = await ruled(min_s=600)
+    app = App(store)
+    read_back, go = app.alerts._read_back, asyncio.Event()
+
+    async def slow(*args: Any, **kw: Any) -> Any:
+        found = await read_back(*args, **kw)
+        await go.wait()
+        return found
+
+    app.alerts._read_back = slow  # type: ignore[method-assign]
+    await app.resume(-1)
+    await app.says(change("on", 1000, "off"))
+    await edit(app, enabled=False)
+    go.set()
+    await app.idle()
+    app.waits.over.set()
+    await app.idle()
+    assert await starts(store) == []
+    await edit(app, enabled=True)
+    assert await starts(store) == [1000]
+    await app.alerts.stop()
+
+
 async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     store = await ruled(min_s=600)
     app = App(store)
@@ -434,6 +522,82 @@ async def test_an_alert_carries_the_question_as_it_reads_now() -> None:
     await app.idle()
     assert [i.payload["ask"]["question"] for i in await outbox(store)] == ["Is the garden gate open?"]
     await app.alerts.stop()
+
+
+@pytest.mark.parametrize("over", [False, True])
+async def test_an_ask_that_is_being_deleted_does_not_alert_unless_the_delete_fails(over: bool) -> None:
+    """The delete holds the ask's row for as long as it takes: an alert of it would wait for that
+    lock, and every camera's alerts behind it."""
+    store = await ruled()
+    async with store.unit_of_work() as uow:
+        asks = await uow.asks.list_for_stream("s1")
+    app = App(store, sleep=asyncio.sleep, retry_s=0.01)
+    await app.resume(-1)
+    await app.says(change("off", 0))
+    app.alerts.follow_asks("r1", [])  # the delete starts; its transaction is open, the row is there
+    await app.says(change("on", 1000, "off"), change("off", 5000, "on"))
+    if not over:
+        await app.says(change("on", 6000, "off"))
+    assert await starts(store) == []
+    app.alerts.follow_asks("r1", asks)  # it failed
+    await asyncio.sleep(0.05)
+    assert await starts(store) == [1000]
+    app.alerts.follow_asks("r1", [])  # and now it works
+    await app.says(change("on", 90_000, "off"))
+    app.alerts.follow_asks("r1", [])
+    await app.says(change("off", 95_000, "on"))
+    await asyncio.sleep(0.05)
+    assert await starts(store) == [1000]
+    app.bus.publish(STATUS_TOPIC, status(Lifecycle.STOPPED, 99_000, "stopped by user"))
+    await app.idle()
+    assert not app.alerts._parked
+    assert not app.alerts._asks
+    await app.alerts.stop()
+
+
+async def test_a_restart_for_changed_asks_that_fails_ends_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stop said that the same run goes on at once, so its timers were kept; it did not."""
+    rule = Alert(on="yes", min_duration_s=2)
+    store, bus, clock = InMemoryStore(), InMemoryEventBus(), SystemClock()
+    stream, (ask,) = stream_and_asks((RED.model_copy(update={"alert": rule}),), kind=StreamKind.RTSP)
+    await seed(store, stream, [ask])
+    pools = Executors.create(image_threads=2, io_threads=1)
+    alerts = AlertService(bus=bus, store=store, clock=clock)
+    await alerts.start()
+    scheduler = InferenceScheduler(clock, concurrency={"fast": 1})
+    manager = StreamManager(
+        scheduler=scheduler, backend=TruthBackend(), bus=bus, frame_store=InMemoryFrameStore(),
+        executors=pools, clock=clock, store=store, config=FAST_CONFIG, perception=lambda: None,
+    )  # fmt: skip
+    manager._sources = lambda *_: (
+        lambda start: ListSource(scene_frames(), live=True, interval_s=0.05, start_ms=start)
+    )
+    manager.on_asks.append(alerts.follow_asks)
+
+    async def fail(*_: Any) -> Any:
+        raise DatabaseUnavailable("away")
+
+    try:
+        run_id = (await manager.start(stream, [ask], mode=RunMode.LIVE)).run_id
+        async with asyncio.timeout(5):
+            while not alerts._timers:
+                await asyncio.sleep(0.01)
+        monkeypatch.setattr(manager, "resume", fail)
+        edited = ask.model_copy(update={"spec": RED.model_copy(update={"alert": rule, "target": "a square"})})
+        with pytest.raises(DatabaseUnavailable):
+            await manager.apply_asks(stream, [edited], run_id)
+        await asyncio.sleep(2.2)
+        assert not alerts._timers
+        assert not alerts._trackers
+        async with store.unit_of_work() as uow:
+            kinds = [e.kind for e in await uow.events.list_for_run(run_id)]
+        assert EventKind.STATE_CHANGE in kinds
+        assert EventKind.ALERT not in kinds
+    finally:
+        await manager.shutdown()
+        await alerts.stop()
+        await scheduler.aclose()
+        pools.shutdown()
 
 
 # --- the run ends while the state is on ---------------------------------------------------------
