@@ -173,6 +173,18 @@ rm -rf "$WORK/scratch"
 mkdir "$WORK/bin"; printf '#!/bin/sh\nprintf " Avail\\n1000\\n"\n' > "$WORK/bin/df"; chmod +x "$WORK/bin/df"
 expect "a backup of more data than the free space works" \
   env PATH="$WORK/bin:$PATH" "${bak[@]}" backup "${common[@]}" --out "$WORK/nearly-full" --keep 0
+# A stand-in docker: `du` ends with 1, as when a frame vanishes while it reads (the API still runs);
+# with DU_LOST it gives no number either. The restore below runs with it.
+cat > "$WORK/bin/docker" <<EOF
+#!/bin/sh
+case " \$* " in *" --entrypoint du "*) [ -n "\${DU_LOST:-}" ] || "$(command -v docker)" "\$@"; exit 1 ;; esac
+exec "$(command -v docker)" "\$@"
+EOF
+chmod +x "$WORK/bin/docker"
+rc=0; DU_LOST=1 PATH="$WORK/bin:$PATH" "${bak[@]}" restore "$ARCHIVE" "${common[@]}" --force --no-smoke >"$WORK/du-lost.out" 2>&1 || rc=$?
+expect "a restore that cannot measure the present files says so and stops (exit 1, got $rc)" \
+  bash -c "[ $rc = 1 ] && grep -q 'cannot measure' '$WORK/du-lost.out'"
+expect "it left the stack serving" curl -fsS "$BASE/readyz" -o /dev/null
 # SQL in an entry that is not table rows is never run: the archive restores, the marker is not made
 host_arc comment-sql
 PATH="$WORK/bin:$PATH" "${bak[@]}" restore "$WORK/hostile-comment-sql.tar" "${common[@]}" --force --no-smoke >"$WORK/hostile-comment-sql.out" 2>&1 \
