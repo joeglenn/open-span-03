@@ -118,7 +118,8 @@ Archives are written next to the data by default: copy them to another machine o
 (the backup of a disk on the same disk is no backup) and keep at least one copy off the host.
 A backup needs room for the archive twice while it is built (the parts, then the tar), in a hidden
 `.partial-*` directory beside the archives. One that a killed backup left there is removed by the
-next backup once nothing in it has changed for a day.
+next backup once nothing in it has changed for a day; one that belongs to another user (a backup run
+with `sudo`, say) is only a warning, remove it yourself.
 
 ## Verify
 

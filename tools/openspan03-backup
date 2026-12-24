@@ -258,7 +258,8 @@ do_backup() {
   local partial
   for partial in "$OUT"/.partial-*; do
     [ -d "$partial" ] && [ -z "$(find "$partial" -mmin -1440 -print -quit)" ] || continue
-    log "removing the remains of an interrupted backup: $partial"; rm -rf "$partial"
+    log "removing the remains of an interrupted backup: $partial"
+    rm -rf "$partial" || log "warning: cannot remove $partial (made by another user, with sudo or cron?): remove it yourself"
   done
   local ts; ts="$(date -u +%Y%m%dT%H%M%SZ)"
   WORK="$(mktemp -d "$OUT/.partial-$ts.XXXXXX")"
