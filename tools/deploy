@@ -11,7 +11,7 @@
 # compose project `openspan03`, wait for /readyz, run deploy/smoke.sh, keep the last three
 # releases, the one that ran before always among them (older release dirs and their images are
 # removed) and print how to roll back: a
-# code-only switch when no migration ran, the restore command when one did.
+# code-only switch when the previous release knows the database's revision, else the restore command.
 # A deploy without pending migrations takes no backup. A database that a newer release
 # migrated (a revision this ref does not know) is refused before anything changes (exit 3).
 #
@@ -114,6 +114,18 @@ done
 export OPENSPAN03_ENV_FILE="$env_file" OPENSPAN03_RELEASE="$sha"
 files=(-f "$release/deploy/compose.yaml")
 compose=(docker compose "${files[@]}" -p "$project" --env-file "$env_file")
+db_revision() { "${compose[@]}" exec -T db psql -U openspan03 -d openspan03 -tA -c "select version_num from alembic_version" 2>/dev/null | head -n 1 || true; }
+revisions() { sed -n "s/^[^ ]* -> \([0-9A-Za-z_]*\).*/\1/p"; }  # of `alembic history`
+# fitting <revisions> <n>: the newest n archives that a release with these revisions can restore
+fitting() {
+  local archive arev found=0
+  for archive in $(ls -t "$data_dir"/backups/openspan03-backup-*.tar 2>/dev/null); do
+    arev="$(tar -xOf "$archive" manifest.json 2>/dev/null | sed -n "s/.*\"alembic_revision\": \"\([^\"]*\)\".*/\1/p" | head -n 1)"
+    grep -qx "$arev" <<<"$1" || continue
+    echo "$archive $arev"
+    found=$((found + 1)); [ "$found" -lt "$2" ] || break
+  done
+}
 previous="$(basename "$(readlink "$base/releases/current" 2>/dev/null || true)")"
 [ -d "$base/releases/$previous" ] || previous=""
 # What a rollback goes back to: the previous release, or on the first deploy over an install that was
@@ -132,8 +144,8 @@ log "building images $prefix-api:$sha and $prefix-web:$sha"
 
 log "starting the database"
 "${compose[@]}" up --detach --wait db
-backup=""; migrated=0
-current="$("${compose[@]}" exec -T db psql -U openspan03 -d openspan03 -tA -c "select version_num from alembic_version" 2>/dev/null | head -n 1 || true)"
+backup=""
+current="$(db_revision)"
 if [ -z "$current" ]; then
   log "no database yet: nothing to back up"
 else
@@ -141,30 +153,26 @@ else
   [ -n "$head_rev" ] || { log "cannot read the migration head of this release"; exit 1; }
   # A database that a NEWER release migrated: this release does not know its revision and its
   # code may not work on that schema, so stop here, before anything is switched or changed.
-  known="$("${compose[@]}" run --rm --no-deps -T api alembic history | sed -n "s/^[^ ]* -> \([0-9A-Za-z_]*\).*/\1/p")"
+  known="$("${compose[@]}" run --rm --no-deps -T api alembic history | revisions)"
   if ! grep -qx "$current" <<<"$known"; then
     log "REFUSED: the database is at migration revision $current, which release $sha (head $head_rev) does not know."
     log "A newer release migrated it, and migrations are not guaranteed to work with older code, so $sha is not started on it."
     log "The running app and the database were not touched. Either deploy the newer release again, or go back to $sha by restoring an archive"
     log "taken BEFORE that upgrade (everything saved since then is lost). Archives that fit this release, newest first:"
-    found=0
-    for archive in $(ls -t "$data_dir"/backups/openspan03-backup-*.tar 2>/dev/null); do
-      arev="$(tar -xOf "$archive" manifest.json 2>/dev/null | sed -n "s/.*\"alembic_revision\": \"\([^\"]*\)\".*/\1/p" | head -n 1)"
-      grep -qx "$arev" <<<"$known" || continue
-      found=$((found + 1)); [ "$found" -le 3 ] || break
+    fits="$(fitting "$known" 3)"
+    while read -r archive arev; do
+      [ -n "$archive" ] || continue
       log "  $archive (database revision $arev)"
       log "    OPENSPAN03_RELEASE=$sha $release/tools/openspan03-backup restore --force $archive --env-file $env_file --project $project"
-    done
-    [ "$found" -gt 0 ] || log "  none found in $data_dir/backups: restore one you copied elsewhere with the same command form"
+    done <<<"$fits"
+    [ -n "$fits" ] || log "  none found in $data_dir/backups: restore one you copied elsewhere with the same command form"
     exit 3
   fi
   if [ "$current" = "$head_rev" ]; then
     log "database at revision $current, no migrations to run: no backup taken"
   elif [ "$no_backup" = 1 ]; then
-    migrated=1
     log "WARNING: --no-backup: migrating $current -> $head_rev without a backup"
   else
-    migrated=1
     log "migrations pending ($current -> $head_rev): backing up first"
     tool="$release/tools/openspan03-backup"
     common=(--env-file "$env_file" --compose-file "$release/deploy/compose.yaml" --project "$project")
@@ -221,35 +229,44 @@ done
 
 log "deployed $sha (previous: ${previous:-none})"
 if [ "$previous" = "$sha" ]; then
-  target="<sha>"; old_files="$base/releases/<sha>/deploy/compose.yaml"; link="ln -sfn <sha> $base/releases/current"
-elif [ "$target" = "$sha" ] || [ ! -f "${old_files%%,*}" ]; then
+  # deployed again: a rollback goes to the release before it
+  target="$(tail -n 2 "$history" | head -n 1)"; old_files="$base/releases/$target/deploy/compose.yaml"; link="ln -sfn $target $base/releases/current"
+fi
+if [ "$target" = "$sha" ] || [ ! -f "${old_files%%,*}" ]; then
   target=""  # the first deploy here, or a repeat of one that did not finish
 fi
 old_root="${old_files%%,*}"; old_root="${old_root%/deploy/*}"
+# What decides is whether the target knows the revision the database has now, not whether this deploy
+# migrated: a release that migrated and then failed may have been deployed in between.
+now="$(db_revision)"; known=""
+[ -z "$target" ] || known="$(docker run --rm --pull never --network none "$prefix-api:$target" alembic history 2>/dev/null | revisions)" || true
 echo >&2
 echo "Kept releases, oldest first: $(tr "\n" " " < "$history")" >&2
 if [ -z "$target" ]; then
   echo "No earlier release of this install was found on this host, so there is none to roll back to.${backup:+ The archive from before the migration: $backup}" >&2
-elif [ "$migrated" = 0 ]; then
+elif [ -z "$known" ]; then
+  echo "The image $prefix-api:$target of the previous release cannot be read, so there is no rollback command for it." >&2
+elif grep -qx "$now" <<<"$known"; then
   cat >&2 <<EOF
-No migration ran in this deploy, so the database still fits the previous release.
+The database (revision $now) still fits the previous release, $target.
 To roll back to it (its images are kept):
   OPENSPAN03_ENV_FILE=$env_file OPENSPAN03_RELEASE=$target docker compose -f ${old_files//,/ -f } -p $project --env-file $env_file up --detach --wait
   $link
 EOF
 else
   cat >&2 <<EOF
-A migration ran in this deploy: the database is now newer than release $target, and $target
+A migration ran since release $target: the database is now at revision $now, and $target
 refuses to start on it. Do NOT switch back with docker compose alone. To roll back, restore the
 database and files from before the upgrade (what was saved since is lost), starting $target:
 EOF
-  if [ -n "$backup" ]; then
+  fits="$(fitting "$known" 1)"
+  if [ -n "$fits" ]; then
     cat >&2 <<EOF
-  OPENSPAN03_RELEASE=$target $old_root/tools/openspan03-backup restore --force $backup --env-file $env_file --project $project
+  OPENSPAN03_RELEASE=$target $old_root/tools/openspan03-backup restore --force ${fits% *} --env-file $env_file --project $project
   $link
 EOF
   else
-    echo "  (--no-backup: no archive was taken, so there is nothing to restore from here; use one you made yourself)" >&2
+    echo "  no archive that fits $target in $data_dir/backups (--no-backup takes none): use one you made yourself" >&2
   fi
 fi
 '
